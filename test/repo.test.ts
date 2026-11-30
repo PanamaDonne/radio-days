@@ -362,13 +362,15 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(agent, "The loop stops after 8 steps or after 2 minutes from when the loop starts, whichever comes first.");
   says(agent, "A step is one tool call.");
   says(agent, "When either limit is reached, the radio says the goal was not reached, and no further tool call runs.");
+  says(agent, "A tool call that is still running when either limit is reached is cancelled, and it does not complete.");
   says(agent, "A failed tool call is tried again, or the radio says what failed, and the radio does not stay silent.");
   says(agent, "v1 MCP servers are calendar, weather, web search through own SearXNG, and radio.");
   says(agent, "Home Assistant and own APIs come later, through the same tool layer.");
   says(agent, "Which tools are enabled is managed in the web admin.");
   says(agent, "A tool that is turned off in the web admin is never used.");
   says(agent, "A new MCP server stays off until the user turns it on in the web admin, and it needs no change to the agent.");
-  says(agent, "An MCP server address may only point to loopback or the LAN.");
+  says(agent, "An MCP server address may only point to loopback or the LAN, and it is checked by the same guard as the model server.");
+  says(agent, "A code PR must test that.");
   says(agent, "MCP is not a model and not a speech provider.");
   says(agent, "Every tool has a risk level of read-only or risky.");
   says(agent, "The risk level of a tool is set by the user in the web admin when the tool is enabled, never by the MCP server.");
@@ -409,12 +411,29 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
     agent,
     "It never holds tool arguments, tool results, the goal text, prompts, transcripts, or user text.",
   );
+  says(agent, "The rule for logs in section 8 applies to it.");
+  says(agent, "Each approval question is logged as its own entry.");
+  says(agent, "That entry uses only the fields the tool log may hold, and it holds no text.");
+  says(
+    agent,
+    "Known v1 limitation: the spoken yes is not tied to a speaker\u2019s voice, so anyone in the room, or audio the radio itself plays, could answer.",
+  );
+  says(agent, "The radio speaks no \u201cShall I?\u201d during quiet hours 22:00\u201307:00 Europe/Stockholm.");
+  says(agent, "Silence then is no answer, and the tool does not run.");
+  says(agent, "A question the radio asks on its own initiative counts toward the max of 3 per day.");
+  says(
+    agent,
+    "A yes or a no in the web admin requires the same Tailscale sign-in and the same CSRF protection as every other state-changing request.",
+  );
+  assert.match(agent, /(?<![\d.])3 per day/);
   says(agent, "The decision is spoken yes, spoken no, admin yes, admin no, or no answer.");
   assert.match(agent, /(?<![\d.])8 steps/);
   assert.match(agent, /(?<![\d.])2 minutes/);
   assert.match(agent, /(?<![\d.])30 seconds/);
   says(privacy, "MCP tool servers run on the local home server.");
   says(privacy, "They add no new path out of the house.");
+  says(privacy, "An MCP server address may only point to loopback or the LAN, and it is checked by the same guard as the model server.");
+  says(privacy, "A code PR must test that.");
   says(cost, "An MCP tool call is not a paid call.");
   says(milestone2, "Secrets handled server-side or encrypted, never in the public code.");
   says(privacy, "A backup of memory is encrypted.");
@@ -507,6 +526,7 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.match(agents, /A doc test for a number or limit must match with a boundary/);
   assert.match(agents, /v1 makes no calls to any hosted model or speech provider\./);
   says(agents, "The model server base URL may only point to loopback or the home LAN.");
+  says(agents, "Every outgoing address (model, MCP, webhook) may only be loopback or LAN and is tested the same way as the model server.");
   says(agents, "An https cloud URL or a public IP is refused.");
   says(readme, "An https cloud URL or a public IP is refused and is not called.");
   assert.match(readme, /Mac mini M4/);
