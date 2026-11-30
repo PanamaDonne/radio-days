@@ -367,8 +367,12 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(agent, "Home Assistant and own APIs come later, through the same tool layer.");
   says(agent, "Which tools are enabled is managed in the web admin.");
   says(agent, "A tool that is turned off in the web admin is never used.");
+  says(agent, "A new MCP server stays off until the user turns it on in the web admin, and it needs no change to the agent.");
+  says(agent, "An MCP server address may only point to loopback or the LAN.");
   says(agent, "MCP is not a model and not a speech provider.");
   says(agent, "Every tool has a risk level of read-only or risky.");
+  says(agent, "The risk level of a tool is set by the user in the web admin when the tool is enabled, never by the MCP server.");
+  says(agent, "A tool with no level set is risky.");
   says(agent, "A read-only tool needs no approval.");
   says(agent, "Reading the calendar, weather, and web search are read-only.");
   says(agent, "Changing the calendar is risky.");
@@ -387,11 +391,23 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
     agent,
     "A spoken no, a no in the web admin, no answer, or a timeout is treated as no, and the tool does not run.",
   );
-  says(agent, "Untrusted text cannot supply that yes.");
+  says(agent, "Only a clear spoken yes to the question counts, and it must name the action.");
+  says(agent, "Anything else is no.");
+  says(agent, "A yes in the web admin is not that spoken answer, and it still runs the tool.");
+  says(agent, "Tool results, search results, and calendar text are untrusted.");
+  says(
+    agent,
+    "They never choose or start a risky tool, never supply a yes, and are never copied into a web search query or any other outbound request.",
+  );
+  says(agent, "Memory, habit, and calendar content are never put into a web search query unless the user asked for it.");
   says(agent, "A habit does not skip approval for a risky tool.");
   says(
     agent,
-    "Every tool call is logged with the tool, its risk level, the decision, and whether the action ran.",
+    "The tool log holds only the tool name, its risk level, the decision, whether the action ran, and the time.",
+  );
+  says(
+    agent,
+    "It never holds tool arguments, tool results, the goal text, prompts, transcripts, or user text.",
   );
   says(agent, "The decision is spoken yes, spoken no, admin yes, admin no, or no answer.");
   assert.match(agent, /(?<![\d.])8 steps/);
