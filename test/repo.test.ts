@@ -428,10 +428,10 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
 
   assert.match(readme, /Radio Days/);
   assert.match(readme, /\[SPEC\.md\]\(SPEC\.md\)/);
-  assert.match(readme, /vanor/);
-  assert.match(readme, /på egen hand/);
+  assert.match(readme, /habits/);
+  assert.match(readme, /on its own/);
   assert.match(readme, /ESP32-S3/);
-  assert.match(readme, /lokal hemserver/);
+  assert.match(readme, /local home server/);
   assert.match(readme, /v2\.1/);
   assert.match(readme, /English/);
   assert.match(agents, /ESP32-S3/);
@@ -444,7 +444,7 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.match(agents, /v1 makes no calls to any hosted model or speech provider\./);
   says(agents, "The model server base URL may only point to loopback or the home LAN.");
   says(agents, "An https cloud URL or a public IP is refused.");
-  says(readme, "En https-adress till ett moln, eller en publik IP, avvisas och anropas inte.");
+  says(readme, "An https cloud URL or a public IP is refused and is not called.");
   assert.match(readme, /Mac mini M4/);
   assert.match(agents, /Vera/);
   assert.match(agents, /Lazek/);
