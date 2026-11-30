@@ -21,7 +21,7 @@ export type ChatResult = {
   usedTokens: number;
 };
 
-const SYSTEM_PROMPT = "You are Radio Days. Answer briefly in English.";
+const SYSTEM_PROMPT = "Du är Radio Days och svarar kort på svenska. Du har inga verktyg.";
 
 export function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));

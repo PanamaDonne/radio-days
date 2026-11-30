@@ -44,6 +44,7 @@ test("an https cloud URL or a public IP is refused", () => {
     "http://[::ffff:8.8.8.8]/v1",
     "http://localhost.example.com/v1",
     "http://example.local.evil.com/v1",
+    "http://evillocal/v1",
     "ftp://127.0.0.1/v1",
     "http://user:secret@127.0.0.1:11434/v1",
     "http://0.0.0.0:11434/v1",

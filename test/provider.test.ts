@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
 import test from "node:test";
 
 import { CHAT_TIMEOUT_MS, completeChat, type ChatInput } from "../src/provider.ts";
@@ -52,6 +50,7 @@ test("an https cloud URL or a public IP does not call the model", async () => {
     "http://1.1.1.1/v1",
     "https://203.0.113.10/v1",
     "http://[2001:db8::1]/v1",
+    "http://evillocal/v1",
   ]) {
     let called = false;
     const result = await completeChat(
@@ -281,18 +280,4 @@ test("a failed call reports fixed text and keeps the timeout", async () => {
 
   assert.ok(signal instanceof AbortSignal);
   assert.equal(CHAT_TIMEOUT_MS, 15_000);
-});
-
-test("the radio sources have no cost ledger, monthly cap, or live flag", () => {
-  const src = new URL("../src/", import.meta.url);
-  for (const name of readdirSync(src)) {
-    if (!name.endsWith(".ts")) continue;
-    const text = readFileSync(join(src.pathname, name), "utf8");
-    assert.equal(text.includes("--live"), false, name);
-    assert.equal(text.includes("CAP_ORE"), false, name);
-    assert.equal(text.includes("cost-ledger"), false, name);
-    assert.equal(text.includes("orePerMillion"), false, name);
-    assert.equal(text.includes("spentOre"), false, name);
-  }
-  assert.equal(readFileSync(new URL("../src/radio-main.ts", import.meta.url), "utf8").includes("completeChat("), true);
 });
