@@ -14,16 +14,8 @@ has_word() {
   return 1
 }
 
-file_sha256() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | awk '{ print $1 }'
-    return
-  fi
-  shasum -a 256 "$1" | awk '{ print $1 }'
-}
-
 check_sha() {
-  actual=$(file_sha256 "$1")
+  actual=$(sha256sum "$1" | awk '{ print $1 }')
   if [ "$actual" != "$2" ]; then
     echo "The voice file checksum does not match." >&2
     exit 1
@@ -84,10 +76,7 @@ if command -v systemd-run >/dev/null 2>&1; then
   fi
 fi
 
-rel=""
-if [ -r /proc/self/cgroup ]; then
-  rel=$(awk -F: '/^0::/ { print substr($0, 4) }' /proc/self/cgroup)
-fi
+rel=$(awk -F: '/^0::/ { print substr($0, 4) }' /proc/self/cgroup)
 here=/sys/fs/cgroup$rel
 parent=$(dirname "$here")
 child=$parent/radio-days-precheck

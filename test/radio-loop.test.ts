@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { WebSocket as WsClient } from "ws";
+
 import { acceptHouseSession, connectLocalHouse, decodeServerFrame, startHouseServer } from "../src/house-server.ts";
 import { EN } from "../src/messages.ts";
 import { completeChat } from "../src/provider.ts";
@@ -232,6 +234,71 @@ test("streamed audio reaches the house server and the reply comes back", async (
     assert.match(message, /"type":"speech"/);
     assert.equal(message.includes("Hey Jarvis"), false);
     socket.close();
+  } finally {
+    await server.close();
+  }
+});
+
+function openHouse(url: string, origin: string): Promise<WsClient> {
+  return new Promise((resolveSocket, reject) => {
+    const socket = new WsClient(url, { headers: { Origin: origin } });
+    const timer = setTimeout(() => {
+      socket.terminate();
+      reject(new Error("hung"));
+    }, 2_000);
+    socket.once("open", () => {
+      clearTimeout(timer);
+      resolveSocket(socket);
+    });
+    socket.once("error", () => {
+      clearTimeout(timer);
+      reject(new Error("refused"));
+    });
+  });
+}
+
+test("a browser on another origin gets no transcript and no speech", async () => {
+  let heard = 0;
+  const server = await startHouseServer({
+    host: "127.0.0.1",
+    port: 0,
+    transcribe: async () => {
+      heard += 1;
+      return "what time is it";
+    },
+    complete: async () => ({ text: "no", calledModel: true, usedTokens: 1 }),
+    speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
+  });
+  try {
+    for (const origin of ["https://evil.example", "null"]) {
+      const socket = await openHouse(server.url, origin);
+      const closed = new Promise<void>((resolveClosed) => {
+        socket.once("close", () => resolveClosed());
+      });
+      socket.send(audioFrame(tone(2)));
+      socket.send(END);
+      await Promise.race([
+        closed,
+        new Promise<void>((_resolveClosed, reject) => {
+          setTimeout(() => reject(new Error("hung")), 1_000);
+        }),
+      ]);
+    }
+    const local = await openHouse(server.url, "http://192.168.1.20:8097");
+    const speech = new Promise<void>((resolveSpeech, reject) => {
+      const timer = setTimeout(() => reject(new Error("hung")), 2_000);
+      local.on("message", (data: unknown) => {
+        const text = typeof data === "string" ? data : Buffer.isBuffer(data) ? data.toString("utf8") : "";
+        if (!text.includes("speech")) return;
+        clearTimeout(timer);
+        resolveSpeech();
+      });
+    });
+    local.send(audioFrame(tone(2)));
+    local.send(END);
+    await speech;
+    local.close();
+    assert.equal(heard, 1);
   } finally {
     await server.close();
   }

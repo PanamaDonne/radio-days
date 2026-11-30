@@ -1,13 +1,16 @@
+import type { IncomingMessage } from "node:http";
+
+import { WebSocketServer, WebSocket as HouseSocket } from "ws";
+
+import { answerUtterance } from "./answer.ts";
 import { isSilence } from "./audio.ts";
 import { AsyncQueue } from "./async-queue.ts";
-import { answerUtterance } from "./answer.ts";
+import type { DeviceFrame, ServerFrame } from "./device-loop.ts";
 import { Lamp } from "./lamp.ts";
 import { LISTEN_TIMEOUT_MS, MAX_UTTERANCE_BYTES, MIN_SPEECH_BYTES, SILENCE_RMS } from "./listen.ts";
-import { isLocalWebSocketUrl } from "./local-url.ts";
+import { isLocalRadioOrigin, isLocalWebSocketUrl } from "./local-url.ts";
 import { EN } from "./messages.ts";
 import type { Reply } from "./turn.ts";
-import type { DeviceFrame, ServerFrame } from "./device-loop.ts";
-import { WebSocketServer, WebSocket as HouseSocket } from "ws";
 
 const CONNECT_TIMEOUT_MS = 3_000;
 
@@ -183,7 +186,13 @@ export async function startHouseServer(input: {
   if (address === null || typeof address === "string") throw new Error(EN.failed);
   const url = `ws://${urlHost}:${address.port}`;
 
-  server.on("connection", (socket) => {
+  server.on("connection", (socket, request: IncomingMessage) => {
+    const origin = request.headers.origin;
+    const presented = typeof origin === "string" ? origin : origin === undefined ? undefined : "null";
+    if (!isLocalRadioOrigin(presented)) {
+      socket.close();
+      return;
+    }
     const incoming = new AsyncQueue<string>();
     socket.on("message", (data: unknown) => {
       const text = typeof data === "string" ? data : Buffer.isBuffer(data) ? data.toString("utf8") : null;
