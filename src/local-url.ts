@@ -8,6 +8,40 @@ LOCAL_NETS.addSubnet("192.168.0.0", 16, "ipv4");
 LOCAL_NETS.addAddress("::1", "ipv6");
 LOCAL_NETS.addSubnet("fc00::", 7, "ipv6");
 
+export function isLocalBindHost(host: string): boolean {
+  const trimmed = host.trim();
+  if (trimmed.length === 0 || trimmed === "0.0.0.0" || trimmed === "::" || trimmed === "[::]") return false;
+  const bracketed = trimmed.includes(":") && !trimmed.startsWith("[") ? `[${trimmed}]` : trimmed;
+  return isLocalModelBaseUrl(`http://${bracketed}/`);
+}
+
+export function isLocalRadioOrigin(origin: string | undefined): boolean {
+  if (origin === undefined) return true;
+  const trimmed = origin.trim();
+  if (trimmed.length === 0 || trimmed === "null") return false;
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+  if (url.username !== "" || url.password !== "") return false;
+  return isLocalBindHost(url.hostname);
+}
+
+export function isLocalWebSocketUrl(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "ws:" && url.protocol !== "wss:") return false;
+  if (url.username !== "" || url.password !== "") return false;
+  return isLocalBindHost(url.hostname);
+}
+
 export function isLocalModelBaseUrl(baseUrl: string): boolean {
   let url: URL;
   try {

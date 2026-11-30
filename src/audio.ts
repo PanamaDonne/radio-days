@@ -2,7 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import type { EventEmitter } from "node:events";
 import type { Writable } from "node:stream";
 
-import { SV } from "./swedish.ts";
+import { EN } from "./messages.ts";
 
 export function ignoreStreamError(stream: EventEmitter): void {
   stream.on("error", () => undefined);
@@ -19,7 +19,7 @@ export function whenPlayerExits(player: ChildProcess, stdin: Writable): Promise<
     const fail = (): void => {
       if (settled) return;
       settled = true;
-      reject(new Error(SV.audioMissing));
+      reject(new Error(EN.audioMissing));
     };
     player.on("error", fail);
     stdin.on("error", fail);
@@ -27,7 +27,7 @@ export function whenPlayerExits(player: ChildProcess, stdin: Writable): Promise<
       if (settled) return;
       settled = true;
       if (code === 0) resolveDone();
-      else reject(new Error(SV.audioMissing));
+      else reject(new Error(EN.audioMissing));
     });
   });
 }
@@ -40,6 +40,29 @@ export function captureArgs(device: string): string[] {
 export function playbackArgs(device: string, sampleRate: number): string[] {
   assertDevice(device);
   return ["-D", device, "-f", "S16_LE", "-r", String(sampleRate), "-c", "1", "-t", "raw", "-q"];
+}
+
+export type AudioCommand = { command: string; args: string[] };
+
+const RAW_RATE = ["-r", "16000", "-c", "1", "-b", "16", "-e", "signed-integer", "-L", "-t", "raw"];
+
+export function captureCommand(platform: NodeJS.Platform, device: string): AudioCommand {
+  assertDevice(device);
+  if (platform === "darwin") {
+    if (device === "default") return { command: "rec", args: ["-q", ...RAW_RATE, "-"] };
+    return { command: "sox", args: ["-q", "-t", "coreaudio", device, ...RAW_RATE, "-"] };
+  }
+  return { command: "arecord", args: captureArgs(device) };
+}
+
+export function playbackCommand(platform: NodeJS.Platform, device: string, sampleRate: number): AudioCommand {
+  assertDevice(device);
+  if (platform === "darwin") {
+    const raw = ["-q", "-t", "raw", "-r", String(sampleRate), "-e", "signed-integer", "-b", "16", "-c", "1", "-L", "-"];
+    if (device === "default") return { command: "play", args: raw };
+    return { command: "sox", args: [...raw, "-t", "coreaudio", device] };
+  }
+  return { command: "aplay", args: playbackArgs(device, sampleRate) };
 }
 
 export function rms(pcm: Buffer): number {
@@ -59,6 +82,6 @@ export function isSilence(pcm: Buffer, threshold: number): boolean {
 
 function assertDevice(device: string): void {
   if (device.length === 0 || device.includes("\0") || /[\r\n]/.test(device)) {
-    throw new Error(SV.invalidDevice);
+    throw new Error(EN.invalidDevice);
   }
 }

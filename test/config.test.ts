@@ -12,9 +12,10 @@ test("the home server and the radio share every setting except the audio device"
   assert.equal(pi.audioDevice, "plughw:1,0");
   assert.equal(desk.whisperModel, sharedConfig.whisperModel);
   assert.equal(pi.whisperModel, sharedConfig.whisperModel);
-  assert.equal(desk.piperVoice, "sv_SE-nst-medium");
+  assert.equal(desk.piperVoice, "en_US-amy-medium");
   assert.equal(pi.piperVoice, desk.piperVoice);
-  assert.equal(desk.wakePhrase, "Kör Radio");
+  assert.equal(desk.wakeWordId, "hey_jarvis");
+  assert.equal(desk.wakePhrase, "Hey Jarvis");
   assert.equal(desk.tokenCap, pi.tokenCap);
   assert.equal(JSON.stringify({ ...desk, audioDevice: "" }), JSON.stringify({ ...pi, audioDevice: "" }));
 });

@@ -9,8 +9,6 @@ export type PrecheckReport = {
   enforcedCpus: number | null;
   enforcedMemoryMb: number | null;
   latencyMs: number | null;
-  ordinarySpeechFalseAlarms: number;
-  ordinarySpeechChecked: number;
   modelsRan: boolean;
   whisperModel: typeof WHISPER_BASE;
   latencyKind: "model" | "not-measured";
@@ -18,8 +16,6 @@ export type PrecheckReport = {
 
 export function buildPrecheckReport(input: {
   latencyMs: number | null;
-  falseAlarms: number;
-  checked: number;
   modelsRan: boolean;
   enforcedCpus: number | null;
   enforcedMemoryMb: number | null;
@@ -34,8 +30,6 @@ export function buildPrecheckReport(input: {
     enforcedCpus: input.enforcedCpus,
     enforcedMemoryMb: input.enforcedMemoryMb,
     latencyMs,
-    ordinarySpeechFalseAlarms: input.falseAlarms,
-    ordinarySpeechChecked: input.checked,
     modelsRan: latencyMs !== null,
     whisperModel: WHISPER_BASE,
     latencyKind: latencyMs !== null ? "model" : "not-measured",

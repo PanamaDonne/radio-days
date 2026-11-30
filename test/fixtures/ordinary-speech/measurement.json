@@ -1,0 +1,120 @@
+{
+  "measuredOn": "2026-11-30",
+  "engine": "pymicro-wakeword",
+  "engineVersion": "2.5.0",
+  "model": "hey_jarvis",
+  "phrase": "Hey Jarvis",
+  "cutoff": 0.97,
+  "comparison": "probability > cutoff",
+  "voice": "en_US-amy-medium",
+  "sampleRateHz": 16000,
+  "ordinary": [
+    {
+      "id": "pass-the-salt",
+      "text": "Can you pass the salt?",
+      "samples": 38207,
+      "seconds": 2.388,
+      "maxProbability": 0.0,
+      "woke": false
+    },
+    {
+      "id": "what-time",
+      "text": "What time is it?",
+      "samples": 35421,
+      "seconds": 2.214,
+      "maxProbability": 0.0,
+      "woke": false
+    },
+    {
+      "id": "hey-there",
+      "text": "Hey there, how are you?",
+      "samples": 40622,
+      "seconds": 2.539,
+      "maxProbability": 0.0,
+      "woke": false
+    },
+    {
+      "id": "jarvis-character",
+      "text": "Jarvis is a character in a story.",
+      "samples": 53811,
+      "seconds": 3.363,
+      "maxProbability": 0.0,
+      "woke": false
+    },
+    {
+      "id": "play-the-radio",
+      "text": "Play the radio, please.",
+      "samples": 46938,
+      "seconds": 2.934,
+      "maxProbability": 0.0,
+      "woke": false
+    },
+    {
+      "id": "they-said-hey",
+      "text": "They said hey as they walked in.",
+      "samples": 51210,
+      "seconds": 3.201,
+      "maxProbability": 0.0,
+      "woke": false
+    },
+    {
+      "id": "close-the-window",
+      "text": "Close the window, it is cold.",
+      "samples": 48238,
+      "seconds": 3.015,
+      "maxProbability": 0.0,
+      "woke": false
+    },
+    {
+      "id": "dinner",
+      "text": "What is for dinner tonight?",
+      "samples": 42665,
+      "seconds": 2.667,
+      "maxProbability": 0.0,
+      "woke": false
+    },
+    {
+      "id": "turn-that-down",
+      "text": "Turn that down a little.",
+      "samples": 40808,
+      "seconds": 2.55,
+      "maxProbability": 0.0,
+      "woke": false
+    },
+    {
+      "id": "the-train",
+      "text": "The train leaves at four.",
+      "samples": 42294,
+      "seconds": 2.643,
+      "maxProbability": 0.0,
+      "woke": false
+    },
+    {
+      "id": "keys",
+      "text": "I left my keys on the table.",
+      "samples": 48795,
+      "seconds": 3.05,
+      "maxProbability": 0.0,
+      "woke": false
+    },
+    {
+      "id": "read-the-list",
+      "text": "Could you read the list again?",
+      "samples": 43037,
+      "seconds": 2.69,
+      "maxProbability": 0.0,
+      "woke": false
+    }
+  ],
+  "wakeControl": {
+    "id": "hey-jarvis",
+    "text": "Hey Jarvis. What time is it?",
+    "samples": 59570,
+    "seconds": 3.723,
+    "maxProbability": 0.996094,
+    "woke": true
+  },
+  "clipCount": 12,
+  "totalSeconds": 33.254,
+  "falseAlarms": 0
+}

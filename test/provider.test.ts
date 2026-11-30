@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { CHAT_TIMEOUT_MS, completeChat, type ChatInput } from "../src/provider.ts";
-import { SV } from "../src/swedish.ts";
+import { EN } from "../src/messages.ts";
 import { settleAfterTurn, type ListenFields } from "../src/turn.ts";
 
 const KEY = "fake-key";
@@ -15,7 +15,7 @@ function input(overrides: Partial<ChatInput> = {}): ChatInput {
     baseUrl: LOCAL,
     model: "local-model",
     providerId: "local-model",
-    userText: "vad är klockan",
+    userText: "what time is it",
     tokenCap: 4_000,
     usedTokens: 0,
     fetchImpl: async () => {
@@ -69,7 +69,7 @@ test("an https cloud URL or a public IP does not call the model", async () => {
 
     assert.equal(called, false, baseUrl);
     assert.equal(result.calledModel, false, baseUrl);
-    assert.equal(result.text, SV.modelRemote, baseUrl);
+    assert.equal(result.text, EN.modelRemote, baseUrl);
     assert.equal(result.text.includes(KEY), false, baseUrl);
     assert.equal(result.text.includes(USER), false, baseUrl);
   }
@@ -99,7 +99,8 @@ test("a local call sends the utterance and a bearer token only to that server", 
   assert.equal(url.startsWith("http://127.0.0.1:11434/"), true);
   assert.equal(authorization, `Bearer ${KEY}`);
   assert.equal(redirect, "error");
-  assert.match(body, /vad är klockan/);
+  assert.match(body, /what time is it/);
+  assert.match(body, /Answer briefly in English/);
   assert.equal(body.includes("tools"), false);
   assert.equal(body.includes("habit"), false);
   assert.equal(body.includes("audio"), false);
@@ -134,7 +135,7 @@ test("the conversation cap blocks the call", async () => {
   );
 
   assert.equal(called, false);
-  assert.equal(capped.text, SV.tokenCap);
+  assert.equal(capped.text, EN.tokenCap);
   assert.equal(capped.calledModel, false);
 });
 
@@ -151,7 +152,7 @@ test("a missing model does not call the local server", async () => {
   );
 
   assert.equal(called, false);
-  assert.equal(model.text, SV.modelMissing);
+  assert.equal(model.text, EN.modelMissing);
 });
 
 test("HTTP failures keep the provider id and status and drop the body, key, and user text", async () => {
@@ -272,7 +273,7 @@ test("a failed call reports fixed text and keeps the timeout", async () => {
     (error: unknown) => {
       assert.ok(error instanceof Error);
       const dumped = dump(error);
-      assert.equal(error.message, SV.failed);
+      assert.equal(error.message, EN.failed);
       assert.equal(dumped.includes(KEY), false);
       assert.equal(dumped.includes(USER), false);
       assert.equal(dumped.includes("BODYMARKER"), false);

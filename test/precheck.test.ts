@@ -5,14 +5,10 @@ import test from "node:test";
 import { processCgroupDir, readCgroupLimits } from "../src/cgroup.ts";
 import { WHISPER_BASE } from "../src/models.ts";
 import { buildPrecheckReport } from "../src/precheck.ts";
-import { ORDINARY_ROOM_SPEECH, measureFalseAlarms } from "../src/wake.ts";
 
 test("a mock pre-check is not reported as reply latency and is not the 3 second gate", () => {
-  const alarms = measureFalseAlarms(ORDINARY_ROOM_SPEECH);
   const report = buildPrecheckReport({
     latencyMs: 120,
-    falseAlarms: alarms.falseAlarms,
-    checked: alarms.checked,
     modelsRan: false,
     enforcedCpus: 4,
     enforcedMemoryMb: 2048,
@@ -26,7 +22,6 @@ test("a mock pre-check is not reported as reply latency and is not the 3 second 
   assert.equal(report.enforcedMemoryMb, 2048);
   assert.equal(report.latencyMs, null);
   assert.equal(report.modelsRan, false);
-  assert.equal(report.ordinarySpeechFalseAlarms, 0);
   assert.equal(report.whisperModel, WHISPER_BASE);
   assert.equal(report.latencyKind, "not-measured");
 });
@@ -48,8 +43,8 @@ test("the pre-check times local Whisper and Piper and does not call the chat mod
   assert.equal(utterance.length > 1000, true);
   assert.match(script, /2147483648/);
   assert.match(script, /400000 100000/);
-  assert.match(script, /KBLab\/kb-whisper-base/);
-  assert.match(script, /df011f56825a59dd1efc080c38a65a1ef70407e60f63050e9246f43a3d7e471e/);
+  assert.match(script, /Systran\/faster-whisper-base\.en/);
+  assert.match(script, /cf9ccdec59f05adee47173f6fb4d89e8b0c5f30c178748d2572fe4efd1d2724c/);
   assert.equal(script.includes("+cpu"), false);
   assert.equal(/echo\s+['"]?-cpu/.test(script), false);
 });
@@ -57,8 +52,6 @@ test("the pre-check times local Whisper and Piper and does not call the chat mod
 test("model latency stays a number and still is not the 3 second gate", () => {
   const report = buildPrecheckReport({
     latencyMs: 120,
-    falseAlarms: 0,
-    checked: 1,
     modelsRan: true,
     enforcedCpus: 4,
     enforcedMemoryMb: 2048,

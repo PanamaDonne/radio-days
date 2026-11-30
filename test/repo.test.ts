@@ -528,6 +528,17 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(agents, "Every outgoing address (model, MCP, webhook) may only be loopback or LAN and is tested the same way as the model server.");
   says(agents, "An https cloud URL or a public IP is refused.");
   says(readme, "An https cloud URL or a public IP is refused and is not called.");
+  assert.match(readme, /Hey Jarvis/);
+  assert.match(readme, /microWakeWord/);
+  assert.match(readme, /npm run server/);
+  const npmCi = readme.indexOf("npm ci");
+  const precheck = readme.indexOf("sh scripts/precheck-container.sh");
+  const server = readme.indexOf("npm run server");
+  assert.ok(npmCi >= 0 && npmCi < server);
+  assert.ok(precheck >= 0 && precheck < server);
+  assert.match(readme, /127\.0\.0\.1/);
+  assert.match(readme, /Systran\/faster-whisper-base\.en/);
+  assert.match(readme, /en_US-amy-medium/);
   assert.match(readme, /Mac mini M4/);
   assert.match(agents, /Vera/);
   assert.match(agents, /Lazek/);

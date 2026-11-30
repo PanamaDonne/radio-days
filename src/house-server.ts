@@ -1,0 +1,248 @@
+import type { IncomingMessage } from "node:http";
+
+import { WebSocketServer, WebSocket as HouseSocket } from "ws";
+
+import { answerUtterance } from "./answer.ts";
+import { isSilence } from "./audio.ts";
+import { AsyncQueue } from "./async-queue.ts";
+import type { DeviceFrame, ServerFrame } from "./device-loop.ts";
+import { Lamp } from "./lamp.ts";
+import { LISTEN_TIMEOUT_MS, MAX_UTTERANCE_BYTES, MIN_SPEECH_BYTES, SILENCE_RMS } from "./listen.ts";
+import { isLocalRadioOrigin, isLocalWebSocketUrl } from "./local-url.ts";
+import { EN } from "./messages.ts";
+import type { Reply } from "./turn.ts";
+
+const CONNECT_TIMEOUT_MS = 3_000;
+
+export function decodeDeviceFrame(raw: string): DeviceFrame | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || !("type" in parsed)) return null;
+  const type = parsed.type;
+  if (type === "end" || type === "cancel") return { type };
+  if (type === "audio" && "pcmBase64" in parsed && typeof parsed.pcmBase64 === "string") {
+    return { type: "audio", pcmBase64: parsed.pcmBase64 };
+  }
+  return null;
+}
+
+export function decodeServerFrame(raw: string): ServerFrame | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || !("type" in parsed)) return null;
+  const type = parsed.type;
+  if (type === "listening") return { type: "listening" };
+  if (type === "error" && "code" in parsed && parsed.code === "failed") return { type: "error", code: "failed" };
+  if (type === "done" && "latencyMs" in parsed) {
+    const latencyMs = parsed.latencyMs;
+    if (latencyMs === null || typeof latencyMs === "number") return { type: "done", latencyMs };
+  }
+  if (
+    type === "speech" &&
+    "pcmBase64" in parsed &&
+    typeof parsed.pcmBase64 === "string" &&
+    "sampleRateHz" in parsed &&
+    typeof parsed.sampleRateHz === "number"
+  ) {
+    return { type: "speech", pcmBase64: parsed.pcmBase64, sampleRateHz: parsed.sampleRateHz };
+  }
+  return null;
+}
+
+export function houseListeningLine(url: string): string {
+  if (!isLocalWebSocketUrl(url)) throw new Error(EN.serverRemote);
+  return `House server listening on ${url}`;
+}
+
+function pcmFrom(base64: string): Buffer | null {
+  if (base64.length === 0 || base64.length > 2_000_000) return null;
+  const buffer = Buffer.from(base64, "base64");
+  return buffer.length === 0 ? null : buffer;
+}
+
+export async function acceptHouseSession(input: {
+  messages: AsyncIterable<string>;
+  send: (frame: ServerFrame) => void;
+  transcribe: (pcm: Buffer) => Promise<string>;
+  complete: (command: string, usedTokens: number) => Promise<Reply>;
+  speak: (text: string) => Promise<{ pcm: Buffer; sampleRateHz: number }>;
+  now?: () => number;
+  usedTokens?: number;
+  onLatency?: (latencyMs: number) => void;
+}): Promise<void> {
+  const now = input.now ?? Date.now;
+  const lamp = new Lamp();
+  let pending: Buffer[] = [];
+  let pendingBytes = 0;
+  let usedTokens = input.usedTokens ?? 0;
+  let armed = false;
+  let armedAt: number | null = null;
+
+  const reset = (): void => {
+    pending = [];
+    pendingBytes = 0;
+    armed = false;
+    armedAt = null;
+    usedTokens = 0;
+  };
+
+  const finish = async (): Promise<void> => {
+    const pcm = Buffer.concat(pending);
+    pending = [];
+    pendingBytes = 0;
+    if (!armed) return;
+    if (pcm.length < MIN_SPEECH_BYTES || isSilence(pcm, SILENCE_RMS)) {
+      input.send({ type: "listening" });
+      return;
+    }
+    const speechEndedAt = now();
+    const answered = await answerUtterance({
+      pcm,
+      usedTokens,
+      speechEndedAt,
+      lamp,
+      now,
+      transcribe: input.transcribe,
+      complete: input.complete,
+      speak: input.speak,
+    });
+    usedTokens = answered.usedTokens;
+    armed = answered.armed;
+    if (!armed) armedAt = null;
+    if (answered.speech !== null) {
+      input.send({
+        type: "speech",
+        pcmBase64: answered.speech.pcm.toString("base64"),
+        sampleRateHz: answered.speech.sampleRateHz,
+      });
+      input.send({ type: "done", latencyMs: answered.latencyMs });
+      if (answered.latencyMs !== null) input.onLatency?.(answered.latencyMs);
+      return;
+    }
+    if (answered.armed) {
+      input.send({ type: "listening" });
+      return;
+    }
+    input.send({ type: "error", code: "failed" });
+  };
+
+  for await (const raw of input.messages) {
+    const frame = decodeDeviceFrame(raw);
+    if (frame === null) continue;
+    if (frame.type === "cancel") {
+      reset();
+      continue;
+    }
+    if (frame.type === "end") {
+      await finish();
+      continue;
+    }
+    if (frame.type === "audio") {
+      const chunk = pcmFrom(frame.pcmBase64);
+      if (chunk === null) continue;
+      if (!armed) {
+        armed = true;
+        armedAt = now();
+      }
+      if (armedAt !== null && now() - armedAt >= LISTEN_TIMEOUT_MS) {
+        reset();
+        continue;
+      }
+      pending.push(chunk);
+      pendingBytes += chunk.length;
+      if (pendingBytes > MAX_UTTERANCE_BYTES) await finish();
+      continue;
+    }
+    const unreachable: never = frame;
+    return unreachable;
+  }
+}
+
+export async function startHouseServer(input: {
+  host: string;
+  port: number;
+  transcribe: (pcm: Buffer) => Promise<string>;
+  complete: (command: string, usedTokens: number) => Promise<Reply>;
+  speak: (text: string) => Promise<{ pcm: Buffer; sampleRateHz: number }>;
+}): Promise<{ url: string; close: () => Promise<void> }> {
+  const urlHost = input.host.includes(":") && !input.host.startsWith("[") ? `[${input.host}]` : input.host;
+  const probe = `ws://${urlHost}:${input.port === 0 ? 1 : input.port}`;
+  if (!isLocalWebSocketUrl(probe)) throw new Error(EN.serverRemote);
+
+  const server = new WebSocketServer({ host: input.host, port: input.port, maxPayload: 2_000_000 });
+  await new Promise<void>((resolveReady, reject) => {
+    server.once("listening", () => resolveReady());
+    server.once("error", () => reject(new Error(EN.serverUnreachable)));
+  });
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error(EN.failed);
+  const url = `ws://${urlHost}:${address.port}`;
+
+  server.on("connection", (socket, request: IncomingMessage) => {
+    const origin = request.headers.origin;
+    const presented = typeof origin === "string" ? origin : origin === undefined ? undefined : "null";
+    if (!isLocalRadioOrigin(presented)) {
+      socket.close();
+      return;
+    }
+    const incoming = new AsyncQueue<string>();
+    socket.on("message", (data: unknown) => {
+      const text = typeof data === "string" ? data : Buffer.isBuffer(data) ? data.toString("utf8") : null;
+      if (text !== null) incoming.push(text);
+    });
+    socket.on("close", () => incoming.close());
+    socket.on("error", () => incoming.close());
+    void acceptHouseSession({
+      messages: incoming,
+      send: (frame) => {
+        if (socket.readyState === HouseSocket.OPEN) socket.send(JSON.stringify(frame));
+      },
+      transcribe: input.transcribe,
+      complete: input.complete,
+      speak: input.speak,
+    }).catch(() => {
+      if (socket.readyState === HouseSocket.OPEN) socket.send(JSON.stringify({ type: "error", code: "failed" }));
+    });
+  });
+
+  return {
+    url,
+    close: () =>
+      new Promise((resolveClose, reject) => {
+        server.close((error) => {
+          if (error instanceof Error) reject(new Error(EN.failed));
+          else resolveClose();
+        });
+      }),
+  };
+}
+
+export function connectLocalHouse(url: string): Promise<WebSocket> {
+  if (!isLocalWebSocketUrl(url)) return Promise.reject(new Error(EN.serverRemote));
+  return new Promise((resolveSocket, reject) => {
+    const socket = new WebSocket(url);
+    let settled = false;
+    const fail = (): void => {
+      if (settled) return;
+      settled = true;
+      socket.close();
+      reject(new Error(EN.serverUnreachable));
+    };
+    const timer = setTimeout(fail, CONNECT_TIMEOUT_MS);
+    socket.addEventListener("open", () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolveSocket(socket);
+    });
+    socket.addEventListener("error", fail);
+  });
+}

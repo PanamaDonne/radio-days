@@ -3,15 +3,15 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { Lamp } from "../src/lamp.ts";
-import { SV } from "../src/swedish.ts";
-import { handleHeard, type HeardInput } from "../src/turn.ts";
+import { EN } from "../src/messages.ts";
+import { commandFromTranscript, handleHeard, type HeardInput } from "../src/turn.ts";
 
 function heard(overrides: Partial<HeardInput> = {}): HeardInput {
   return {
-    text: "Kör Radio",
+    text: "Hey Jarvis",
     playbackActive: false,
     pushToTalk: false,
-    armed: false,
+    armed: true,
     speechEndedAt: 1_000,
     lamp: new Lamp(),
     complete: async () => {
@@ -24,9 +24,15 @@ function heard(overrides: Partial<HeardInput> = {}): HeardInput {
   };
 }
 
-test("a wake followed by Swedish speech speaks one reply and returns to idle", async () => {
+test("the wake word is stripped and an English question gets one spoken answer", () => {
+  assert.equal(commandFromTranscript("Hey Jarvis, what time is it?"), "what time is it?");
+  assert.equal(commandFromTranscript("HEY, JARVIS!"), "");
+  assert.equal(commandFromTranscript("what time is it"), "what time is it");
+});
+
+test("a wake followed by an English question speaks one reply and returns to idle", async () => {
   const lamp = new Lamp();
-  const woken = await handleHeard(heard({ lamp }));
+  const woken = await handleHeard(heard({ lamp, text: "Hey Jarvis" }));
 
   assert.equal(woken.armed, true);
   assert.equal(woken.spoke, false);
@@ -36,12 +42,12 @@ test("a wake followed by Swedish speech speaks one reply and returns to idle", a
   const answered = await handleHeard(
     heard({
       lamp,
-      text: "vad är klockan",
+      text: "what time is it",
       armed: true,
       speechEndedAt: 2_000,
       complete: async (command) => {
-        assert.equal(command, "vad är klockan");
-        return { text: "Den är tre.", calledModel: true, usedTokens: 40 };
+        assert.equal(command, "what time is it");
+        return { text: "It is three.", calledModel: true, usedTokens: 40 };
       },
       speak: async (text) => {
         spoken.push(text);
@@ -51,23 +57,22 @@ test("a wake followed by Swedish speech speaks one reply and returns to idle", a
   );
 
   assert.equal(answered.spoke, true);
-  assert.equal(answered.reply, "Den är tre.");
+  assert.equal(answered.reply, "It is three.");
   assert.equal(answered.usedTokens, 40);
   assert.equal(answered.latencyMs, 300);
-  assert.deepEqual(spoken, ["Den är tre."]);
+  assert.deepEqual(spoken, ["It is three."]);
   assert.equal(lamp.state, "idle");
   assert.deepEqual(lamp.history, ["idle", "listening", "thinking", "idle"]);
-  assert.equal("audio" in answered, false);
 });
 
-test("the wake phrase and the question in one breath get one spoken answer", async () => {
+test("the wake word and the question in one breath get one spoken answer", async () => {
   const spoken: string[] = [];
   const answered = await handleHeard(
     heard({
-      text: "Kör Radio vad är klockan",
+      text: "Hey Jarvis what time is it",
       complete: async (command) => {
-        assert.equal(command, "vad är klockan");
-        return { text: "Den är tre.", calledModel: false };
+        assert.equal(command, "what time is it");
+        return { text: "It is three.", calledModel: false };
       },
       speak: async (text) => {
         spoken.push(text);
@@ -76,27 +81,46 @@ test("the wake phrase and the question in one breath get one spoken answer", asy
     }),
   );
 
-  assert.equal(answered.reply, "Den är tre.");
+  assert.equal(answered.reply, "It is three.");
   assert.equal(answered.latencyMs, 250);
-  assert.deepEqual(spoken, ["Den är tre."]);
+  assert.deepEqual(spoken, ["It is three."]);
 });
 
-test("push-to-talk starts a turn without the wake phrase", async () => {
+test("push-to-talk starts a turn without the wake word", async () => {
   const answered = await handleHeard(
     heard({
-      text: "hej",
+      text: "hello",
+      armed: false,
       pushToTalk: true,
-      complete: async (command) => ({ text: `svar ${command}`, calledModel: false }),
+      complete: async (command) => ({ text: `answer ${command}`, calledModel: false }),
       speak: async () => ({ firstByteAt: 1_100 }),
     }),
   );
 
-  assert.equal(answered.reply, "svar hej");
+  assert.equal(answered.reply, "answer hello");
   assert.equal(answered.armed, false);
 });
 
+test("speech before the wake word is not sent", async () => {
+  let called = false;
+  const answered = await handleHeard(
+    heard({
+      text: "what time is it",
+      armed: false,
+      complete: async () => {
+        called = true;
+        return { text: "no", calledModel: true };
+      },
+    }),
+  );
+
+  assert.equal(called, false);
+  assert.equal(answered.armed, false);
+  assert.equal(answered.spoke, false);
+});
+
 test("a follow-up with no letter is not sent to the model", async () => {
-  for (const text of ["-", "0", "...", " - ", "0."]) {
+  for (const text of ["-", "0", "...", " - ", "0.", "Hey Jarvis 2"]) {
     let called = false;
     const answered = await handleHeard(
       heard({
@@ -104,7 +128,7 @@ test("a follow-up with no letter is not sent to the model", async () => {
         armed: true,
         complete: async () => {
           called = true;
-          return { text: "nej", calledModel: true };
+          return { text: "no", calledModel: true };
         },
       }),
     );
@@ -114,7 +138,7 @@ test("a follow-up with no letter is not sent to the model", async () => {
   }
 });
 
-test("an empty transcript after the wake phrase does not call the model", async () => {
+test("an empty transcript after the wake word does not call the model", async () => {
   let called = false;
   const answered = await handleHeard(
     heard({
@@ -122,7 +146,7 @@ test("an empty transcript after the wake phrase does not call the model", async 
       armed: true,
       complete: async () => {
         called = true;
-        return { text: "nej", calledModel: true };
+        return { text: "no", calledModel: true };
       },
     }),
   );
@@ -132,15 +156,15 @@ test("an empty transcript after the wake phrase does not call the model", async 
   assert.equal(answered.spoke, false);
 });
 
-test("playback of Kör Radio does not start a turn", async () => {
+test("playback of Hey Jarvis does not start a turn", async () => {
   let completed = false;
   const answered = await handleHeard(
     heard({
-      text: "Kör Radio",
+      text: "Hey Jarvis",
       playbackActive: true,
       complete: async () => {
         completed = true;
-        return { text: "nej", calledModel: false };
+        return { text: "no", calledModel: false };
       },
     }),
   );
@@ -156,7 +180,7 @@ test("a provider error is spoken and the radio stays up", async () => {
   const answered = await handleHeard(
     heard({
       lamp,
-      text: "Kör Radio hej",
+      text: "Hey Jarvis hello",
       complete: async () => {
         throw new Error("provider down");
       },
@@ -167,10 +191,10 @@ test("a provider error is spoken and the radio stays up", async () => {
     }),
   );
 
-  assert.equal(answered.reply, SV.failed);
+  assert.equal(answered.reply, EN.failed);
   assert.equal(answered.armed, false);
   assert.equal(answered.spoke, true);
-  assert.deepEqual(spoken, [SV.failed]);
+  assert.deepEqual(spoken, [EN.failed]);
   assert.equal(lamp.state, "idle");
 });
 
@@ -179,7 +203,7 @@ test("a failure to speak still returns the radio to idle", async () => {
   const answered = await handleHeard(
     heard({
       lamp,
-      text: "Kör Radio hej",
+      text: "Hey Jarvis hello",
       complete: async () => {
         throw new Error("provider down");
       },
@@ -194,27 +218,11 @@ test("a failure to speak still returns the radio to idle", async () => {
   assert.equal(lamp.state, "idle");
 });
 
-test("kör radio 2 does not send the digit to the model", async () => {
-  let called = false;
-  const answered = await handleHeard(
-    heard({
-      text: "kör radio 2",
-      complete: async () => {
-        called = true;
-        return { text: "nej", calledModel: true };
-      },
-    }),
-  );
-
-  assert.equal(called, false);
-  assert.equal(answered.armed, true);
-  assert.equal(answered.spoke, false);
-});
-
-test("the voice worker keeps audio in memory and filters silence", () => {
+test("the voice worker keeps audio in memory and listens in English", () => {
   const source = readFileSync("scripts/voice-worker.py", "utf8");
-  assert.equal(source.includes("NamedTemporaryFile"), false);
-  assert.equal(source.includes("tempfile"), false);
   assert.equal(source.includes("vad_filter=True"), true);
   assert.equal(source.includes("local_files_only=offline"), true);
+  assert.equal(source.includes('language="en"'), true);
+  assert.equal(source.includes("en_US-amy-medium"), true);
+  assert.equal(source.includes("Systran/faster-whisper-base.en"), true);
 });

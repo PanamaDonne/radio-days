@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local KB-Whisper and Piper. Audio stays in memory. The process never sees the API key."""
+"""Local English Whisper and Piper. Audio stays in memory. The process never sees an API key."""
 
 import base64
 import json
@@ -7,8 +7,8 @@ import os
 import sys
 from pathlib import Path
 
-WHISPER_MODEL = "KBLab/kb-whisper-base"
-VOICE_ID = "sv_SE-nst-medium"
+WHISPER_MODEL = "Systran/faster-whisper-base.en"
+VOICE_ID = "en_US-amy-medium"
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / "models"
 VOICE_PATH = MODEL_DIR / f"{VOICE_ID}.onnx"
@@ -47,7 +47,7 @@ def load_models():
 
 def transcribe(np, whisper, pcm):
     audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
-    segments, _info = whisper.transcribe(audio, language="sv", vad_filter=True)
+    segments, _info = whisper.transcribe(audio, language="en", vad_filter=True)
     return "".join(segment.text for segment in segments).strip()
 
 

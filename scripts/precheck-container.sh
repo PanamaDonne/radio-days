@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rough latency report in a 4 CPU / 2 GB limit. Local KB-Whisper and Piper run.
+# Rough latency report in a 4 CPU / 2 GB limit. Local English Whisper and Piper run.
 # The chat model is not called. This is not the PAN-300 3 second gate.
 set -eu
 cd "$(dirname "$0")/.."
@@ -17,7 +17,7 @@ has_word() {
 check_sha() {
   actual=$(sha256sum "$1" | awk '{ print $1 }')
   if [ "$actual" != "$2" ]; then
-    echo "Röstfilen har fel kontrollsumma." >&2
+    echo "The voice file checksum does not match." >&2
     exit 1
   fi
 }
@@ -28,25 +28,25 @@ prepare() {
     .venv/bin/pip install --disable-pip-version-check -r requirements.txt
   fi
   mkdir -p models
-  voice=models/sv_SE-nst-medium.onnx
-  voice_json=models/sv_SE-nst-medium.onnx.json
+  voice=models/en_US-amy-medium.onnx
+  voice_json=models/en_US-amy-medium.onnx.json
   if [ -L "$voice" ] || [ -L "$voice_json" ]; then
-    echo "Röstfilen är en länk." >&2
+    echo "The voice file is a link." >&2
     exit 1
   fi
-  base=https://huggingface.co/rhasspy/piper-voices/resolve/main/sv/sv_SE/nst/medium
+  base=https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium
   if [ ! -f "$voice" ]; then
-    curl -fL --retry 3 -o "$voice.part" "$base/sv_SE-nst-medium.onnx"
+    curl -fL --retry 3 -o "$voice.part" "$base/en_US-amy-medium.onnx"
     mv "$voice.part" "$voice"
   fi
   if [ ! -f "$voice_json" ]; then
-    curl -fL --retry 3 -o "$voice_json.part" "$base/sv_SE-nst-medium.onnx.json"
+    curl -fL --retry 3 -o "$voice_json.part" "$base/en_US-amy-medium.onnx.json"
     mv "$voice_json.part" "$voice_json"
   fi
-  check_sha "$voice" df011f56825a59dd1efc080c38a65a1ef70407e60f63050e9246f43a3d7e471e
-  check_sha "$voice_json" d45dd74cbb4eca58694bf04a97e243044092476f28a55ae26424f0653086980a
-  if [ ! -e models/whisper/models--KBLab--kb-whisper-base/refs/main ]; then
-    .venv/bin/python3 -c 'from faster_whisper import WhisperModel; WhisperModel("KBLab/kb-whisper-base", device="cpu", compute_type="int8", download_root="models/whisper")'
+  check_sha "$voice" cf9ccdec59f05adee47173f6fb4d89e8b0c5f30c178748d2572fe4efd1d2724c
+  check_sha "$voice_json" 27490c2197e3e7b566b051fc0b1dae21200e72b44c209731419effdbbe0789e5
+  if [ ! -e models/whisper/models--Systran--faster-whisper-base.en/refs/main ]; then
+    .venv/bin/python3 -c 'from faster_whisper import WhisperModel; WhisperModel("Systran/faster-whisper-base.en", device="cpu", compute_type="int8", download_root="models/whisper")'
   fi
 }
 
@@ -121,5 +121,5 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     node --experimental-strip-types src/precheck-cli.ts
 fi
 
-echo "Förhandskollen körs utan gräns på 4 kärnor och 2 GB." >&2
+echo "The pre-check is running without the 4 CPU and 2 GB limit." >&2
 RADIO_DAYS_PRECHECK_CHILD=1 run_node
