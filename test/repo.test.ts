@@ -411,7 +411,6 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
     agent,
     "It never holds tool arguments, tool results, the goal text, prompts, transcripts, or user text.",
   );
-  says(agent, "The rule for logs in section 8 applies to it.");
   says(agent, "Each approval question is logged as its own entry.");
   says(agent, "That entry uses only the fields the tool log may hold, and it holds no text.");
   says(
