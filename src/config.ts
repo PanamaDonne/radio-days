@@ -6,7 +6,7 @@ export const sharedConfig = {
   wakePhrase: "Kör Radio",
   sampleRateHz: 16_000,
   tokenCap: 4_000,
-  providerId: "eu-chat",
+  providerId: "local-model",
 } as const;
 
 export type RadioConfig = typeof sharedConfig & {

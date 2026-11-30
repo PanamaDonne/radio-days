@@ -4,7 +4,7 @@ import test from "node:test";
 
 import { loadConfigFile, resolveConfig, sharedConfig } from "../src/config.ts";
 
-test("the computer and the Pi share every setting except the audio device", () => {
+test("the home server and the radio share every setting except the audio device", () => {
   const desk = resolveConfig("default");
   const pi = resolveConfig("plughw:1,0");
 

@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { liveStartupLine, parseRadioArgs, reportedFailure } from "../src/cli.ts";
+import { parseRadioArgs, reportedFailure } from "../src/cli.ts";
 import { SV } from "../src/swedish.ts";
 
-test("live model calls start only from the explicit choice", () => {
-  assert.equal(parseRadioArgs([]).liveChoice, false);
-  assert.equal(parseRadioArgs(["--audio-device", "default"]).liveChoice, false);
-  assert.equal(parseRadioArgs(["--live"]).liveChoice, true);
+test("the radio has no live flag", () => {
+  assert.equal(parseRadioArgs([]).audioDevice, null);
   assert.equal(parseRadioArgs(["--audio-device", "plughw:1,0"]).audioDevice, "plughw:1,0");
+  assert.throws(() => parseRadioArgs(["--live"]), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.equal(error.message, SV.unknownArg);
+    return true;
+  });
 });
 
 test("unknown arguments and an empty audio device are errors", () => {
@@ -33,11 +36,4 @@ test("a bad argument is reported as that fixed line", () => {
   assert.equal(reportedFailure(new Error(SV.unknownArg)), SV.unknownArg);
   assert.equal(reportedFailure(new Error(SV.audioMissing)), SV.audioMissing);
   assert.equal(reportedFailure(new Error("fake-key")), SV.failed);
-});
-
-test("--live without a key warns before listening", () => {
-  assert.equal(liveStartupLine(false, "fake-key"), null);
-  assert.equal(liveStartupLine(true, "fake-key"), null);
-  assert.equal(liveStartupLine(true, "  "), SV.liveKeyMissing);
-  assert.equal(liveStartupLine(true, undefined), SV.liveKeyMissing);
 });

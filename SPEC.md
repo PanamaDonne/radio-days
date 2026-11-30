@@ -272,7 +272,7 @@ Evals for intent-to-tool, memory recall, invention and deletion, untrusted text,
 * Secrets never go in chat or code. Migrations run only from `main`, after Daniel’s ok.
 * Cursor agents use model grok-4.7.
 
-PR #20 (PAN-308) is merged. The code on main still requires an https base URL, sends a Bearer token to a hosted provider, and still has the cost ledger and `--live`. README and AGENTS.md still describe Pi 4 for that code. v1 conformance of the code is tracked in PAN-316, which closes only when the code accepts only loopback or the LAN and a test fails for an https cloud URL or a public IP. The `--live` and cost-counter text in README and AGENTS.md changes in that same code PR. PR #21 (PAN-289) is stopped.
+PR #20 (PAN-308) is merged. The code accepts a model server only on loopback or the LAN. A test fails for an https cloud URL or a public IP. README and AGENTS.md describe the ESP32-S3 and the local home server. v1 conformance of the code is tracked in PAN-316, which closes only when the code accepts only loopback or the LAN and a test fails for an https cloud URL or a public IP. PR #21 (PAN-289) is stopped.
 
 ---
 
@@ -283,7 +283,7 @@ These changes follow Daniel’s decisions of 2026-11-27.
 | Item | Status now | Decision |
 | -- | -- | -- |
 | [PR #20](https://github.com/PanamaDonne/radio-days/pull/20) / [PAN-308](https://linear.app/panamadonnes/issue/PAN-308/kor-milstolpe-1-pa-datorn-innan-pi-4-finns) | Merged | **Adapt in [PAN-316](https://linear.app/panamadonnes/issue/PAN-316/koden-pa-main-foljer-lokal-forst-specen-v21).** See section 12 |
-| [PAN-316](https://linear.app/panamadonnes/issue/PAN-316/koden-pa-main-foljer-lokal-forst-specen-v21) | Backlog | **Follow-up code.** The code on main still requires an https base URL, sends a Bearer token to a hosted provider, and still has the cost ledger and `--live`. README and AGENTS.md still describe Pi 4 for that code. v1 conformance of the code is tracked here. It closes only when the code accepts only loopback or the LAN and a test fails for an https cloud URL or a public IP. The `--live` and cost-counter text in README and AGENTS.md changes in that same code PR |
+| [PAN-316](https://linear.app/panamadonnes/issue/PAN-316/koden-pa-main-foljer-lokal-forst-specen-v21) | In review | **Follow-up code.** The code accepts a model server only on loopback or the LAN. A test fails for an https cloud URL or a public IP. README and AGENTS.md describe the ESP32-S3 and the local home server. v1 conformance of the code is tracked here. It closes only when the code accepts only loopback or the LAN and a test fails for an https cloud URL or a public IP. |
 | [PR #21](https://github.com/PanamaDonne/radio-days/pull/21) / [PAN-289](https://linear.app/panamadonnes/issue/PAN-289/webbadmin-skelett) | In review; custom Node `serve.ts`, in-memory store, Pi ciphertext model | **Stopped.** The stack does not fit. PAN-289 is rescoped to Next.js on the local home server (section 7) |
 | [PAN-300](https://linear.app/panamadonnes/issue/PAN-300/mat-svensk-rost-pa-pi-4-med-1-gb-och-2-gb) | Backlog | **Rescope** to the gate in section 9, on the radio plus the local home server, including the memory in section 4 and the local voice chain in section 5. If the gate is missed, the fallback is the rule in section 9 |
 | [PAN-306](https://linear.app/panamadonnes/issue/PAN-306/valj-eu-chattleverantor-for-v1) | Closed | **Closed as obsolete.** No cloud in v1. Local models are the rule in section 6 |

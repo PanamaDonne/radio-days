@@ -292,10 +292,10 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(privacy, "No speech or audio leaves the house.");
   says(privacy, "v1 makes no calls to any hosted model or speech provider.");
   says(privacy, "The model or speech provider base URL may only point to loopback or the LAN, at a local model server on the local home server.");
-  says(rollout, "The code on main still requires an https base URL, sends a Bearer token to a hosted provider, and still has the cost ledger and `--live`.");
-  says(rollout, "README and AGENTS.md still describe Pi 4 for that code.");
+  says(rollout, "The code accepts a model server only on loopback or the LAN.");
+  says(rollout, "A test fails for an https cloud URL or a public IP.");
+  says(rollout, "README and AGENTS.md describe the ESP32-S3 and the local home server.");
   says(rollout, "v1 conformance of the code is tracked in PAN-316, which closes only when the code accepts only loopback or the LAN and a test fails for an https cloud URL or a public IP.");
-  says(rollout, "The `--live` and cost-counter text in README and AGENTS.md changes in that same code PR.");
   says(issues, "v1 conformance of the code is tracked here. It closes only when the code accepts only loopback or the LAN and a test fails for an https cloud URL or a public IP.");
   says(privacy, "SearXNG forwards queries to public search engines.");
   says(privacy, "Web radio streams, Google Calendar, weather, news, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house.");
@@ -398,8 +398,6 @@ test("SPEC.md rule sections do not bring cloud or paid calls back", () => {
     "A voice chain that does not run on the local home server, and a Vercel-hosted web admin as the default.",
     "v1 makes no calls to any hosted model or speech provider.",
     "v1 has no paid calls, so the monthly cost cap, the cost ledger, and `--live` are not part of v1.",
-    "The code on main still requires an https base URL, sends a Bearer token to a hosted provider, and still has the cost ledger and `--live`.",
-    "The `--live` and cost-counter text in README and AGENTS.md changes in that same code PR.",
     exception,
   ];
   const banned =
@@ -444,6 +442,10 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.match(agents, /v2\.1/);
   assert.match(agents, /A doc test for a number or limit must match with a boundary/);
   assert.match(agents, /v1 makes no calls to any hosted model or speech provider\./);
+  says(agents, "The model server base URL may only point to loopback or the home LAN.");
+  says(agents, "An https cloud URL or a public IP is refused.");
+  says(readme, "En https-adress till ett moln, eller en publik IP, avvisas och anropas inte.");
+  assert.match(readme, /Mac mini M4/);
   assert.match(agents, /Vera/);
   assert.match(agents, /Lazek/);
   assert.match(agents, /sync-skills/);
