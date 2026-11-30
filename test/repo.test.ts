@@ -448,6 +448,11 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.match(readme, /Hey Jarvis/);
   assert.match(readme, /microWakeWord/);
   assert.match(readme, /npm run server/);
+  const npmCi = readme.indexOf("npm ci");
+  const precheck = readme.indexOf("sh scripts/precheck-container.sh");
+  const server = readme.indexOf("npm run server");
+  assert.ok(npmCi >= 0 && npmCi < server);
+  assert.ok(precheck >= 0 && precheck < server);
   assert.match(readme, /127\.0\.0\.1/);
   assert.match(readme, /Systran\/faster-whisper-base\.en/);
   assert.match(readme, /en_US-amy-medium/);

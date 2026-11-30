@@ -12,14 +12,16 @@ The code follows spec v2.1. The radio is an ESP32-S3 thin client, and the house 
 
 The ESP32-S3 is not required to try a conversation. On the Mac, the built-in microphone and speaker stand in for the device and use the same WebSocket the chip will use later.
 
-Install Node 24, SoX (`brew install sox`, which provides `rec` and `play`), and the local models:
+Install Node 24 and SoX (`brew install sox`, which provides `rec` and `play`). From a clean checkout, install the programs and the local models before starting the server:
 
 ```sh
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+npm ci
+sh scripts/precheck-container.sh
 ```
 
-Speech-to-text is English faster-whisper (`Systran/faster-whisper-base.en`). The voice is Piper `en_US-amy-medium` and stays loaded between replies. `sh scripts/precheck-container.sh` downloads that voice and the speech model if they are missing, and checks the voice sha256. The voice files are `models/en_US-amy-medium.onnx` and `models/en_US-amy-medium.onnx.json`. The first server start downloads the speech model into `models/` when it is missing. Tests use mocks and do not call the models. Swedish and a custom wake word come later.
+`npm ci` installs the house server, including the WebSocket package. The pre-check downloads Piper `en_US-amy-medium` and English faster-whisper (`Systran/faster-whisper-base.en`) when they are missing, and checks the voice sha256. The voice files are `models/en_US-amy-medium.onnx` and `models/en_US-amy-medium.onnx.json`. The voice stays loaded between replies. Tests use mocks and do not call the models. Swedish and a custom wake word come later.
 
 Start a local model on this Mac, for example Ollama serving Qwen 2.5 7B or Llama 3.1 8B. In one terminal:
 
