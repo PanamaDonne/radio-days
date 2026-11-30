@@ -51,6 +51,8 @@ test("an https cloud URL or a public IP does not call the model", async () => {
     "https://203.0.113.10/v1",
     "http://[2001:db8::1]/v1",
     "http://evillocal/v1",
+    "http://169.254.169.254/v1",
+    "http://[fe80::1]/v1",
   ]) {
     let called = false;
     const result = await completeChat(

@@ -9,7 +9,7 @@ import { parseRadioArgs, reportedFailure } from "./cli.ts";
 import { loadConfigFile, resolveConfig, type RadioConfig } from "./config.ts";
 import { Lamp } from "./lamp.ts";
 import { audibleSlice, decideListen } from "./listen.ts";
-import { completeChat } from "./provider.ts";
+import { replyTo } from "./reply.ts";
 import { SV } from "./swedish.ts";
 import { handleHeard, settleAfterTurn } from "./turn.ts";
 import { envForLocalModels } from "./worker-env.ts";
@@ -183,24 +183,6 @@ function loadRuntimeConfig(audioDevice: string | null): RadioConfig {
     existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>) : {};
   const loaded = loadConfigFile(file);
   return audioDevice === null ? loaded : resolveConfig(audioDevice);
-}
-
-async function replyTo(
-  command: string,
-  config: RadioConfig,
-  usedTokens: number,
-): Promise<{ text: string; calledModel: boolean; usedTokens: number }> {
-  const result = await completeChat({
-    apiKey: process.env.RADIO_DAYS_API_KEY ?? "",
-    baseUrl: process.env.RADIO_DAYS_PROVIDER_BASE_URL ?? "",
-    model: process.env.RADIO_DAYS_MODEL ?? "",
-    providerId: process.env.RADIO_DAYS_PROVIDER_ID ?? config.providerId,
-    userText: command,
-    tokenCap: config.tokenCap,
-    usedTokens,
-    fetchImpl: (url, init) => fetch(url, init),
-  });
-  return { text: result.text, calledModel: result.calledModel, usedTokens: result.usedTokens };
 }
 
 async function startVoice(): Promise<{
