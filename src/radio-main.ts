@@ -5,13 +5,11 @@ import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 
 import { captureArgs, playbackArgs, watchMicrophone, whenPlayerExits } from "./audio.ts";
-import { liveStartupLine, parseRadioArgs, reportedFailure } from "./cli.ts";
+import { parseRadioArgs, reportedFailure } from "./cli.ts";
 import { loadConfigFile, resolveConfig, type RadioConfig } from "./config.ts";
-import { CAP_ORE, stockholmMonth, type Ledger } from "./cost.ts";
-import { readLedgerFile, writeLedgerFile } from "./ledger-file.ts";
 import { Lamp } from "./lamp.ts";
 import { audibleSlice, decideListen } from "./listen.ts";
-import { completeChat } from "./provider.ts";
+import { replyTo } from "./reply.ts";
 import { SV } from "./swedish.ts";
 import { handleHeard, settleAfterTurn } from "./turn.ts";
 import { envForLocalModels } from "./worker-env.ts";
@@ -139,11 +137,6 @@ async function main(): Promise<void> {
   const args = parseRadioArgs(process.argv.slice(2));
   const config = loadRuntimeConfig(args.audioDevice);
   const voice = await startVoice();
-  const startup = liveStartupLine(args.liveChoice, process.env.RADIO_DAYS_API_KEY);
-  if (startup !== null) process.stderr.write(`${startup}\n`);
-  const ledgerRoot = resolve("data");
-  const opened = openLedger(ledgerRoot);
-  const ledger = opened.ledger;
   const micBytes = { received: 0 };
   process.stderr.write(`${SV.listeningForWake}\n`);
 
@@ -169,8 +162,7 @@ async function main(): Promise<void> {
     frames: framesFrom(mic.stdout, micBytes),
     micBytes,
     transcribe: (pcm) => voice.transcribe(pcm),
-    complete: (command, usedTokens) =>
-      replyTo(command, args.liveChoice, config, ledger, ledgerRoot, opened.writable, usedTokens),
+    complete: (command, usedTokens) => replyTo(command, config, usedTokens),
     speak: (text) => voice.speak(text),
     play: (audio) => playPcm(config.audioDevice, audio),
     onLatency: (latencyMs) => {
@@ -185,61 +177,12 @@ export function closeRadio(stop: () => void): { line: string; exitCode: 1 } {
   return { line: SV.audioMissing, exitCode: 1 };
 }
 
-function openLedger(root: string): { ledger: Ledger; writable: boolean } {
-  try {
-    return { ledger: readLedgerFile(root, new Date()), writable: true };
-  } catch {
-    return {
-      ledger: { month: stockholmMonth(new Date()), spentOre: CAP_ORE },
-      writable: false,
-    };
-  }
-}
-
 function loadRuntimeConfig(audioDevice: string | null): RadioConfig {
   const path = resolve("radio-days.config.json");
   const file =
     existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>) : {};
   const loaded = loadConfigFile(file);
   return audioDevice === null ? loaded : resolveConfig(audioDevice);
-}
-
-async function replyTo(
-  command: string,
-  liveChoice: boolean,
-  config: RadioConfig,
-  ledger: Ledger,
-  ledgerRoot: string,
-  writable: boolean,
-  usedTokens: number,
-): Promise<{ text: string; calledModel: boolean; usedTokens: number }> {
-  const price = readOptionalInt(process.env.RADIO_DAYS_ORE_PER_MILLION);
-  const result = await completeChat({
-    liveChoice,
-    apiKey: liveChoice ? (process.env.RADIO_DAYS_API_KEY ?? "") : "",
-    baseUrl: process.env.RADIO_DAYS_PROVIDER_BASE_URL ?? "",
-    model: process.env.RADIO_DAYS_MODEL ?? "",
-    providerId: process.env.RADIO_DAYS_PROVIDER_ID ?? config.providerId,
-    userText: command,
-    tokenCap: config.tokenCap,
-    usedTokens,
-    orePerMillion: price,
-    ledger,
-    now: new Date(),
-    fetchImpl: (url, init) => fetch(url, init),
-    onLedger: (next) => {
-      ledger.month = next.month;
-      ledger.spentOre = next.spentOre;
-      if (writable) writeLedgerFile(ledgerRoot, ledger);
-    },
-  });
-  return { text: result.text, calledModel: result.calledModel, usedTokens: result.usedTokens };
-}
-
-function readOptionalInt(value: string | undefined): number | null {
-  if (value === undefined || value.trim().length === 0) return null;
-  const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
 }
 
 async function startVoice(): Promise<{

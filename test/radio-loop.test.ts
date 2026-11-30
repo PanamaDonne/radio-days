@@ -28,28 +28,19 @@ test("three conversations through the radio loop each get a full token cap", asy
   const micBytes = { received: 0 };
   const spoken: string[] = [];
   let fetches = 0;
-  const ledger = { month: "2026-11", spentOre: 0 };
   await runRadioLoop({
     frames: spokenTurns(micBytes, turns),
     micBytes,
     transcribe: async () => "Kör Radio vad är klockan",
     complete: (command, usedTokens) =>
       completeChat({
-        liveChoice: true,
         apiKey: "fake-key",
-        baseUrl: "https://chat.example/v1",
-        model: "eu-model",
-        providerId: "eu-chat",
+        baseUrl: "http://127.0.0.1:11434/v1",
+        model: "local-model",
+        providerId: "local-model",
         userText: command,
         tokenCap: 4_000,
         usedTokens,
-        orePerMillion: 1,
-        ledger,
-        now: new Date("2026-11-27T12:00:00.000Z"),
-        onLedger: (next) => {
-          ledger.month = next.month;
-          ledger.spentOre = next.spentOre;
-        },
         fetchImpl: async () => {
           fetches += 1;
           return Response.json({
@@ -196,24 +187,15 @@ test("text without a letter after the wake phrase is not sent", async () => {
 });
 
 function chat(onFetch: () => void) {
-  const ledger = { month: "2026-11", spentOre: 0 };
   return (command: string, usedTokens: number) =>
     completeChat({
-      liveChoice: true,
       apiKey: "fake-key",
-      baseUrl: "https://chat.example/v1",
-      model: "eu-model",
-      providerId: "eu-chat",
+      baseUrl: "http://127.0.0.1:11434/v1",
+      model: "local-model",
+      providerId: "local-model",
       userText: command,
       tokenCap: 4_000,
       usedTokens,
-      orePerMillion: 1,
-      ledger,
-      now: new Date("2026-11-27T12:00:00.000Z"),
-      onLedger: (next) => {
-        ledger.month = next.month;
-        ledger.spentOre = next.spentOre;
-      },
       fetchImpl: async () => {
         onFetch();
         return Response.json({

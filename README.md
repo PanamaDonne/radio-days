@@ -1,31 +1,29 @@
 # Radio Days
 
-Radio Days är en röstagent i en gammal kassettspelare. En ESP32-S3 pratar med en lokal hemserver. Specen är [SPEC.md](SPEC.md) (v2.1). v1 är English.
+Radio Days is a voice agent in an old cassette player. An ESP32-S3 talks to a local home server. The spec is [SPEC.md](SPEC.md) (v2.1). v1 is English.
 
-Radion lär sig användarens vanor och kan agera på dem på egen hand. Vanedata stannar på den lokala hemservern. Användaren kan stänga av den autonomin, och kan rätta eller radera en vana. Detaljer finns i [SPEC.md](SPEC.md).
+The radio learns the user’s habits and may act on them on its own. Habit data stays on the local home server. The user can turn that autonomy off, and can correct or delete a habit. Details are in [SPEC.md](SPEC.md).
 
-Teammotorn från Laget Bots är avstängd. Repot behåller TypeScript, CI, hemlighetsskanning, licensen och synk av skills.
+The Laget Bots team engine is shut down. The repo keeps TypeScript, CI, secret scanning, the licence, and skill sync.
 
-## Milstolpe 1
+## Milestone 1
 
-Koden nedan är PAN-308, mergad före adapteringen till spec v2.1. Specen gäller: English, en ESP32-S3, en lokal hemserver, och bara lokala modeller.
+The code follows spec v2.1. The radio is an ESP32-S3 thin client, and the house backend is a local home server (reference: Mac mini M4). v1 talks only to models on that server. No speech or conversation leaves the home, and nothing in v1 costs per call.
 
-`npm run radio` lyssnar efter ”Kör Radio” och svarar på svenska. Ljudenheten står i `radio-days.config.json` under `audioDevice`. Samma kod och övrig konfiguration används på datorn, i en Linux-container och på Pi 4.
+`npm run radio` listens for “Kör Radio” and answers. The audio device is `audioDevice` in `radio-days.config.json`. Chat goes to a local model server. Set the address with `RADIO_DAYS_PROVIDER_BASE_URL`. It must be loopback or the home LAN, for example `http://127.0.0.1:11434/v1`. An https cloud URL or a public IP is refused and is not called. Choose the model with `RADIO_DAYS_MODEL`. An optional key in `RADIO_DAYS_API_KEY` is sent there, as a bearer token, only when the address is local.
 
-Direktsvar mot en chattmodell kräver ett uttryckligt val: `npm run radio -- --live`. Nyckeln läses från `RADIO_DAYS_API_KEY`. En nyckel i miljön utan `--live` startar inget betalt anrop. Modellen väljs med `RADIO_DAYS_MODEL` och `RADIO_DAYS_PROVIDER_BASE_URL`. Priset inklusive moms, i öre per miljon token, sätts med `RADIO_DAYS_ORE_PER_MILLION`. Sätt det till det högre av inpris och utpris.
+Local speech-to-text is KB-Whisper base (`KBLab/kb-whisper-base`). The voice is Piper `sv_SE-nst-medium` and stays loaded between replies. Install the packages with `pip install -r requirements.txt`. The first run downloads the model weights into `models/`. The voice file `models/sv_SE-nst-medium.onnx` must be in place. The tests use mocks and do not call the models.
 
-Lokal taligenkänning är KB-Whisper base (`KBLab/kb-whisper-base`). Rösten är Piper `sv_SE-nst-medium` och ligger kvar i minnet mellan svar. Installera paketen med `pip install -r requirements.txt`. Första körningen hämtar KB-Whisper från Hugging Face till `models/`. Röstfilen `models/sv_SE-nst-medium.onnx` måste ligga på plats. Testerna använder mockar och anropar inte modellerna.
+After “Kör Radio” the radio waits at most ten seconds and sends at most one utterance to the model. After those ten seconds, or after a failed turn, the wake phrase is required again. Text with no letter after the wake phrase, such as “kör radio 2”, “-”, or “0”, is not sent. Silence is not sent to speech recognition. An utterance ends at the first quiet stretch after about one second, and at the latest after fifteen seconds, with an rms threshold of 500. A command in the same breath is not cut at two seconds. That threshold may need a change after a real trial, because a short pause can cut the sentence. Speech recognition that hears the wake phrase slightly wrong, such as “Kör radig”, still counts. “Kör, radio!” does too. “Kör radion”, “Kör radios”, “Kör radiot”, “Kör radie”, “kör radio-appen”, and “kör radi0” do not. Audio the radio itself is playing is not sent to speech recognition. The token cap applies to the open conversation and resets when the radio returns to idle. After a reply has been spoken, the milliseconds are written alone on standard error.
 
-Efter ”Kör Radio” väntar radion högst tio sekunder och skickar högst ett yttrande till modellen. Efter de tio sekunderna, eller efter ett misslyckat varv, krävs väckfrasen igen. Text utan bokstav efter väckfrasen, till exempel ”kör radio 2”, ”-” eller ”0”, skickas inte. Tyst ljud skickas inte till taligenkänningen. Ett yttrande slutar vid första tysta biten efter ungefär en sekund, senast efter femton sekunder, med tröskeln rms 500. Ett kommando i samma andetag klipps inte vid två sekunder. Den tröskeln kan behöva justeras efter ett riktigt prov, för en kort paus kan klippa meningen. Taligenkänning som hör väckfrasen lite fel, till exempel ”Kör radig”, räknas ändå. ”Kör, radio!” gör det också. ”Kör radion”, ”Kör radios”, ”Kör radiot”, ”Kör radie”, ”kör radio-appen” och ”kör radi0” gör det inte. Radions eget uppspelade ljud skickas inte till taligenkänningen. Tokentaket gäller det pågående samtalet och nollställs när radion går tillbaka till vila. När ett svar har talats skrivs millisekunderna ensamma på standard error. `npm run radio -- --live` utan nyckel säger till redan vid start.
+`sh scripts/precheck-container.sh` downloads KB-Whisper base and the Piper voice if they are missing, checks the voice file sha256, and measures inside a limit of 4 CPUs and 2 GB. The script does not change the parent cgroup controls. A limit of its own is used only when cpu and memory are already enabled there. The measurement reads the recorded utterance `test/fixtures/utterance-16k-s16le.pcm`, runs speech recognition and the voice locally with no network, requires that the transcript wakes, and does not call the chat model. `latencyMs` is the time from the end of speech until the reply audio exists (`latencyKind` is `model`). It is a rough pre-check. It is not the 3 second measurement. That is made against the local home server, with the radio on the home network. If the limit cannot be set, that is written on standard error.
 
-`sh scripts/precheck-container.sh` hämtar KB-Whisper base och Piper-rösten om de saknas, kontrollerar röstfilens sha256, och mäter i en gräns på 4 kärnor och 2 GB. Skriptet ändrar inte förälderns cgroup-styrning. En egen gräns används bara om cpu och minne redan är påslagna där. Mätningen läser det inspelade yttrandet `test/fixtures/utterance-16k-s16le.pcm`, kör taligenkänning och röst lokalt utan nät, kräver att transkriptet väcker, och anropar inte chattmodellen. `latencyMs` är tiden från att talet tar slut till att svarsljudet finns (`latencyKind` är `model`). Det är en grov förhandskoll. Den är inte 3-sekundersmätningen. Den görs på en riktig Pi 4 i PAN-300. Om gränsen inte går att sätta står det på standard error.
+Requires Node 24.
 
-Kräver Node 24.
-
-## Kontroller
+## Checks
 
 - `npm run typecheck`
 - `npm run lint`
 - `npm run test`
-- `npm run check` kör alla tre
-- `npm run sync-skills` hämtar skills från `~/Desktop/skills`
+- `npm run check` runs all three
+- `npm run sync-skills` fetches skills from `~/Desktop/skills`

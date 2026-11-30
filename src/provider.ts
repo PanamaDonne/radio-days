@@ -1,11 +1,10 @@
-import { CAP_ORE, charge, costOre, type Ledger } from "./cost.ts";
+import { isLocalModelBaseUrl } from "./local-url.ts";
 import { scrubError } from "./secrets.ts";
 import { SV } from "./swedish.ts";
 
 export const CHAT_TIMEOUT_MS = 15_000;
 
 export type ChatInput = {
-  liveChoice: boolean;
   apiKey: string;
   baseUrl: string;
   model: string;
@@ -13,17 +12,12 @@ export type ChatInput = {
   userText: string;
   tokenCap: number;
   usedTokens: number;
-  orePerMillion: number | null;
-  ledger: Ledger;
-  now: Date;
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response>;
-  onLedger?: (ledger: Ledger) => void;
 };
 
 export type ChatResult = {
   calledModel: boolean;
   text: string;
-  ledger: Ledger;
   usedTokens: number;
 };
 
@@ -36,16 +30,12 @@ export function estimateTokens(text: string): number {
 export async function completeChat(input: ChatInput): Promise<ChatResult> {
   const idle = {
     calledModel: false,
-    ledger: input.ledger,
     usedTokens: input.usedTokens,
   };
-  if (!input.liveChoice || input.apiKey.trim().length === 0) {
-    return { ...idle, text: SV.liveOff };
+  if (!isLocalModelBaseUrl(input.baseUrl)) {
+    return { ...idle, text: SV.modelRemote };
   }
-  if (input.orePerMillion === null) {
-    return { ...idle, text: SV.priceMissing };
-  }
-  if (input.model.trim().length === 0 || !input.baseUrl.startsWith("https://")) {
+  if (input.model.trim().length === 0) {
     return { ...idle, text: SV.modelMissing };
   }
 
@@ -60,27 +50,29 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
 
   const remaining = input.tokenCap - input.usedTokens - promptTokens;
   const reserve = Math.max(1, Math.min(300, remaining));
-  const opening = { month: input.ledger.month, spentOre: input.ledger.spentOre };
-  const estimated = charge(opening, costOre(promptTokens + reserve, input.orePerMillion), input.now);
-  if (!estimated.allowed) {
-    return { ...idle, text: estimated.notice ?? SV.paused, ledger: estimated.ledger };
-  }
-  input.onLedger?.(estimated.ledger);
+  const endpoint = new URL(input.baseUrl.trim());
+  const path = endpoint.pathname.replace(/\/$/, "");
+  endpoint.pathname = `${path}/chat/completions`;
+  endpoint.search = "";
+  endpoint.hash = "";
+  endpoint.username = "";
+  endpoint.password = "";
+
+  const apiKey = input.apiKey.trim();
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (apiKey.length > 0) headers.authorization = `Bearer ${apiKey}`;
 
   let response: Response;
   try {
-    const base = input.baseUrl.replace(/\/$/, "");
-    response = await input.fetchImpl(`${base}/chat/completions`, {
+    response = await input.fetchImpl(endpoint.toString(), {
       method: "POST",
-      headers: {
-        authorization: `Bearer ${input.apiKey.trim()}`,
-        "content-type": "application/json",
-      },
+      headers,
       body: JSON.stringify({
         model: input.model,
         messages,
         max_tokens: reserve,
       }),
+      redirect: "error",
       signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
     });
   } catch (error) {
@@ -102,14 +94,9 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
 
   const text = readContent(payload);
   const tokens = readTotalTokens(payload) ?? promptTokens + reserve;
-  const billed = charge(opening, costOre(tokens, input.orePerMillion), input.now);
-  const ledger = billed.allowed ? billed.ledger : { month: estimated.ledger.month, spentOre: CAP_ORE };
-  input.onLedger?.(ledger);
-  const notice = billed.notice;
   return {
     calledModel: true,
-    text: notice === null ? text : `${text} ${notice}`,
-    ledger,
+    text,
     usedTokens: input.usedTokens + tokens,
   };
 }

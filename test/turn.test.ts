@@ -114,7 +114,7 @@ test("a follow-up with no letter is not sent to the model", async () => {
   }
 });
 
-test("an empty transcript after the wake phrase does not call the paid model", async () => {
+test("an empty transcript after the wake phrase does not call the model", async () => {
   let called = false;
   const answered = await handleHeard(
     heard({
