@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { acceptHouseSession, connectLocalHouse, startHouseServer } from "../src/house-server.ts";
+import { EN } from "../src/messages.ts";
 import { completeChat } from "../src/provider.ts";
-import { runRadioLoop } from "../src/radio-main.ts";
-import { SV } from "../src/swedish.ts";
+import type { ServerFrame } from "../src/device-loop.ts";
 
 function tone(seconds: number): Buffer {
   const samples = 16_000 * seconds;
@@ -12,181 +14,24 @@ function tone(seconds: number): Buffer {
   return pcm;
 }
 
-async function* spokenTurns(micBytes: { received: number }, turns: number): AsyncGenerator<Buffer> {
-  for (let turn = 0; turn < turns; turn += 1) {
-    const loud = tone(2);
-    const quiet = Buffer.alloc(3_200);
-    micBytes.received += loud.length;
-    yield loud;
-    micBytes.received += quiet.length;
-    yield quiet;
-  }
+function audioFrame(pcm: Buffer): string {
+  return JSON.stringify({ type: "audio", pcmBase64: pcm.toString("base64") });
 }
 
-test("three conversations through the radio loop each get a full token cap", async () => {
-  const turns = 3;
-  const micBytes = { received: 0 };
-  const spoken: string[] = [];
-  let fetches = 0;
-  await runRadioLoop({
-    frames: spokenTurns(micBytes, turns),
-    micBytes,
-    transcribe: async () => "Kör Radio vad är klockan",
-    complete: (command, usedTokens) =>
-      completeChat({
-        apiKey: "fake-key",
-        baseUrl: "http://127.0.0.1:11434/v1",
-        model: "local-model",
-        providerId: "local-model",
-        userText: command,
-        tokenCap: 4_000,
-        usedTokens,
-        fetchImpl: async () => {
-          fetches += 1;
-          return Response.json({
-            choices: [{ message: { content: "Hej." } }],
-            usage: { total_tokens: 2_500 },
-          });
-        },
-      }),
-    speak: async (text) => {
-      spoken.push(text);
-      return { pcm: Buffer.alloc(2), sampleRateHz: 16_000 };
-    },
-    play: async () => 0,
-  });
+const END = JSON.stringify({ type: "end" });
+const CANCEL = JSON.stringify({ type: "cancel" });
 
-  assert.equal(turns >= 3, true);
-  assert.equal(fetches, turns);
-  assert.deepEqual(spoken, ["Hej.", "Hej.", "Hej."]);
-  assert.equal(spoken.includes(SV.tokenCap), false);
-});
-
-function utterance(micBytes: { received: number }): Buffer[] {
-  const loud = tone(2);
-  const quiet = Buffer.alloc(3_200);
-  micBytes.received += loud.length;
-  micBytes.received += quiet.length;
-  return [loud, quiet];
+async function* lines(frames: readonly string[]): AsyncGenerator<string> {
+  for (const frame of frames) yield frame;
 }
 
-test("eleven seconds after the wake phrase drops the radio to idle", async () => {
-  const rounds = 3;
-  let clock = 1_000;
-  const micBytes = { received: 0 };
-  const heard: string[] = [];
-  let sent = 0;
-  const frames: Buffer[] = [];
-  for (let round = 0; round < rounds; round += 1) {
-    frames.push(...utterance(micBytes));
-    const tick = Buffer.alloc(320);
-    micBytes.received += tick.length;
-    frames.push(tick);
-    frames.push(...utterance(micBytes));
-  }
-  const lines = ["Kör Radio", "vad är klockan"];
-  await runRadioLoop({
-    frames: (async function* generate() {
-      let at = 1_000;
-      for (let index = 0; index < frames.length; index += 1) {
-        const frame = frames[index];
-        if (frame !== undefined && frame.length === 320) at += 11_000;
-        clock = at;
-        if (frame !== undefined) yield frame;
-      }
-    })(),
-    micBytes,
-    now: () => clock,
-    transcribe: async (pcm) => {
-      const line = lines[heard.length % lines.length] ?? "";
-      heard.push(line);
-      assert.equal(pcm.length > 0, true);
-      return line;
-    },
-    complete: async () => {
-      sent += 1;
-      return { text: "nej", calledModel: true, usedTokens: 0 };
-    },
-    speak: async () => ({ pcm: Buffer.alloc(2), sampleRateHz: 16_000 }),
-    play: async () => clock,
-  });
+async function messageText(data: unknown): Promise<string | null> {
+  if (typeof data === "string") return data;
+  if (data instanceof Blob) return data.text();
+  return null;
+}
 
-  assert.equal(rounds >= 3, true);
-  assert.equal(heard.length, rounds * 2);
-  assert.equal(sent, 0);
-});
-
-test("a failed turn returns to idle and later speech is not sent", async () => {
-  const rounds = 3;
-  const micBytes = { received: 0 };
-  const frames: Buffer[] = [];
-  for (let round = 0; round < rounds; round += 1) {
-    frames.push(...utterance(micBytes));
-    frames.push(...utterance(micBytes));
-    frames.push(...utterance(micBytes));
-  }
-  const plan = ["Kör Radio", "throw", "vad är klockan"];
-  const heard: string[] = [];
-  let sent = 0;
-  await runRadioLoop({
-    frames: (async function* generate() {
-      for (const frame of frames) yield frame;
-    })(),
-    micBytes,
-    transcribe: async () => {
-      const step = plan[heard.length % plan.length] ?? "";
-      heard.push(step);
-      if (step === "throw") throw new Error("stt down");
-      return step;
-    },
-    complete: async () => {
-      sent += 1;
-      return { text: "nej", calledModel: true, usedTokens: 0 };
-    },
-    speak: async () => ({ pcm: Buffer.alloc(2), sampleRateHz: 16_000 }),
-    play: async () => 0,
-  });
-
-  assert.equal(rounds >= 3, true);
-  assert.equal(heard.length, rounds * 3);
-  assert.equal(sent, 0);
-});
-
-test("text without a letter after the wake phrase is not sent", async () => {
-  const micBytes = { received: 0 };
-  const frames = [
-    ...utterance(micBytes),
-    ...utterance(micBytes),
-    ...utterance(micBytes),
-    ...utterance(micBytes),
-    ...utterance(micBytes),
-  ];
-  const lines = ["Kör Radio", "-", "0", "...", "kör radio 2"];
-  const heard: string[] = [];
-  let sent = 0;
-  await runRadioLoop({
-    frames: (async function* generate() {
-      for (const frame of frames) yield frame;
-    })(),
-    micBytes,
-    transcribe: async () => {
-      const line = lines[heard.length] ?? "";
-      heard.push(line);
-      return line;
-    },
-    complete: async () => {
-      sent += 1;
-      return { text: "nej", calledModel: true, usedTokens: 0 };
-    },
-    speak: async () => ({ pcm: Buffer.alloc(2), sampleRateHz: 16_000 }),
-    play: async () => 0,
-  });
-
-  assert.deepEqual(heard, lines);
-  assert.equal(sent, 0);
-});
-
-function chat(onFetch: () => void) {
+function chat(onFetch: (usedTokens: number) => void) {
   return (command: string, usedTokens: number) =>
     completeChat({
       apiKey: "fake-key",
@@ -197,104 +42,241 @@ function chat(onFetch: () => void) {
       tokenCap: 4_000,
       usedTokens,
       fetchImpl: async () => {
-        onFetch();
+        onFetch(usedTokens);
         return Response.json({
-          choices: [{ message: { content: "Hej." } }],
+          choices: [{ message: { content: "Hello." } }],
           usage: { total_tokens: 10 },
         });
       },
     });
 }
 
-test("the reply path keeps the settled token count", async () => {
-  const micBytes = { received: 0 };
-  const frames = [...utterance(micBytes), ...utterance(micBytes), ...utterance(micBytes), ...utterance(micBytes)];
+test("three conversations through the house server each get a full token cap", async () => {
+  const turns = 3;
+  const frames: string[] = [];
+  for (let turn = 0; turn < turns; turn += 1) frames.push(audioFrame(tone(2)), END);
+  const spoken: string[] = [];
   let fetches = 0;
+  let command = "";
+  await acceptHouseSession({
+    messages: lines(frames),
+    send: () => undefined,
+    transcribe: async () => "Hey Jarvis, what time is it?",
+    complete: async (text, usedTokens) => {
+      command = text;
+      const result = await chat(() => {
+        fetches += 1;
+      })(text, usedTokens);
+      return result;
+    },
+    speak: async (text) => {
+      spoken.push(text);
+      return { pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 };
+    },
+  });
+
+  assert.equal(turns >= 3, true);
+  assert.equal(command, "what time is it?");
+  assert.equal(fetches, turns);
+  assert.deepEqual(spoken, ["Hello.", "Hello.", "Hello."]);
+  assert.equal(spoken.includes(EN.tokenCap), false);
+});
+
+test("text without a letter after the wake word is not sent", async () => {
+  const texts = ["Hey Jarvis", "-", "0", "...", "Hey Jarvis 2"];
+  const frames = texts.flatMap(() => [audioFrame(tone(2)), END]);
+  const heard: string[] = [];
+  let sent = 0;
+  await acceptHouseSession({
+    messages: lines(frames),
+    send: () => undefined,
+    transcribe: async () => {
+      const line = texts[heard.length] ?? "";
+      heard.push(line);
+      return line;
+    },
+    complete: async () => {
+      sent += 1;
+      return { text: "no", calledModel: true, usedTokens: 0 };
+    },
+    speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
+  });
+
+  assert.deepEqual(heard, texts);
+  assert.equal(sent, 0);
+});
+
+test("silence is not sent to speech recognition", async () => {
   let heard = 0;
-  await runRadioLoop({
-    frames: (async function* generate() {
-      for (const frame of frames) yield frame;
-    })(),
-    micBytes,
-    usedTokens: 4_500,
-    now: () => 1_000,
+  const replies: ServerFrame[] = [];
+  await acceptHouseSession({
+    messages: lines([audioFrame(Buffer.alloc(16_000 * 2)), END]),
+    send: (frame) => {
+      replies.push(frame);
+    },
     transcribe: async () => {
       heard += 1;
-      return "Kör Radio vad är klockan";
+      return "hello";
+    },
+    complete: async () => ({ text: "no", calledModel: true, usedTokens: 0 }),
+    speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
+  });
+
+  assert.equal(heard, 0);
+  assert.equal(replies[0]?.type, "listening");
+});
+
+test("a failed turn returns to idle and the next question is sent", async () => {
+  const plan = ["throw", "Hey Jarvis what time is it"];
+  const heard: string[] = [];
+  let sent = 0;
+  const replies: ServerFrame[] = [];
+  await acceptHouseSession({
+    messages: lines([audioFrame(tone(2)), END, audioFrame(tone(2)), END]),
+    send: (frame) => {
+      replies.push(frame);
+    },
+    transcribe: async () => {
+      const step = plan[heard.length] ?? "";
+      heard.push(step);
+      if (step === "throw") throw new Error("stt down");
+      return step;
+    },
+    complete: async (command) => {
+      sent += 1;
+      assert.equal(command, "what time is it");
+      return { text: "Hello.", calledModel: true, usedTokens: 4 };
+    },
+    speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
+  });
+
+  assert.deepEqual(heard, plan);
+  assert.equal(sent, 1);
+  assert.equal(replies.some((frame) => frame.type === "error"), true);
+  assert.equal(replies.some((frame) => frame.type === "speech"), true);
+});
+
+test("the reply path keeps the settled token count", async () => {
+  let fetches = 0;
+  let heard = 0;
+  const frames: string[] = [];
+  for (let turn = 0; turn < 4; turn += 1) frames.push(audioFrame(tone(2)), END);
+  await acceptHouseSession({
+    messages: lines(frames),
+    send: () => undefined,
+    usedTokens: 4_500,
+    transcribe: async () => {
+      heard += 1;
+      return "Hey Jarvis what time is it";
     },
     complete: chat(() => {
       fetches += 1;
     }),
-    speak: async () => ({ pcm: Buffer.alloc(2), sampleRateHz: 16_000 }),
-    play: async () => 1_000,
+    speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
   });
 
   assert.equal(heard, 4);
   assert.equal(fetches, 3);
 });
 
-test("the ten-second wait keeps the settled token count", async () => {
-  const micBytes = { received: 0 };
-  const wake = utterance(micBytes);
-  const tick = Buffer.alloc(320);
-  micBytes.received += tick.length;
-  const frames = [...wake, tick, ...utterance(micBytes)];
-  let clock = 1_000;
+test("a cancel after the wake word starts the token cap over", async () => {
   let fetches = 0;
-  const lines = ["Kör Radio", "Kör Radio vad är klockan"];
-  let heard = 0;
-  await runRadioLoop({
-    frames: (async function* generate() {
-      for (const frame of frames) {
-        if (frame.length === 320) clock = 12_000;
-        yield frame;
-      }
-    })(),
-    micBytes,
+  const used: number[] = [];
+  let transcripts = 0;
+  await acceptHouseSession({
+    messages: lines([audioFrame(tone(2)), END, CANCEL, audioFrame(tone(2)), END]),
+    send: () => undefined,
     usedTokens: 4_500,
-    now: () => clock,
     transcribe: async () => {
-      const line = lines[heard] ?? "";
-      heard += 1;
-      return line;
+      transcripts += 1;
+      return transcripts === 1 ? "Hey Jarvis" : "what time is it";
     },
-    complete: chat(() => {
+    complete: chat((usedTokens) => {
       fetches += 1;
+      used.push(usedTokens);
     }),
-    speak: async () => ({ pcm: Buffer.alloc(2), sampleRateHz: 16_000 }),
-    play: async () => clock,
+    speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
   });
 
-  assert.equal(heard, 2);
   assert.equal(fetches, 1);
+  assert.deepEqual(used, [0]);
 });
 
-test("a failed turn keeps the settled token count", async () => {
-  const micBytes = { received: 0 };
-  const frames = [...utterance(micBytes), ...utterance(micBytes), ...utterance(micBytes)];
-  const lines = ["Kör Radio", "throw", "Kör Radio vad är klockan"];
-  let heard = 0;
-  let fetches = 0;
-  await runRadioLoop({
-    frames: (async function* generate() {
-      for (const frame of frames) yield frame;
-    })(),
-    micBytes,
-    usedTokens: 4_500,
-    now: () => 1_000,
-    transcribe: async () => {
-      const line = lines[heard] ?? "";
-      heard += 1;
-      if (line === "throw") throw new Error("stt down");
-      return line;
+test("streamed audio reaches the house server and the reply comes back", async () => {
+  let command = "";
+  const server = await startHouseServer({
+    host: "127.0.0.1",
+    port: 0,
+    transcribe: async () => "Hey Jarvis, what time is it?",
+    complete: async (text) => {
+      command = text;
+      return { text: "It is three.", calledModel: true, usedTokens: 8 };
     },
-    complete: chat(() => {
-      fetches += 1;
-    }),
-    speak: async () => ({ pcm: Buffer.alloc(2), sampleRateHz: 16_000 }),
-    play: async () => 1_000,
+    speak: async () => ({ pcm: Buffer.from([2, 0, 2, 0]), sampleRateHz: 22_050 }),
   });
+  try {
+    const socket = await connectLocalHouse(server.url);
+    const speech = new Promise<string>((resolveSpeech, reject) => {
+      const timer = setTimeout(() => reject(new Error("hung")), 2_000);
+    socket.addEventListener("message", (event) => {
+      void messageText(event.data).then((text) => {
+        if (text === null || !text.includes("speech")) return;
+        clearTimeout(timer);
+        resolveSpeech(text);
+      });
+    });
+    });
+    socket.send(audioFrame(tone(2)));
+    socket.send(END);
+    const message = await speech;
+    assert.equal(command, "what time is it?");
+    assert.match(message, /"type":"speech"/);
+    assert.equal(message.includes("Hey Jarvis"), false);
+    socket.close();
+  } finally {
+    await server.close();
+  }
+});
 
-  assert.equal(heard, 3);
-  assert.equal(fetches, 1);
+test("the radio and the house server share one conversation path", () => {
+  const radio = readFileSync("src/radio-main.ts", "utf8");
+  const house = readFileSync("src/house-server.ts", "utf8");
+  const device = readFileSync("src/device-loop.ts", "utf8");
+
+  assert.match(radio, /runDeviceLoop\(/);
+  assert.match(radio, /startHouseServer\(/);
+  assert.match(radio, /formatFalseAlarmReport\(/);
+  assert.match(house, /answerUtterance\(/);
+  assert.match(device, /stepDevice\(/);
+  assert.match(house, /acceptHouseSession\(/);
+});
+
+test("a public house address is refused before any connection", async () => {
+  await assert.rejects(connectLocalHouse("ws://8.8.8.8:9"), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.equal(error.message, EN.serverRemote);
+    assert.equal(error.message.includes("8.8.8.8"), false);
+    return true;
+  });
+  await assert.rejects(
+    () =>
+      startHouseServer({
+        host: "8.8.8.8",
+        port: 9,
+        transcribe: async () => {
+          throw new Error("transcribe");
+        },
+        complete: async () => {
+          throw new Error("complete");
+        },
+        speak: async () => {
+          throw new Error("speak");
+        },
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.equal(error.message, EN.serverRemote);
+      return true;
+    },
+  );
 });

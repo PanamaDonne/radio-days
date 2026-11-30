@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 
 import { closeRadio } from "../src/radio-main.ts";
-import { SV } from "../src/swedish.ts";
+import { EN } from "../src/messages.ts";
+import { pythonBin } from "../src/worker-process.ts";
 import { envForLocalModels } from "../src/worker-env.ts";
 
 test("the local voice process does not receive the API key", () => {
@@ -19,17 +21,33 @@ test("the local voice process does not receive the API key", () => {
   assert.equal(JSON.stringify(child).includes("fake-key"), false);
 });
 
+function sourceFiles(dir: string): string[] {
+  const found: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) found.push(...sourceFiles(full));
+    else if (entry.name.endsWith(".ts")) found.push(full);
+  }
+  return found;
+}
+
 test("every spawned child gets an environment without secrets", () => {
-  for (const file of ["src/radio-main.ts", "src/precheck-cli.ts"]) {
+  const spawned = sourceFiles("src").filter((file) => readFileSync(file, "utf8").includes("spawn("));
+  assert.ok(spawned.length >= 2);
+  for (const file of spawned) {
     const source = readFileSync(file, "utf8");
     const calls = source.split("spawn(").slice(1);
-    assert.equal(calls.length > 0, true, file);
     for (const call of calls) {
       const body = call.slice(0, call.indexOf("});"));
       assert.equal(body.includes("env:"), true, file);
     }
-    assert.equal(source.includes("RADIO_DAYS_API_KEY:"), false);
+    assert.equal(source.includes("RADIO_DAYS_API_KEY:"), false, file);
   }
+});
+
+test("the voice and wake workers prefer the local virtualenv", () => {
+  assert.equal(pythonBin(() => false, "/work"), "python3");
+  assert.equal(pythonBin(() => true, "/work"), "/work/.venv/bin/python3");
 });
 
 test("a closed microphone stops the voice worker and exits", () => {
@@ -39,6 +57,6 @@ test("a closed microphone stops the voice worker and exits", () => {
   });
 
   assert.equal(stopped, true);
-  assert.equal(closed.line, SV.audioMissing);
+  assert.equal(closed.line, EN.audioMissing);
   assert.equal(closed.exitCode, 1);
 });

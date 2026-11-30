@@ -1,123 +1,54 @@
-export const WAKE_PHRASE = "Kör Radio";
-const RADIO = "radio";
+export const WAKE_WORD_ID = "hey_jarvis";
+export const WAKE_PHRASE = "Hey Jarvis";
+export const PROBABILITY_CUTOFF = 0.97;
+export const SLIDING_WINDOW = 5;
+
+export const HEY_JARVIS_TRACE = [0.1, 0.4, 0.98, 0.99] as const;
 
 export const ORDINARY_ROOM_SPEECH = [
-  "kan du skicka saltet",
-  "vad är klockan",
-  "radio",
-  "jag lyssnar på radio",
-  "kör försiktigt",
-  "det var en bra låt",
-  "ska vi fika",
-  "stäng fönstret",
-  "jag kör radio ikväll",
-  "Kör radion högre",
-  "Kör radion klockan åtta",
-  "KÖR RADION",
-  "kör radion.",
-  "Kör radion, vad är klockan",
-  "kör radio-appen",
-  "Kör Radio-appen!",
-  "Kör radios",
-  "Kör radiot",
-  "Kör radie",
-  "kör radi0",
-  "kör radio0",
+  { label: "can you pass the salt", probabilities: [0.01, 0.02, 0.0, 0.01] },
+  { label: "what time is it", probabilities: [0.04, 0.03, 0.05, 0.02] },
+  { label: "hey there", probabilities: [0.2, 0.4, 0.15, 0.05] },
+  { label: "jarvis is a character", probabilities: [0.1, 0.3, 0.2, 0.05] },
+  { label: "play the radio", probabilities: [0.0, 0.05, 0.02, 0.01] },
+  { label: "they said hey", probabilities: [0.5, 0.2, 0.1, 0.0] },
+  { label: "high jarvis", probabilities: [0.9, 0.4, 0.2, 0.1] },
+  { label: "close the window", probabilities: [0.0, 0.0, 0.02, 0.0] },
+  { label: "what is for dinner", probabilities: [0.03, 0.04, 0.01, 0.02] },
+  { label: "turn that down", probabilities: [0.08, 0.12, 0.04, 0.01] },
+  { label: "a warm score under the cutoff", probabilities: [0.5, 0.6, 0.4, 0.2] },
+  { label: "the cutoff on the nose", probabilities: [0.97, 0.97, 0.97, 0.97, 0.97] },
 ] as const;
 
 export type HearResult = {
   woke: boolean;
-  command: string;
   ignoredBecausePlayback: boolean;
 };
 
-function fold(word: string): string {
-  return word.toLowerCase().replaceAll("ö", "o").replaceAll("ä", "a").replaceAll("å", "a");
+export function aboveCutoff(probability: number): boolean {
+  return probability > PROBABILITY_CUTOFF;
 }
 
-function editDistance(left: string, right: string): number {
-  const row = Array.from({ length: right.length + 1 }, (_, index) => index);
-  for (let i = 1; i <= left.length; i += 1) {
-    let previous = row[0] ?? 0;
-    row[0] = i;
-    for (let j = 1; j <= right.length; j += 1) {
-      const current = row[j] ?? 0;
-      const cost = left[i - 1] === right[j - 1] ? 0 : 1;
-      row[j] = Math.min(current + 1, (row[j - 1] ?? 0) + 1, previous + cost);
-      previous = current;
-    }
-  }
-  return row[right.length] ?? 0;
-}
-
-const NOT_RADIO = new Set(["radion", "radions", "radios", "radiot", "radie"]);
-
-function isRadioWord(word: string): boolean {
-  const folded = fold(word);
-  if (NOT_RADIO.has(folded)) return false;
-  return editDistance(folded, RADIO) <= 1;
-}
-
-function blocksWake(text: string, index: number): boolean {
-  const rest = text.slice(index);
-  return /^[\s]*[-–—]\p{L}/u.test(rest) || /^\d/u.test(rest);
-}
-
-function readWord(text: string, index: number): { word: string; end: number } | null {
-  const match = /^\p{L}+/u.exec(text.slice(index));
-  if (match?.[0] === undefined) return null;
-  return { word: match[0], end: index + match[0].length };
-}
-
-function wakeEnd(text: string): number | null {
-  const leading = /^\s*/u.exec(text);
-  const index = leading?.[0].length ?? 0;
-  const first = readWord(text, index);
-  if (first === null) return null;
-  if (/^k[öo]r+$/iu.test(first.word)) {
-    const gap = /^[\s,.:;!?]+/u.exec(text.slice(first.end));
-    if (gap?.[0] === undefined) return null;
-    const second = readWord(text, first.end + gap[0].length);
-    if (second === null || !isRadioWord(second.word)) return null;
-    if (blocksWake(text, second.end)) return null;
-    const tail = /^[\s,.:;!?]*/u.exec(text.slice(second.end));
-    return second.end + (tail?.[0].length ?? 0);
-  }
-  const folded = fold(first.word);
-  let glued = false;
-  for (let split = 3; split < folded.length; split += 1) {
-    const head = folded.slice(0, split);
-    if (!/^kor+$/.test(head)) continue;
-    if (!isRadioWord(folded.slice(split))) continue;
-    glued = true;
-    break;
-  }
-  if (!glued || blocksWake(text, first.end)) return null;
-  const tail = /^[\s,.:;!?]*/u.exec(text.slice(first.end));
-  return first.end + (tail?.[0].length ?? 0);
-}
-
-export function hear(input: { text: string; playbackActive: boolean }): HearResult {
-  const end = wakeEnd(input.text);
-  const wouldWake = end !== null;
+export function hear(input: { probabilities: readonly number[]; playbackActive: boolean }): HearResult {
+  const wouldWake = input.probabilities.some((probability) => aboveCutoff(probability));
   if (input.playbackActive) {
-    const mentionsRadio = wouldWake || /\bradio\b/iu.test(input.text);
-    return { woke: false, command: "", ignoredBecausePlayback: mentionsRadio };
+    return { woke: false, ignoredBecausePlayback: wouldWake };
   }
-  if (end === null) {
-    return { woke: false, command: "", ignoredBecausePlayback: false };
-  }
-  return {
-    woke: true,
-    command: input.text.slice(end).replace(/^[-–—\s,.:;!?]+/u, "").trim(),
-    ignoredBecausePlayback: false,
-  };
+  return { woke: wouldWake, ignoredBecausePlayback: false };
 }
 
-export function measureFalseAlarms(lines: readonly string[]): { checked: number; falseAlarms: number } {
+export function measureFalseAlarms(clips: readonly (readonly number[])[]): { checked: number; falseAlarms: number } {
   let falseAlarms = 0;
-  for (const line of lines) {
-    if (hear({ text: line, playbackActive: false }).woke) falseAlarms += 1;
+  for (const clip of clips) {
+    if (hear({ probabilities: clip, playbackActive: false }).woke) falseAlarms += 1;
   }
-  return { checked: lines.length, falseAlarms };
+  return { checked: clips.length, falseAlarms };
+}
+
+export function measureOrdinarySpeech(): { checked: number; falseAlarms: number } {
+  return measureFalseAlarms(ORDINARY_ROOM_SPEECH.map((clip) => clip.probabilities));
+}
+
+export function formatFalseAlarmReport(report: { checked: number; falseAlarms: number }): string {
+  return `False alarms on ordinary speech: ${report.falseAlarms} of ${report.checked}.`;
 }

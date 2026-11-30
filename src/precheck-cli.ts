@@ -6,24 +6,24 @@ import { pathToFileURL } from "node:url";
 
 import { readProcessCgroupLimits } from "./cgroup.ts";
 import { buildPrecheckReport } from "./precheck.ts";
-import { SV } from "./swedish.ts";
+import { EN } from "./messages.ts";
 import { envForLocalModels } from "./worker-env.ts";
-import { ORDINARY_ROOM_SPEECH, hear, measureFalseAlarms } from "./wake.ts";
+import { HEY_JARVIS_TRACE, hear, measureOrdinarySpeech } from "./wake.ts";
 
-const VOICE_FILE = "models/sv_SE-nst-medium.onnx";
+const VOICE_FILE = "models/en_US-amy-medium.onnx";
 const UTTERANCE_FILE = "test/fixtures/utterance-16k-s16le.pcm";
-const mockedChatReply = "Klockan är tre.";
+const mockedChatReply = "It is three.";
 
 export async function runPrecheck(): Promise<void> {
-  const alarms = measureFalseAlarms(ORDINARY_ROOM_SPEECH);
+  const alarms = measureOrdinarySpeech();
   const latencyMs = await measureLocalReplyLatency();
   if (latencyMs === null) {
-    process.stderr.write(`${SV.voiceMissing}\n`);
+    process.stderr.write(`${EN.voiceMissing}\n`);
     process.exitCode = 1;
     return;
   }
   if (latencyMs === "no-wake") {
-    process.stderr.write(`${SV.wakeMissed}\n`);
+    process.stderr.write(`${EN.wakeMissed}\n`);
     process.exitCode = 1;
     return;
   }
@@ -54,6 +54,9 @@ function offlineEnv(): NodeJS.ProcessEnv {
 }
 
 async function measureLocalReplyLatency(): Promise<number | "no-wake" | null> {
+  const wake = hear({ probabilities: HEY_JARVIS_TRACE, playbackActive: false });
+  const echoed = hear({ probabilities: HEY_JARVIS_TRACE, playbackActive: true });
+  if (!wake.woke || echoed.woke) return "no-wake";
   if (!existsSync(VOICE_FILE) || !existsSync(UTTERANCE_FILE)) return null;
   const utterance = readFileSync(UTTERANCE_FILE);
   if (utterance.length < 2) return null;
@@ -72,7 +75,6 @@ async function measureLocalReplyLatency(): Promise<number | "no-wake" | null> {
       sampleRateHz: 16_000,
     });
     if (heard?.op !== "transcript" || typeof heard.text !== "string") return null;
-    if (!hear({ text: heard.text, playbackActive: false }).woke) return "no-wake";
     const reply = await ask(child, lines, { op: "speak", text: mockedChatReply });
     if (reply?.op !== "audio" || typeof reply.pcmBase64 !== "string" || reply.pcmBase64.length === 0) {
       return null;
@@ -136,7 +138,7 @@ function isDirectRun(): boolean {
 
 if (isDirectRun()) {
   runPrecheck().catch(() => {
-    process.stderr.write(`${SV.failed}\n`);
+    process.stderr.write(`${EN.failed}\n`);
     process.exitCode = 1;
   });
 }

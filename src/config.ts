@@ -1,9 +1,13 @@
 import { WHISPER_BASE } from "./models.ts";
 
+export const HOUSE_PORT = 8_097;
+export const DEFAULT_HOUSE_URL = "ws://127.0.0.1:8097";
+
 export const sharedConfig = {
   whisperModel: WHISPER_BASE,
-  piperVoice: "sv_SE-nst-medium",
-  wakePhrase: "Kör Radio",
+  piperVoice: "en_US-amy-medium",
+  wakeWordId: "hey_jarvis",
+  wakePhrase: "Hey Jarvis",
   sampleRateHz: 16_000,
   tokenCap: 4_000,
   providerId: "local-model",

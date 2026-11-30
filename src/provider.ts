@@ -1,6 +1,6 @@
 import { isLocalModelBaseUrl } from "./local-url.ts";
 import { scrubError } from "./secrets.ts";
-import { SV } from "./swedish.ts";
+import { EN } from "./messages.ts";
 
 export const CHAT_TIMEOUT_MS = 15_000;
 
@@ -21,7 +21,7 @@ export type ChatResult = {
   usedTokens: number;
 };
 
-const SYSTEM_PROMPT = "Du är Radio Days och svarar kort på svenska. Du har inga verktyg.";
+const SYSTEM_PROMPT = "You are Radio Days. Answer briefly in English.";
 
 export function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
@@ -33,10 +33,10 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
     usedTokens: input.usedTokens,
   };
   if (!isLocalModelBaseUrl(input.baseUrl)) {
-    return { ...idle, text: SV.modelRemote };
+    return { ...idle, text: EN.modelRemote };
   }
   if (input.model.trim().length === 0) {
-    return { ...idle, text: SV.modelMissing };
+    return { ...idle, text: EN.modelMissing };
   }
 
   const messages = [
@@ -45,7 +45,7 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
   ];
   const promptTokens = messages.reduce((sum, message) => sum + estimateTokens(message.content), 0);
   if (input.usedTokens + promptTokens > input.tokenCap) {
-    return { ...idle, text: SV.tokenCap };
+    return { ...idle, text: EN.tokenCap };
   }
 
   const remaining = input.tokenCap - input.usedTokens - promptTokens;
@@ -76,7 +76,7 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
       signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
     });
   } catch (error) {
-    throw scrubError(error, [input.apiKey], SV.failed);
+    throw scrubError(error, [input.apiKey], EN.failed);
   }
 
   if (!response.ok) {
@@ -89,7 +89,7 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
   try {
     payload = await response.json();
   } catch (error) {
-    throw scrubError(error, [input.apiKey], SV.failed);
+    throw scrubError(error, [input.apiKey], EN.failed);
   }
 
   const text = readContent(payload);
@@ -103,22 +103,22 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
 
 function readContent(payload: unknown): string {
   if (typeof payload !== "object" || payload === null || !("choices" in payload)) {
-    throw new Error(SV.failed);
+    throw new Error(EN.failed);
   }
   const choices = payload.choices;
   if (!Array.isArray(choices) || choices.length === 0) {
-    throw new Error(SV.failed);
+    throw new Error(EN.failed);
   }
   const first: unknown = choices[0];
   if (typeof first !== "object" || first === null || !("message" in first)) {
-    throw new Error(SV.failed);
+    throw new Error(EN.failed);
   }
   const message = first.message;
   if (typeof message !== "object" || message === null || !("content" in message)) {
-    throw new Error(SV.failed);
+    throw new Error(EN.failed);
   }
   if (typeof message.content !== "string" || message.content.trim().length === 0) {
-    throw new Error(SV.failed);
+    throw new Error(EN.failed);
   }
   return message.content.trim();
 }

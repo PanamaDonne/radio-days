@@ -4,8 +4,18 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 
-import { captureArgs, ignoreStreamError, isSilence, playbackArgs, rms, watchMicrophone, whenPlayerExits } from "../src/audio.ts";
-import { SV } from "../src/swedish.ts";
+import {
+  captureArgs,
+  captureCommand,
+  ignoreStreamError,
+  isSilence,
+  playbackArgs,
+  playbackCommand,
+  rms,
+  watchMicrophone,
+  whenPlayerExits,
+} from "../src/audio.ts";
+import { EN } from "../src/messages.ts";
 
 test("only the audio device changes between the home server and the radio", () => {
   const desk = captureArgs("default");
@@ -21,6 +31,24 @@ test("only the audio device changes between the home server and the radio", () =
   assert.equal(playbackArgs("plughw:1,0", 22050).includes("plughw:1,0"), true);
 });
 
+test("the Mac uses its own microphone and speaker", () => {
+  const desk = captureCommand("darwin", "default");
+  const named = captureCommand("darwin", "Built-in Microphone");
+  assert.equal(desk.command, "rec");
+  assert.equal(desk.args.includes("default"), false);
+  assert.equal(named.command, "sox");
+  assert.equal(named.args.includes("Built-in Microphone"), true);
+  assert.deepEqual(
+    named.args.filter((part) => part !== "Built-in Microphone"),
+    captureCommand("darwin", "Other Mic").args.filter((part) => part !== "Other Mic"),
+  );
+  assert.equal(playbackCommand("darwin", "default", 22050).command, "play");
+  assert.equal(playbackCommand("darwin", "default", 22050).args.includes("22050"), true);
+  assert.equal(playbackCommand("darwin", "Built-in Microphone", 22050).args.at(-1), "Built-in Microphone");
+  assert.equal(captureCommand("linux", "default").command, "arecord");
+  assert.equal(playbackCommand("linux", "default", 22050).command, "aplay");
+});
+
 test("a microphone error ends listening", () => {
   const mic = new EventEmitter();
   let ended = false;
@@ -31,11 +59,11 @@ test("a microphone error ends listening", () => {
   assert.equal(ended, true);
 });
 
-test("a player that exits is the Swedish audio line and does not crash", async () => {
+test("a player that exits is the audio line and does not crash", async () => {
   const child = spawn(process.execPath, ["-e", "process.exit(1)"]);
   const stdin = child.stdin;
-  if (stdin === null) throw new Error(SV.audioMissing);
-  await assert.rejects(whenPlayerExits(child, stdin), { message: SV.audioMissing });
+  if (stdin === null) throw new Error(EN.audioMissing);
+  await assert.rejects(whenPlayerExits(child, stdin), { message: EN.audioMissing });
 });
 
 test("a closed playback stream reports the error instead of crashing", async () => {

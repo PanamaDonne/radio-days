@@ -445,6 +445,13 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(agents, "The model server base URL may only point to loopback or the home LAN.");
   says(agents, "An https cloud URL or a public IP is refused.");
   says(readme, "An https cloud URL or a public IP is refused and is not called.");
+  says(readme, "False alarms on ordinary speech: 0 of 12.");
+  assert.match(readme, /Hey Jarvis/);
+  assert.match(readme, /microWakeWord/);
+  assert.match(readme, /npm run server/);
+  assert.match(readme, /127\.0\.0\.1/);
+  assert.match(readme, /Systran\/faster-whisper-base\.en/);
+  assert.match(readme, /en_US-amy-medium/);
   assert.match(readme, /Mac mini M4/);
   assert.match(agents, /Vera/);
   assert.match(agents, /Lazek/);

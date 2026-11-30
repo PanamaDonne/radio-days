@@ -1,0 +1,15 @@
+export const EN = {
+  listeningForWake: "Listening for Hey Jarvis.",
+  tokenCap: "This conversation has reached its limit.",
+  failed: "The conversation could not be completed.",
+  modelMissing: "The chat model is not selected.",
+  modelRemote: "The model must run on the local home server.",
+  voiceMissing: "The local voice is missing.",
+  audioMissing: "The audio device is missing.",
+  invalidDevice: "The audio device is invalid.",
+  unknownArg: "Unknown argument.",
+  wakeMissed: "The wake word was not heard.",
+  wakeMissing: "The wake word model is missing.",
+  serverUnreachable: "The home server is not reachable.",
+  serverRemote: "The home server must be on the local network.",
+} as const;

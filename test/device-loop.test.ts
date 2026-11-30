@@ -1,0 +1,159 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { AsyncQueue } from "../src/async-queue.ts";
+import { emptyDeviceState, runDeviceLoop, stepDevice, type ServerFrame } from "../src/device-loop.ts";
+import { BYTES_PER_SECOND } from "../src/listen.ts";
+
+function tone(bytes: number): Buffer {
+  const pcm = Buffer.alloc(bytes);
+  for (let index = 0; index < pcm.length; index += 2) pcm.writeInt16LE(8_000, index);
+  return pcm;
+}
+
+function wakeScore(pcm: Buffer): number[] {
+  return pcm.length >= BYTES_PER_SECOND ? [0.99] : [0.01];
+}
+
+test("ordinary speech is not streamed and Hey Jarvis audio is", () => {
+  let state = emptyDeviceState();
+  const room = stepDevice(state, {
+    frame: tone(BYTES_PER_SECOND),
+    probabilities: [0.2, 0.4, 0.97],
+    now: 1_000,
+    playbackActive: false,
+    followUp: false,
+  });
+  assert.equal(room.effect.kind, "idle");
+  assert.equal(room.woke, false);
+  state = room.state;
+
+  const loud = tone(BYTES_PER_SECOND);
+  const woke = stepDevice(state, {
+    frame: loud,
+    probabilities: [0.99],
+    now: 2_000,
+    playbackActive: false,
+    followUp: false,
+  });
+  assert.equal(woke.woke, true);
+  assert.equal(woke.effect.kind, "forward");
+  if (woke.effect.kind === "forward") assert.ok(woke.effect.pcm.length >= loud.length);
+
+  const ended = stepDevice(woke.state, {
+    frame: Buffer.alloc(3_200),
+    probabilities: [0.01],
+    now: 3_000,
+    playbackActive: false,
+    followUp: false,
+  });
+  assert.equal(ended.effect.kind, "end");
+  assert.equal(ended.state.phase, "hold");
+
+  const duringReply = stepDevice(ended.state, {
+    frame: tone(BYTES_PER_SECOND),
+    probabilities: [0.99],
+    now: 3_100,
+    playbackActive: true,
+    followUp: false,
+  });
+  assert.equal(duringReply.effect.kind, "idle");
+  assert.equal(duringReply.woke, false);
+  assert.equal(duringReply.state.phase, "hold");
+});
+
+test("eleven seconds after the wake word the radio returns to idle", () => {
+  let state = emptyDeviceState();
+  const woke = stepDevice(state, {
+    frame: tone(BYTES_PER_SECOND * 2),
+    probabilities: [0.99],
+    now: 1_000,
+    playbackActive: false,
+    followUp: false,
+  });
+  state = woke.state;
+  const ended = stepDevice(state, {
+    frame: Buffer.alloc(3_200),
+    probabilities: [0],
+    now: 1_100,
+    playbackActive: false,
+    followUp: false,
+  });
+  const cancelled = stepDevice(ended.state, {
+    frame: Buffer.alloc(320),
+    probabilities: [0.99],
+    now: 1_000 + 11_000,
+    playbackActive: false,
+    followUp: true,
+  });
+  assert.equal(cancelled.effect.kind, "cancel");
+  assert.equal(cancelled.state.phase, "idle");
+});
+
+test("playback audio is not scored and does not wake the radio", async () => {
+  const replies = new AsyncQueue<ServerFrame>();
+  const scored: number[] = [];
+  let playing = false;
+  let release = (): void => undefined;
+  const started = new Promise<void>((resolveStarted) => {
+    release = resolveStarted;
+  });
+  const sent: string[] = [];
+  await withTimeout(
+    runDeviceLoop({
+      frames: (async function* generate() {
+        yield tone(BYTES_PER_SECOND * 2);
+        yield Buffer.alloc(3_200);
+        await started;
+        yield tone(BYTES_PER_SECOND * 2);
+      })(),
+      replies,
+      score: (pcm) => {
+        if (playing) throw new Error("scored during playback");
+        scored.push(pcm.length);
+        return wakeScore(pcm);
+      },
+      suspend: () => undefined,
+      play: async () => {
+        playing = true;
+        release();
+        await new Promise((resolveWait) => {
+          setImmediate(resolveWait);
+        });
+        playing = false;
+        return 20;
+      },
+      send: (frame) => {
+        sent.push(frame.type);
+        if (frame.type === "end") {
+          replies.push({ type: "speech", pcmBase64: Buffer.from([1, 0]).toString("base64"), sampleRateHz: 16_000 });
+          replies.push({ type: "done", latencyMs: 20 });
+        }
+      },
+      close: () => {
+        replies.close();
+      },
+    }),
+  );
+
+  assert.equal(sent.includes("audio"), true);
+  assert.equal(sent.includes("end"), true);
+  assert.equal(sent.filter((type) => type === "end").length, 1);
+  assert.ok(scored.length >= 1);
+});
+
+function withTimeout<T>(promise: Promise<T>): Promise<T> {
+  return new Promise((resolveDone, reject) => {
+    const timer = setTimeout(() => reject(new Error("hung")), 2_000);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolveDone(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}

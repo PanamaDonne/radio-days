@@ -1,7 +1,6 @@
 import { Lamp } from "./lamp.ts";
 import { armAfterHeard, overlapTail } from "./listen.ts";
-import { SV } from "./swedish.ts";
-import { hear } from "./wake.ts";
+import { EN } from "./messages.ts";
 
 export type Reply = {
   text: string;
@@ -76,6 +75,10 @@ export function settleAfterTurn(state: ListenFields, outcome: TurnSettlement, no
   return unreachable;
 }
 
+export function commandFromTranscript(text: string): string {
+  return text.replace(/^\s*hey[\s,.:;!?]*jarvis\b[\s,.:;!?]*/iu, "").trim();
+}
+
 export async function handleHeard(input: HeardInput): Promise<HeardResult> {
   const quiet = {
     armed: input.armed,
@@ -89,12 +92,8 @@ export async function handleHeard(input: HeardInput): Promise<HeardResult> {
     return quiet;
   }
 
-  const heard = hear({ text: input.text, playbackActive: false });
-  const command = heard.woke
-    ? heard.command
-    : input.pushToTalk || input.armed
-      ? input.text.trim()
-      : null;
+  const command =
+    input.pushToTalk || input.armed ? commandFromTranscript(input.text) : null;
   if (command === null) {
     return { ...quiet, armed: false };
   }
@@ -124,12 +123,12 @@ export async function handleHeard(input: HeardInput): Promise<HeardResult> {
 
 async function sayFailure(input: HeardInput): Promise<HeardResult> {
   try {
-    const spoken = await input.speak(SV.failed);
+    const spoken = await input.speak(EN.failed);
     input.lamp.set("idle");
     return {
       armed: false,
       spoke: true,
-      reply: SV.failed,
+      reply: EN.failed,
       latencyMs: spoken.firstByteAt - input.speechEndedAt,
       usedTokens: null,
       lamp: input.lamp,
@@ -139,7 +138,7 @@ async function sayFailure(input: HeardInput): Promise<HeardResult> {
     return {
       armed: false,
       spoke: false,
-      reply: SV.failed,
+      reply: EN.failed,
       latencyMs: null,
       usedTokens: null,
       lamp: input.lamp,
