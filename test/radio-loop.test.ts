@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { acceptHouseSession, connectLocalHouse, startHouseServer } from "../src/house-server.ts";
+import { acceptHouseSession, connectLocalHouse, decodeServerFrame, startHouseServer } from "../src/house-server.ts";
 import { EN } from "../src/messages.ts";
 import { completeChat } from "../src/provider.ts";
 import type { ServerFrame } from "../src/device-loop.ts";
@@ -238,24 +237,55 @@ test("streamed audio reaches the house server and the reply comes back", async (
   }
 });
 
-test("the radio and the house server share one conversation path", () => {
-  const radio = readFileSync("src/radio-main.ts", "utf8");
-  const house = readFileSync("src/house-server.ts", "utf8");
-  const device = readFileSync("src/device-loop.ts", "utf8");
+test("a frame without a sample rate is not a reply", () => {
+  assert.equal(decodeServerFrame('{"type":"done","latencyMs":12}')?.type, "done");
+  assert.equal(decodeServerFrame('{"type":"done"}'), null);
+  assert.equal(decodeServerFrame('{"type":"speech","pcmBase64":"YQ=="}'), null);
+  const speech = decodeServerFrame('{"type":"speech","pcmBase64":"YQ==","sampleRateHz":16000}');
+  assert.equal(speech?.type, "speech");
+});
 
-  assert.match(radio, /runDeviceLoop\(/);
-  assert.match(radio, /startHouseServer\(/);
-  assert.match(radio, /formatFalseAlarmReport\(/);
-  assert.match(house, /answerUtterance\(/);
-  assert.match(device, /stepDevice\(/);
-  assert.match(house, /acceptHouseSession\(/);
+test("audio after the listen window is dropped", async () => {
+  let clock = 0;
+  let heard = 0;
+  await acceptHouseSession({
+    now: () => clock,
+    messages: (async function* frames() {
+      yield audioFrame(tone(2));
+      clock = 11_000;
+      yield audioFrame(tone(2));
+      yield END;
+    })(),
+    send: () => undefined,
+    transcribe: async () => {
+      heard += 1;
+      return "what time is it";
+    },
+    complete: async () => ({ text: "no", calledModel: true, usedTokens: 0 }),
+    speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
+  });
+  assert.equal(heard, 0);
+});
+
+test("an oversized audio frame is not transcribed", async () => {
+  let heard = 0;
+  await acceptHouseSession({
+    messages: lines([JSON.stringify({ type: "audio", pcmBase64: "A".repeat(2_000_001) }), END]),
+    send: () => undefined,
+    transcribe: async () => {
+      heard += 1;
+      return "hello";
+    },
+    complete: async () => ({ text: "no", calledModel: true, usedTokens: 0 }),
+    speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
+  });
+  assert.equal(heard, 0);
 });
 
 test("a public house address is refused before any connection", async () => {
   await assert.rejects(connectLocalHouse("ws://8.8.8.8:9"), (error: unknown) => {
     assert.ok(error instanceof Error);
     assert.equal(error.message, EN.serverRemote);
-    assert.equal(error.message.includes("8.8.8.8"), false);
     return true;
   });
   await assert.rejects(

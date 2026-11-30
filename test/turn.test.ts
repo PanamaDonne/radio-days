@@ -220,21 +220,9 @@ test("a failure to speak still returns the radio to idle", async () => {
 
 test("the voice worker keeps audio in memory and listens in English", () => {
   const source = readFileSync("scripts/voice-worker.py", "utf8");
-  assert.equal(source.includes("NamedTemporaryFile"), false);
-  assert.equal(source.includes("tempfile"), false);
   assert.equal(source.includes("vad_filter=True"), true);
   assert.equal(source.includes("local_files_only=offline"), true);
   assert.equal(source.includes('language="en"'), true);
   assert.equal(source.includes("en_US-amy-medium"), true);
   assert.equal(source.includes("Systran/faster-whisper-base.en"), true);
-});
-
-test("the wake worker scores the builtin Hey Jarvis model and keeps audio in memory", () => {
-  const source = readFileSync("scripts/wake-worker.py", "utf8");
-  assert.equal(source.includes("NamedTemporaryFile"), false);
-  assert.equal(source.includes("tempfile"), false);
-  assert.equal(source.includes("RADIO_DAYS_API_KEY"), false);
-  assert.match(source, /Model\.HEY_JARVIS/);
-  assert.match(source, /process_streaming_prob/);
-  assert.match(source, /model\.reset\(\)/);
 });

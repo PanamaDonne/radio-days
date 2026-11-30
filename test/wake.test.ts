@@ -4,15 +4,12 @@ import test from "node:test";
 
 import {
   HEY_JARVIS_TRACE,
-  ORDINARY_ROOM_SPEECH,
   PROBABILITY_CUTOFF,
   SLIDING_WINDOW,
   WAKE_PHRASE,
   WAKE_WORD_ID,
   aboveCutoff,
-  formatFalseAlarmReport,
   hear,
-  measureOrdinarySpeech,
 } from "../src/wake.ts";
 
 test("Hey Jarvis probability above the cutoff wakes", () => {
@@ -28,13 +25,8 @@ test("Hey Jarvis probability above the cutoff wakes", () => {
   assert.equal(heard.ignoredBecausePlayback, false);
 });
 
-test("a score at the cutoff and ordinary speech do not wake", () => {
+test("a score at the cutoff does not wake", () => {
   assert.equal(hear({ probabilities: [0.97, 0.97, 0.97, 0.97, 0.97], playbackActive: false }).woke, false);
-  for (const clip of ORDINARY_ROOM_SPEECH) {
-    const heard = hear({ probabilities: clip.probabilities, playbackActive: false });
-    assert.equal(heard.woke, false, clip.label);
-    assert.equal(heard.ignoredBecausePlayback, false, clip.label);
-  }
 });
 
 test("Hey Jarvis in the radio's own playback does not wake", () => {
@@ -46,13 +38,37 @@ test("Hey Jarvis in the radio's own playback does not wake", () => {
   assert.equal(quiet.ignoredBecausePlayback, false);
 });
 
-test("ordinary room speech has no false wake and the report is printed in the README", () => {
-  const report = measureOrdinarySpeech();
-  const line = formatFalseAlarmReport(report);
+type MeasuredClip = {
+  id: string;
+  samples: number;
+  seconds: number;
+  maxProbability: number;
+  woke: boolean;
+};
 
-  assert.equal(report.falseAlarms, 0);
-  assert.equal(report.checked, ORDINARY_ROOM_SPEECH.length);
-  assert.ok(report.checked >= 8);
-  assert.equal(line, "False alarms on ordinary speech: 0 of 12.");
+type Measurement = {
+  measuredOn: string;
+  cutoff: number;
+  ordinary: MeasuredClip[];
+  wakeControl: MeasuredClip;
+  clipCount: number;
+  totalSeconds: number;
+  falseAlarms: number;
+};
+
+test("the Piper measurement matches its clips and the README", () => {
+  const report = JSON.parse(readFileSync(new URL("./fixtures/ordinary-speech/measurement.json", import.meta.url), "utf8")) as Measurement;
+  const total = Math.round(report.ordinary.reduce((sum, clip) => sum + clip.seconds, 0) * 1000) / 1000;
+  assert.equal(report.clipCount, report.ordinary.length);
+  assert.equal(report.totalSeconds, total);
+  assert.equal(report.falseAlarms, report.ordinary.filter((clip) => clip.woke).length);
+  assert.equal(report.wakeControl.woke, report.wakeControl.maxProbability > report.cutoff);
+  for (const clip of [...report.ordinary, report.wakeControl]) {
+    const pcm = readFileSync(new URL(`./fixtures/ordinary-speech/${clip.id}.pcm`, import.meta.url));
+    assert.equal(pcm.length, clip.samples * 2, clip.id);
+    assert.equal(clip.woke, clip.maxProbability > report.cutoff, clip.id);
+  }
+  const line = `False alarms on ${report.measuredOn}: ${report.falseAlarms} of ${report.clipCount} Piper clips, ${report.totalSeconds} seconds.`;
   assert.equal(readFileSync(new URL("../README.md", import.meta.url), "utf8").includes(line), true);
+  assert.equal(report.wakeControl.woke, true);
 });

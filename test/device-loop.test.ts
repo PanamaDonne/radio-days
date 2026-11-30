@@ -142,6 +142,58 @@ test("playback audio is not scored and does not wake the radio", async () => {
   assert.ok(scored.length >= 1);
 });
 
+test("the wake frame keeps the previous second and later frames are not sent twice", () => {
+  const first = tone(BYTES_PER_SECOND);
+  const idle = stepDevice(emptyDeviceState(), {
+    frame: first,
+    probabilities: [0.1],
+    now: 1_000,
+    playbackActive: false,
+    followUp: false,
+  });
+  assert.equal(idle.state.pending.length, first.length);
+  const second = tone(BYTES_PER_SECOND);
+  const woke = stepDevice(idle.state, {
+    frame: second,
+    probabilities: [0.99],
+    now: 2_000,
+    playbackActive: false,
+    followUp: false,
+  });
+  assert.equal(woke.effect.kind, "forward");
+  if (woke.effect.kind === "forward") assert.equal(woke.effect.pcm.length, first.length + second.length);
+  const extra = tone(3_200);
+  const more = stepDevice(woke.state, {
+    frame: extra,
+    probabilities: [0.1],
+    now: 2_100,
+    playbackActive: false,
+    followUp: false,
+  });
+  assert.equal(more.effect.kind, "forward");
+  if (more.effect.kind === "forward") assert.equal(more.effect.pcm.length, extra.length);
+});
+
+test("a follow-up does not start on silence", () => {
+  const ended = stepDevice(
+    {
+      phase: "hold",
+      armedAt: 1_000,
+      pending: Buffer.alloc(0),
+      sent: 0,
+    },
+    {
+      frame: Buffer.alloc(3_200),
+      probabilities: [0.99],
+      now: 2_000,
+      playbackActive: false,
+      followUp: true,
+    },
+  );
+  assert.equal(ended.effect.kind, "idle");
+  assert.equal(ended.state.phase, "hold");
+});
+
 function withTimeout<T>(promise: Promise<T>): Promise<T> {
   return new Promise((resolveDone, reject) => {
     const timer = setTimeout(() => reject(new Error("hung")), 2_000);

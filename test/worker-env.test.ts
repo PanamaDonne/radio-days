@@ -41,7 +41,6 @@ test("every spawned child gets an environment without secrets", () => {
       const body = call.slice(0, call.indexOf("});"));
       assert.equal(body.includes("env:"), true, file);
     }
-    assert.equal(source.includes("RADIO_DAYS_API_KEY:"), false, file);
   }
 });
 

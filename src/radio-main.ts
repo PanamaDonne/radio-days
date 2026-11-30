@@ -12,7 +12,6 @@ import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseSer
 import { EN } from "./messages.ts";
 import { replyTo } from "./reply.ts";
 import { startVoice, type VoiceReply } from "./voice-client.ts";
-import { formatFalseAlarmReport, measureOrdinarySpeech } from "./wake.ts";
 import { startWake } from "./wake-client.ts";
 import { envForLocalModels } from "./worker-env.ts";
 
@@ -54,7 +53,6 @@ async function runServer(): Promise<void> {
 async function runDevice(audioDevice: string | null): Promise<void> {
   const config = loadRuntimeConfig(audioDevice);
   const url = process.env.RADIO_DAYS_SERVER_URL ?? DEFAULT_HOUSE_URL;
-  process.stderr.write(`${formatFalseAlarmReport(measureOrdinarySpeech())}\n`);
   const wake = await startWake();
   let socket: WebSocket;
   try {

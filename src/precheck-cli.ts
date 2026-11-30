@@ -8,14 +8,13 @@ import { readProcessCgroupLimits } from "./cgroup.ts";
 import { buildPrecheckReport } from "./precheck.ts";
 import { EN } from "./messages.ts";
 import { envForLocalModels } from "./worker-env.ts";
-import { HEY_JARVIS_TRACE, hear, measureOrdinarySpeech } from "./wake.ts";
+import { HEY_JARVIS_TRACE, hear } from "./wake.ts";
 
 const VOICE_FILE = "models/en_US-amy-medium.onnx";
 const UTTERANCE_FILE = "test/fixtures/utterance-16k-s16le.pcm";
 const mockedChatReply = "It is three.";
 
 export async function runPrecheck(): Promise<void> {
-  const alarms = measureOrdinarySpeech();
   const latencyMs = await measureLocalReplyLatency();
   if (latencyMs === null) {
     process.stderr.write(`${EN.voiceMissing}\n`);
@@ -36,8 +35,6 @@ export async function runPrecheck(): Promise<void> {
   });
   const report = buildPrecheckReport({
     latencyMs,
-    falseAlarms: alarms.falseAlarms,
-    checked: alarms.checked,
     modelsRan: true,
     enforcedCpus: limits.cpus,
     enforcedMemoryMb: limits.memoryMb,

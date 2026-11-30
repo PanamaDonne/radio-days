@@ -174,7 +174,7 @@ export async function startHouseServer(input: {
   const probe = `ws://${urlHost}:${input.port === 0 ? 1 : input.port}`;
   if (!isLocalWebSocketUrl(probe)) throw new Error(EN.serverRemote);
 
-  const server = new WebSocketServer({ host: input.host, port: input.port });
+  const server = new WebSocketServer({ host: input.host, port: input.port, maxPayload: 2_000_000 });
   await new Promise<void>((resolveReady, reject) => {
     server.once("listening", () => resolveReady());
     server.once("error", () => reject(new Error(EN.serverUnreachable)));
