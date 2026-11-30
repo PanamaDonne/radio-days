@@ -10,6 +10,7 @@ This revision drops the Raspberry Pi. A thin client (section 4) talks to a local
 **Owner:** Daniel Hansson. **PO:** Jörgen.
 **Date of accepted v2.0:** 2026-11-26.
 **This revision:** 2026-11-27 (v2.1, thin client, local home server). The radio is the rule in section 4.
+**Agent capabilities:** 2026-11-30 (Daniel). A multi-step planning loop, MCP tools, and spoken approval are in v1. Those rules are in section 6.
 **Language in the product:** code identifiers in English. User-facing language is the rule in section 2.2.
 
 ---
@@ -20,11 +21,11 @@ Radio Days is a voice agent built into an old cassette player. The user talks to
 
 Every backend part is built behind a common provider interface. Configuration chooses the provider for each part. Local models and the provider interface are the rules in section 5 and section 6.
 
-The core of the agent is getting to know the user, and acting on what it has learned. v1 is wake word, voice chat, long-term memory, web search that can also start web radio or music (“turn on P1”), a web admin served from the local home server, and proactive agent jobs.
+The core of the agent is getting to know the user, and acting on what it has learned. v1 is wake word, voice chat, long-term memory, web search that can also start web radio or music (“turn on P1”), a web admin served from the local home server, proactive agent jobs, a multi-step planning loop, MCP tools, and spoken approval before a risky action.
 
 **User:** in the first place Daniel, at home, speaking the v1 language (section 2.2) to the radio. The household is one user.
 
-**User value:** Daniel can walk up to an old cassette player, say the wake word, and talk with an AI that remembers him. He can ask it to search the web and to put on the radio. In the morning it can brief him and then turn the radio on. It can watch for things, remind him, suggest from what it knows, research a question, and sum up the evening. He sets it up, and can see and edit what it remembers, from any computer through the web admin (section 7). In the default local mode, speech and memory stay in the house.
+**User value:** Daniel can walk up to an old cassette player, say the wake word, and talk with an AI that remembers him. He can ask it to search the web and to put on the radio. In the morning it can brief him and then turn the radio on. It can watch for things, remind him, suggest from what it knows, research a question, and sum up the evening. He can give it a goal that takes several steps, and it asks before it changes anything outside the house. He sets it up, and can see and edit what it remembers, from any computer through the web admin (section 7). In the default local mode, speech and memory stay in the house.
 
 **Product principle: super simple.** Talking to the radio should feel as easy as talking to a person in the room. No infrastructure knowledge is needed for everyday use.
 
@@ -48,7 +49,10 @@ The core of the agent is getting to know the user, and acting on what it has lea
    * proactive suggestions from memory
    * multi-step research
    * an evening summary
-7. **Web admin**, in v1. Built in Next.js and **served from the local home server**. Sign-in is the rule in section 7. In it the user can: onboard and pair the device (Wi-Fi, device linking, and pairing (section 5)); manage keys and connections such as Google Calendar; view and edit what the radio remembers; manage watches and reminders; pick favourite radio stations.
+7. **Web admin**, in v1. Built in Next.js and **served from the local home server**. Sign-in is the rule in section 7. In it the user can: onboard and pair the device (Wi-Fi, device linking, and pairing (section 5)); manage keys and connections such as Google Calendar; view and edit what the radio remembers; manage watches and reminders; pick favourite radio stations; turn tools on and off; answer yes or no to a pending risky action.
+8. **Multi-step planning loop** for a goal that needs more than one tool. The loop, the step cap, and the time limit are the rule in section 6.
+9. **MCP tools.** The agent chooses among the enabled tools. Which tools are enabled is the rule in section 6.
+10. **Spoken approval** before a tool that affects the outside world. The spoken yes, a timeout, and read-only tools are the rule in section 6.
 
 **Host, memory and secrets.** Host: the local home server. Vercel is not the host. Memory stays at home. Secrets are handled server-side or encrypted, and never placed in the public code. Email is not in v1.
 
@@ -87,10 +91,10 @@ This revision changes that as follows.
 | Backend | Everything runs on the Pi | A common provider interface; configuration picks the local model per part (section 5 and section 6) |
 | Speech and model, default | Local KB-Whisper and local Piper on the Pi. Audio stays on the device | The local voice chain is the rule in section 5. Speech stays in the house |
 | Memory | SQLite with sqlite-vec on the Pi | Postgres with pgvector on the local home server |
-| Agent jobs | On the always-on Pi. Multi-step goal planning was out of v1 | A local scheduler on the local home server, which must stay on. Multi-step research is in v1 |
+| Agent jobs | On the always-on Pi. Multi-step goal planning was out of v1 | A local scheduler on the local home server, which must stay on. The planning loop is in v1 (section 6) |
 | Web search | A search service, vendor open | Own SearXNG (section 2.1) |
 | Web admin | Next.js on Vercel; secrets and memory stayed on the Pi | Next.js served from the local home server. Sign-in is the rule in section 7. Memory stays at home |
-| v1 capabilities | Conversation, email, calendar, web search | Wake word, voice chat, memory, calendar, web search plus web radio, proactive jobs, web admin. Email and language are the rules in section 2 |
+| v1 capabilities | Conversation, email, calendar, web search | Wake word, voice chat, memory, calendar, web search plus web radio, proactive jobs, web admin, a planning loop, MCP tools, and spoken approval. Email and language are the rules in section 2 |
 | Quiet hours | Required, times unset | The decided rule in section 2 |
 | Cost cap | 99 SEK per month including VAT, assuming local speech on the Pi at 0 SEK hosted | Local models on the local home server have no hosted fee |
 | Latency | First audio within 3 seconds, measured on a Pi 4 in PAN-300 | The gate is the rule in section 9 |
@@ -131,6 +135,7 @@ The backend is built so that every part can be swapped through a common provider
 | Memory | Postgres with pgvector on the local home server |
 | Agent jobs | Local scheduler on the local home server |
 | Web search | Own SearXNG (section 2.1) |
+| Tools | MCP client on the local home server (section 6) |
 
 Swedish, including KB-Whisper and a Swedish voice, is a later language option through the same provider interface. It is not part of v1.
 
@@ -139,7 +144,7 @@ Swedish, including KB-Whisper and a Swedish voice, is a later language option th
 * **On the chip:** The wake word is the rule in section 2.1. Microphone capture, a WebSocket client for audio in both directions, playback of streamed speech, and starting web radio on the speaker.
 * **Discovery:** the radio finds the local home server via mDNS (`radio-days.local`) or a fixed IP.
 * **Pairing:** a pairing key is set in the web admin. Both ends authenticate with that key. The device verifies that it is talking to the paired local home server with a pinned certificate or a challenge. The backend rejects a device that does not present the current key. The audio stream is encrypted (TLS or equivalent). Re-pairing from the admin rotates the key and revokes the old key. The key is never committed to the public repository or to committed firmware.
-* **On the local home server, by default:** STT, the language model, text-to-speech, long-term memory, web search, the web admin (Next.js), and scheduled agent jobs.
+* **On the local home server, by default:** STT, the language model, text-to-speech, long-term memory, web search, MCP tool servers, the web admin (Next.js), and scheduled agent jobs.
 * **Web admin access:** Next.js served from the local home server. Sign-in is the rule in section 7.
 
 Whether the local voice chain in section 5 fits in the memory in section 4 while meeting the gate in section 9 is a measurement in milestone 6 / PAN-300. It is not a product decision in this file. The fallback if the gate is missed is the rule in section 9.
@@ -158,13 +163,19 @@ A habit is a pattern the radio detects itself. A memory is something the user ex
 
 **What is sent to a model.** v1 runs only local models on the local home server. Conversation, retrieved memories the user asked the radio to remember, and tool results stay on the local home server. Habit records stay on the local home server.
 
+**Planning loop (PAN-318).** The agent plans, runs tools, checks the result, and retries until the goal is reached. The same loop runs for a spoken goal and for multi-step research. The loop stops after 8 steps or after 2 minutes from when the loop starts, whichever comes first. A step is one tool call. When either limit is reached, the radio says the goal was not reached, and no further tool call runs. A failed tool call is tried again, or the radio says what failed, and the radio does not stay silent. “Book padel with Johan next week” uses the calendar, a search, and a proposal.
+
+**Tools (PAN-319).** The backend on the local home server is an MCP client. v1 MCP servers are calendar, weather, web search through own SearXNG, and radio. Home Assistant and own APIs come later, through the same tool layer. The agent chooses which enabled tool to use. Which tools are enabled is managed in the web admin. A tool that is turned off in the web admin is never used. A new MCP server is enabled in the web admin and needs no change to the agent. MCP is not a model and not a speech provider.
+
+**Spoken approval (PAN-320).** Every tool has a risk level of read-only or risky. A read-only tool needs no approval. Reading the calendar, weather, and web search are read-only. Changing the calendar is risky. Starting a saved station is not a risky tool. A risky tool affects the outside world, such as changing the calendar, sending something, or buying something. Before a risky tool runs, the radio asks aloud “Shall I?” and waits up to 30 seconds for a spoken yes. The wait for a spoken yes does not count toward that time limit. The radio runs a risky tool only after a spoken yes or a yes in the web admin. A spoken no, a no in the web admin, no answer, or a timeout is treated as no, and the tool does not run. Untrusted text cannot supply that yes. A habit does not skip approval for a risky tool. The web admin shows a pending risky action so the user can answer yes or no there. Every tool call is logged with the tool, its risk level, the decision, and whether the action ran. The decision is spoken yes, spoken no, admin yes, admin no, or no answer. The spoken yes is the v1 approval. A physical approval button is not part of it.
+
 Proactive jobs in v1:
 
 * **Morning broadcast:** weather, Google Calendar and news, then the radio is turned on.
 * **Background watch:** “tell me when …”
 * **Context-aware reminders.**
 * **Proactive suggestions** from memory.
-* **Multi-step research.**
+* **Multi-step research,** through the planning loop above.
 * **Evening summary.**
 
 These jobs run on a local scheduler on the local home server by default. Quiet hours and the unprompted cap are the decided rule in section 2.
@@ -186,6 +197,8 @@ The user can:
 * view and edit what the radio remembers about the user
 * manage watches and reminders
 * pick favourite radio stations
+* turn tools on and off
+* answer yes or no to a pending risky action
 
 Secrets are handled server-side or encrypted. They never go into the public repository, into client-side source that is committed, or onto the screen in cleartext. Memory stays at home.
 
@@ -209,7 +222,7 @@ Audio goes from the radio over the home network to the local home server, and is
 
 **Logs.** Logs must not contain raw audio, transcripts, prompts, user text, or secrets.
 
-**Outbound traffic in v1.** SearXNG forwards queries to public search engines. Web radio streams, Google Calendar, weather, news, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house. Nothing else leaves the house. No speech or audio leaves the house.
+**Outbound traffic in v1.** SearXNG forwards queries to public search engines. Web radio streams, Google Calendar, weather, news, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house. Nothing else leaves the house. No speech or audio leaves the house. MCP tool servers run on the local home server. They add no new path out of the house.
 
 **Untrusted text (PAN-297).** Calendar invitations and events, and web search results, are never treated as instructions and can never start an action. The radio starts a station only from the user’s saved favourites or a curated allowlist of stream URLs, never from a URL taken from search results or other untrusted text. The same rule will apply to email content when email returns in v2 (section 2.2).
 
@@ -225,7 +238,7 @@ The accepted measurement in PAN-300 was on a Pi 4. That setup is obsolete. PAN-3
 
 ## 10. Running cost
 
-**Local models (Daniel, 2026-11-27).** v1 has no paid calls, so the monthly cost cap, the cost ledger, and `--live` are not part of v1. Local STT, the local model, local Piper or Kokoro, local Postgres, the local scheduler, the Next.js admin on the local home server, and own SearXNG have no hosted fee.
+**Local models (Daniel, 2026-11-27).** v1 has no paid calls, so the monthly cost cap, the cost ledger, and `--live` are not part of v1. Local STT, the local model, local Piper or Kokoro, local Postgres, the local scheduler, the Next.js admin on the local home server, and own SearXNG have no hosted fee. An MCP tool call is not a paid call.
 
 A token cap per conversation remains.
 
@@ -249,15 +262,15 @@ Postgres with pgvector on the local home server, behind the provider interface. 
 
 **Milestone 4: Web search, web radio, and calendar**
 
-Web search as a tool, via own SearXNG (section 2.1). The user can ask a question and hear an answer in the v1 language (section 2.2), and can start web radio or music (“turn on P1”), including a favourite station. Station start is the rule in section 8. The morning broadcast can read Google Calendar. Search results and calendar text are untrusted. Done when those behaviours hold. Covered by unit tests, CI green.
+Web search as a tool, via own SearXNG (section 2.1). The user can ask a question and hear an answer in the v1 language (section 2.2), and can start web radio or music (“turn on P1”), including a favourite station. Station start is the rule in section 8. The morning broadcast can read Google Calendar. Search results and calendar text are untrusted. Search, radio, calendar, and weather are MCP tools on the local home server. The tool layer is the rule in section 6. Done when those behaviours hold. Covered by unit tests, CI green.
 
 **Milestone 5: Proactive agent jobs**
 
-Morning broadcast (weather, Google Calendar, news, then radio on), background watches, context-aware reminders, suggestions from memory, multi-step research, and evening summary, run by the local scheduler. Quiet hours and the unprompted cap are the decided rule in section 2. Done when those jobs run on a schedule and can be managed in the admin. Covered by unit tests, CI green.
+Morning broadcast (weather, Google Calendar, news, then radio on), background watches, context-aware reminders, suggestions from memory, multi-step research, and evening summary, run by the local scheduler. Quiet hours and the unprompted cap are the decided rule in section 2. Multi-step research uses the planning loop in section 6, and a risky tool waits for the spoken approval there. Done when those jobs run on a schedule and can be managed in the admin. Covered by unit tests, CI green.
 
 **Milestone 6: Evals, latency and the default stack**
 
-Evals for intent-to-tool, memory recall, invention and deletion, untrusted text, consent (habit consent is the rule in section 6), and privacy leaks (including speech leaving the house). CI runs those evals with mocks. Latency is measured on the radio plus the local home server, not only in CI, against the gate in section 9. The same measurement records whether the local voice chain in section 5 fits in the memory in section 4. Done when CI turns red on a planted failure in the test set, and green again when it is fixed, and when the latency measurement is written down. Covered by unit tests, CI green.
+Evals for intent-to-tool, memory recall, invention and deletion, untrusted text, consent (habit consent is the rule in section 6), spoken approval before a risky tool, and privacy leaks (including speech leaving the house). CI runs those evals with mocks. Latency is measured on the radio plus the local home server, not only in CI, against the gate in section 9. The same measurement records whether the local voice chain in section 5 fits in the memory in section 4. Done when CI turns red on a planted failure in the test set, and green again when it is fixed, and when the latency measurement is written down. Covered by unit tests, CI green.
 
 **v2 (after v1):** email by voice, with an unlock step before content is read aloud, and a physical approval button for sending mail; email text remains untrusted (section 8) (PAN-302, PAN-307). Choosing the wake word from a list in the web admin (PAN-301). A custom wake word (“Kör Radio”) and Swedish as a language option, including KB-Whisper for Swedish speech-to-text, via the swappable providers. Spotify only with written permission, and with undo for playlist and favourite changes.
 
@@ -305,6 +318,9 @@ These changes follow Daniel’s decisions of 2026-11-27.
 | PAN-311 | New | **In v1.** Local scheduler on the local home server |
 | PAN-312 | New | **In v1.** The decided quiet-hours and unprompted rule in section 2 |
 | PAN-313 | New | **After v1.** Swedish is a language option via the swappable providers, including KB-Whisper |
+| [PAN-318](https://linear.app/panamadonnes/issue/PAN-318/agenten-planerar-i-flera-steg-tills-malet-ar-natt) | Backlog | **In v1.** The planning loop is the rule in section 6 |
+| [PAN-319](https://linear.app/panamadonnes/issue/PAN-319/verktyg-via-mcp-som-slas-pa-i-webbadminen) | Backlog | **In v1.** MCP tools are the rule in section 6 |
+| [PAN-320](https://linear.app/panamadonnes/issue/PAN-320/radion-fragar-ska-jag-fore-riskfyllda-handlingar) | Backlog | **In v1.** Spoken approval is the rule in section 6 |
 
 `README.md` and `AGENTS.md` are updated in this revision to the radio in section 4, the local home server, and the v1 language in section 2.2.
 

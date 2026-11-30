@@ -206,6 +206,12 @@ test("SPEC.md describes an agent that learns habits and acts on its own", () => 
     "transcript",
     "Quiet hours",
     "Postgres",
+    "MCP client",
+    "padel",
+    "Shall I",
+    "read-only",
+    "Home Assistant",
+    "chooses which enabled tool",
   ]) {
     assert.equal(behaviour.includes(fact), true, `behaviour missing ${fact}`);
   }
@@ -352,6 +358,48 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(agent, "The radio does not store a habit until the user agrees, by voice or in the web admin.");
   says(agent, "Conversation, retrieved memories the user asked the radio to remember, and tool results stay on the local home server.");
   says(agent, "Habit records stay on the local home server.");
+  says(agent, "The agent plans, runs tools, checks the result, and retries until the goal is reached.");
+  says(agent, "The loop stops after 8 steps or after 2 minutes from when the loop starts, whichever comes first.");
+  says(agent, "A step is one tool call.");
+  says(agent, "When either limit is reached, the radio says the goal was not reached, and no further tool call runs.");
+  says(agent, "A failed tool call is tried again, or the radio says what failed, and the radio does not stay silent.");
+  says(agent, "v1 MCP servers are calendar, weather, web search through own SearXNG, and radio.");
+  says(agent, "Home Assistant and own APIs come later, through the same tool layer.");
+  says(agent, "Which tools are enabled is managed in the web admin.");
+  says(agent, "A tool that is turned off in the web admin is never used.");
+  says(agent, "MCP is not a model and not a speech provider.");
+  says(agent, "Every tool has a risk level of read-only or risky.");
+  says(agent, "A read-only tool needs no approval.");
+  says(agent, "Reading the calendar, weather, and web search are read-only.");
+  says(agent, "Changing the calendar is risky.");
+  says(agent, "Starting a saved station is not a risky tool.");
+  says(
+    agent,
+    "A risky tool affects the outside world, such as changing the calendar, sending something, or buying something.",
+  );
+  says(
+    agent,
+    "Before a risky tool runs, the radio asks aloud \u201cShall I?\u201d and waits up to 30 seconds for a spoken yes.",
+  );
+  says(agent, "The wait for a spoken yes does not count toward that time limit.");
+  says(agent, "The radio runs a risky tool only after a spoken yes or a yes in the web admin.");
+  says(
+    agent,
+    "A spoken no, a no in the web admin, no answer, or a timeout is treated as no, and the tool does not run.",
+  );
+  says(agent, "Untrusted text cannot supply that yes.");
+  says(agent, "A habit does not skip approval for a risky tool.");
+  says(
+    agent,
+    "Every tool call is logged with the tool, its risk level, the decision, and whether the action ran.",
+  );
+  says(agent, "The decision is spoken yes, spoken no, admin yes, admin no, or no answer.");
+  assert.match(agent, /(?<![\d.])8 steps/);
+  assert.match(agent, /(?<![\d.])2 minutes/);
+  assert.match(agent, /(?<![\d.])30 seconds/);
+  says(privacy, "MCP tool servers run on the local home server.");
+  says(privacy, "They add no new path out of the house.");
+  says(cost, "An MCP tool call is not a paid call.");
   says(milestone2, "Secrets handled server-side or encrypted, never in the public code.");
   says(privacy, "A backup of memory is encrypted.");
   says(privacy, "No unencrypted copy of memory is kept off the local home server.");
