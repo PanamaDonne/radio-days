@@ -366,21 +366,44 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
 
 test("SPEC.md rule sections do not bring cloud or paid calls back", () => {
   const spec = readText("SPEC.md");
+  const agents = readText("AGENTS.md");
+  const exception =
+    "One exception: a single local-only guard may reject a short fixed list of cloud and paid-call terms (Berget, DPA, D.P.A., data processing agreement, biträdesavtal, Soniox, hosted model, cloud fallback, OpenAI, Cartesia, Supabase, EU region, Vercel, `--live`, `-- live`, SEK, 99 kr, amounts in USD, paid API key) in the rule sections of SPEC.md and in the PAN-306 and PAN-310 rows, after the sentences that deny them are removed.";
+  const noOther = "No other forbidden-word test is allowed.";
+  const notExact =
+    "A doc test must not match section numbers, cross-references, or whole tables or paragraphs exactly.";
+  const notBrittle = "If a harmless rewording turns CI red, the test is too brittle.";
+  says(agents, exception);
+  says(agents, noOther);
+  says(agents, notExact);
+  says(agents, notBrittle);
+  const rollout = section(spec, "Process and workflow", "Impact");
+  says(rollout, exception);
+  says(rollout, noOther);
+  says(rollout, notExact);
+  says(rollout, notBrittle);
+
   const sections = [
     section(spec, "In scope for v1", "Out of scope"),
+    section(spec, "Out of scope", "What changes"),
     section(spec, "Architecture", "The agent, memory"),
+    section(spec, "The agent, memory", "Web admin"),
     section(spec, "Privacy, security and providers", "Latency"),
+    section(spec, "Latency", "Running cost"),
     section(spec, "Running cost", "Plan"),
     section(spec, "Process and workflow", "Impact"),
   ];
   const allowed = [
     "Vercel is not the host.",
+    "A voice chain that does not run on the local home server, and a Vercel-hosted web admin as the default.",
     "v1 makes no calls to any hosted model or speech provider.",
     "v1 has no paid calls, so the monthly cost cap, the cost ledger, and `--live` are not part of v1.",
     "The code on main still requires an https base URL, sends a Bearer token to a hosted provider, and still has the cost ledger and `--live`.",
     "The `--live` and cost-counter text in README and AGENTS.md changes in that same code PR.",
+    exception,
   ];
-  const banned = /Berget|\bDPA\b|Soniox|hosted model|Host:\s*Vercel|Vercel is the host|hosted on Vercel|\bVercel\b|--live|\bSEK\b/i;
+  const banned =
+    /Berget|D\s*\.\s*P\s*\.\s*A\.?|\bDPA\b|data processing agreement|biträdesavtal|Soniox|hosted model|cloud[\s-]+fallback|OpenAI|Cartesia|Supabase|EU[\s-]+region|\bVercel\b|--\s*live|\bSEK\b|\b99\s*kr\b|\$\s*\d|\b\d[\d.,]*\s*USD\b|\bUSD\s*\d|paid\s+API\s+key/iu;
   for (const text of sections) {
     let rest = text;
     for (const sentence of allowed) rest = rest.split(sentence).join("");
@@ -396,7 +419,9 @@ test("SPEC.md rule sections do not bring cloud or paid calls back", () => {
   const pan310Cells = pan310.split("|").map((cell) => cell.trim());
   assert.equal(pan306Cells[2], "Closed");
   assert.match(pan306Cells[3] ?? "", /No cloud in v1/);
-  assert.doesNotMatch(pan310Cells[3] ?? "", /cloud|hosted model|Berget|Soniox|\bDPA\b|\bVercel\b|--live|\bSEK\b/i);
+  assert.doesNotMatch(pan306Cells[3] ?? "", banned);
+  assert.doesNotMatch(pan310Cells[3] ?? "", banned);
+  assert.doesNotMatch(pan310Cells[3] ?? "", /\bcloud\b/i);
 });
 
 test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
