@@ -54,9 +54,43 @@ export function isLocalModelBaseUrl(baseUrl: string): boolean {
   return isLocalHost(url.hostname);
 }
 
-function isLocalHost(hostname: string): boolean {
+const LOOPBACK = new BlockList();
+LOOPBACK.addSubnet("127.0.0.0", 8, "ipv4");
+LOOPBACK.addAddress("::1", "ipv6");
+
+export function normalizeHost(hostname: string): string {
   const bare = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
-  const host = bare.split("%")[0] ?? "";
+  return bare.split("%")[0] ?? "";
+}
+
+export function hostNeedsResolution(hostname: string): boolean {
+  const host = normalizeHost(hostname);
+  if (host.length === 0 || isIP(host) !== 0) return false;
+  return host === "localhost" || (host.endsWith(".local") && host.length > ".local".length);
+}
+
+export function resolvedAddressesAreLocal(addresses: readonly string[]): boolean {
+  if (addresses.length === 0) return false;
+  return addresses.every((address) => {
+    const version = isIP(address);
+    if (version === 4) return isIpInLocalNet(address, 4);
+    if (version === 6) return isIpInLocalNet(address, 6);
+    return false;
+  });
+}
+
+export function resolvedAddressesAreLoopback(addresses: readonly string[]): boolean {
+  if (addresses.length === 0) return false;
+  return addresses.every((address) => {
+    const version = isIP(address);
+    if (version === 4) return LOOPBACK.check(address, "ipv4");
+    if (version === 6) return LOOPBACK.check(address, "ipv6");
+    return false;
+  });
+}
+
+function isLocalHost(hostname: string): boolean {
+  const host = normalizeHost(hostname);
   if (host.length === 0) return false;
   if (host === "localhost") return true;
   if (host.endsWith(".local") && host.length > ".local".length) return true;

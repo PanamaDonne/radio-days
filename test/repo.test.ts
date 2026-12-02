@@ -528,6 +528,9 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(agents, "Every outgoing address (model, MCP, webhook) may only be loopback or LAN and is tested the same way as the model server.");
   says(agents, "An https cloud URL or a public IP is refused.");
   says(readme, "An https cloud URL or a public IP is refused and is not called.");
+  says(readme, "On the home LAN the address must be https, so the token is encrypted on the network.");
+  says(readme, "A name such as localhost or a .local name is used only when every address it resolves to is loopback or on the home LAN.");
+  says(readme, "A redirect is not followed.");
   assert.match(readme, /Hey Jarvis/);
   assert.match(readme, /microWakeWord/);
   assert.match(readme, /npm run server/);

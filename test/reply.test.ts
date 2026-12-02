@@ -29,7 +29,7 @@ test("replyTo calls only the local server named in the environment", async () =>
   assert.equal(called.text, "It is three.");
   assert.equal(url.startsWith("http://127.0.0.1:11434/"), true);
   assert.equal(authorization, "Bearer fake-key");
-  assert.equal(redirect, "error");
+  assert.equal(redirect, "manual");
 });
 
 test("replyTo does not call a public address, link-local, or a cloud URL", async () => {

@@ -4,6 +4,7 @@ export const EN = {
   failed: "The conversation could not be completed.",
   modelMissing: "The chat model is not selected.",
   modelRemote: "The model must run on the local home server.",
+  keyOnLan: "The model key is only sent over https on the home network.",
   voiceMissing: "The local voice is missing.",
   audioMissing: "The audio device is missing.",
   invalidDevice: "The audio device is invalid.",
