@@ -100,6 +100,20 @@ if [ "$parent" != "/sys/fs/cgroup" ] && has_word "$controls" cpu && has_word "$c
 fi
 
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  # The host venv points at the host Python. A Node-only image does not have that interpreter.
+  context=$(mktemp -d)
+  cp requirements.txt "$context/requirements.txt"
+  cat > "$context/Dockerfile" <<'EOF'
+FROM node:24-trixie-slim
+RUN apt-get update \
+  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-venv python3-pip ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt /tmp/requirements.txt
+RUN python3 -m venv /opt/venv \
+  && /opt/venv/bin/pip install --disable-pip-version-check -r /tmp/requirements.txt
+EOF
+  docker build -t radio-days-precheck "$context"
+  rm -rf "$context"
   exec docker run --rm \
     --cpus=4 \
     --memory=2g \
@@ -107,8 +121,9 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     -v "$PWD":/work \
     -w /work \
     -e RADIO_DAYS_PRECHECK_CHILD=1 \
-    -e PATH="/work/.venv/bin:/usr/local/bin:/usr/bin:/bin" \
-    node:24-bookworm-slim \
+    -e PATH="/opt/venv/bin:/usr/local/bin:/usr/bin:/bin" \
+    -e HF_HUB_OFFLINE=1 \
+    radio-days-precheck \
     node --experimental-strip-types src/precheck-cli.ts
 fi
 
