@@ -15,21 +15,6 @@ export function isLocalBindHost(host: string): boolean {
   return isLocalModelBaseUrl(`http://${bracketed}/`);
 }
 
-export function isLocalRadioOrigin(origin: string | undefined): boolean {
-  if (origin === undefined) return true;
-  const trimmed = origin.trim();
-  if (trimmed.length === 0 || trimmed === "null") return false;
-  let url: URL;
-  try {
-    url = new URL(trimmed);
-  } catch {
-    return false;
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
-  if (url.username !== "" || url.password !== "") return false;
-  return isLocalBindHost(url.hostname);
-}
-
 export function isLocalWebSocketUrl(value: string): boolean {
   let url: URL;
   try {

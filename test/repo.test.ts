@@ -98,6 +98,7 @@ test("CI runs typecheck, lint, and tests on pull requests", () => {
   assert.match(ci, /npm run typecheck/);
   assert.match(ci, /npm run lint/);
   assert.match(ci, /npm run test/);
+  assert.match(ci, /src\/readme-install\.ts/);
 });
 
 test("CI scans for secrets and vulnerable dependencies", () => {
@@ -531,6 +532,10 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(readme, "On the home LAN the address must be https, so the token is encrypted on the network.");
   says(readme, "A name such as localhost or a .local name is used only when every address it resolves to is loopback or on the home LAN.");
   says(readme, "A redirect is not followed.");
+  says(readme, "The house server accepts a paired radio, or a browser on localhost.");
+  says(readme, "A page from another host, including a lookalike such as localhost.evil.com or evil.local, is refused before the connection opens.");
+  says(readme, "Downloaded models are checked against their sha256 before use.");
+  says(readme, "rhasspy/piper-voices (`en_US-amy-medium`) is MIT, piper-tts 1.8.0 is GPL-3.0-or-later, faster-whisper 1.2.1 and Systran/faster-whisper-base.en are MIT, and pymicro-wakeword 2.5.0 is Apache-2.0.");
   assert.match(readme, /Hey Jarvis/);
   assert.match(readme, /microWakeWord/);
   assert.match(readme, /npm run server/);

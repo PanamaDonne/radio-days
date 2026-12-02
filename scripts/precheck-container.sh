@@ -14,14 +14,6 @@ has_word() {
   return 1
 }
 
-check_sha() {
-  actual=$(sha256sum "$1" | awk '{ print $1 }')
-  if [ "$actual" != "$2" ]; then
-    echo "The voice file checksum does not match." >&2
-    exit 1
-  fi
-}
-
 prepare() {
   if [ ! -x .venv/bin/python3 ]; then
     python3 -m venv .venv
@@ -43,11 +35,10 @@ prepare() {
     curl -fL --retry 3 -o "$voice_json.part" "$base/en_US-amy-medium.onnx.json"
     mv "$voice_json.part" "$voice_json"
   fi
-  check_sha "$voice" cf9ccdec59f05adee47173f6fb4d89e8b0c5f30c178748d2572fe4efd1d2724c
-  check_sha "$voice_json" 27490c2197e3e7b566b051fc0b1dae21200e72b44c209731419effdbbe0789e5
   if [ ! -e models/whisper/models--Systran--faster-whisper-base.en/refs/main ]; then
     .venv/bin/python3 -c 'from faster_whisper import WhisperModel; WhisperModel("Systran/faster-whisper-base.en", device="cpu", compute_type="int8", download_root="models/whisper")'
   fi
+  node --experimental-strip-types src/model-checksum-cli.ts
 }
 
 run_node() {
