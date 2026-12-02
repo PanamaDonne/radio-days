@@ -1,6 +1,6 @@
 # Radio Days
 
-Radio Days is a voice agent in an old cassette player. An ESP32-S3 talks to a local home server. The spec is [SPEC.md](SPEC.md) (v2.1). v1 is English.
+Radio Days is a voice agent. An ESP32-S3 talks to a local home server. The spec is [SPEC.md](SPEC.md) (v2.1). v1 is English.
 
 The radio learns the user’s habits and may act on them on its own. Habit data stays on the local home server. The user can turn that autonomy off, and can correct or delete a habit. A goal that takes several steps is planned on the home server. A tool that affects the outside world runs only after a spoken yes. Which tools are on is set in the web admin. Details are in [SPEC.md](SPEC.md).
 
