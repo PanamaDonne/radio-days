@@ -23,12 +23,11 @@ sh scripts/precheck-container.sh
 
 `npm ci` installs the house server, including the WebSocket package. The pre-check downloads Piper `en_US-amy-medium` and English faster-whisper (`Systran/faster-whisper-base.en`) when they are missing, and checks the voice sha256. The voice files are `models/en_US-amy-medium.onnx` and `models/en_US-amy-medium.onnx.json`. The voice stays loaded between replies. Tests use mocks and do not call the models. Swedish and a custom wake word come later.
 
-Start a local model on this Mac, for example Ollama serving Qwen 2.5 7B or Llama 3.1 8B. In one terminal:
+Start a local model on this Mac, for example Ollama serving Qwen 2.5 7B or Llama 3.1 8B. Copy `.env.example` to `.env` in this directory, then set `RADIO_DAYS_PROVIDER_BASE_URL` and `RADIO_DAYS_MODEL` in that file. A shell export does not replace the file. In one terminal:
 
 ```sh
 export PATH="$PWD/.venv/bin:$PATH"
-export RADIO_DAYS_PROVIDER_BASE_URL=http://127.0.0.1:11434/v1
-export RADIO_DAYS_MODEL=qwen2.5:7b
+test -f .env || cp .env.example .env
 npm run server
 ```
 

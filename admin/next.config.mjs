@@ -1,3 +1,5 @@
+import process from "node:process";
+
 function adminDevOrigins() {
   const raw = process.env.RADIO_DAYS_ADMIN_HOSTS ?? "";
   const names = [];
