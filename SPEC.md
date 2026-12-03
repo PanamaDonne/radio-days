@@ -137,6 +137,8 @@ The backend is built so that every part can be swapped through a common provider
 | Web search | Own SearXNG (section 2.1) |
 | Tools | MCP client on the local home server (section 6) |
 
+The default text-to-speech is local Piper with the English voice `en_US-amy-medium`. Kokoro is the other local provider, selected with `RADIO_DAYS_TTS=kokoro`. v1 has no hosted speech reserve.
+
 Swedish, including KB-Whisper and a Swedish voice, is a later language option through the same provider interface. It is not part of v1.
 
 **Device and house server**
@@ -309,7 +311,7 @@ These changes follow Daniel’s decisions of 2026-11-27.
 | [PAN-291](https://linear.app/panamadonnes/issue/PAN-291/langtidsminne) | Backlog | **Rescope** to Postgres with pgvector on the local home server |
 | [PAN-292](https://linear.app/panamadonnes/issue/PAN-292/evals-och-ci-sparr) | Backlog | **Rescope.** Latency is the rule in section 9. Privacy evals cover local mode |
 | [PAN-301](https://linear.app/panamadonnes/issue/PAN-301/valj-vackningsord-i-webbadmin-v2) | Backlog | **Keep after v1** |
-| [PAN-295](https://linear.app/panamadonnes/issue/PAN-295/tata-luckor-i-specmd-och-agentsmd-efter-tts-beslutet), [PAN-294](https://linear.app/panamadonnes/issue/PAN-294/komplettera-tts-reserven-i-specen-och-gor-spec-testet-taligt) | Backlog | **Rescope.** The v1 TTS is the rule in section 5 |
+| [PAN-295](https://linear.app/panamadonnes/issue/PAN-295/tata-luckor-i-specmd-och-agentsmd-efter-tts-beslutet), [PAN-294](https://linear.app/panamadonnes/issue/PAN-294/komplettera-tts-reserven-i-specen-och-gor-spec-testet-taligt) | Backlog | **Decided.** The v1 TTS is the rule in section 5 |
 | [PAN-297](https://linear.app/panamadonnes/issue/PAN-297/tata-luckor-i-agentavsnittet-i-specmd-efter-pr-16) | Backlog | **Absorbed in this revision** and marked Done |
 | [PAN-299](https://linear.app/panamadonnes/issue/PAN-299/specen-billig-pi-4-med-lokal-svensk-rost) | Done | **Superseded** as a hardware decision. Leave the issue done |
 | [PAN-269](https://linear.app/panamadonnes/issue/PAN-269/skills-synken-skriver-aldrig-utanfor-cursorskills), [PAN-270](https://linear.app/panamadonnes/issue/PAN-270/skills-synk-skriver-aldrig-utanfor-cursorskills-aven-vid-symlankade) | Backlog | **Keep.** Repo hygiene |

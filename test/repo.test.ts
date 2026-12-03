@@ -154,6 +154,9 @@ test("SPEC.md records the local English voice chain", () => {
   for (const fact of ["Piper", "Kokoro"]) {
     assert.equal(cost.includes(fact), true, `cost missing ${fact}`);
   }
+  says(voice, "The default text-to-speech is local Piper with the English voice `en_US-amy-medium`.");
+  says(voice, "Kokoro is the other local provider, selected with `RADIO_DAYS_TTS=kokoro`.");
+  says(voice, "v1 has no hosted speech reserve.");
 });
 
 test("SPEC.md targets an ESP32-S3 thin client and a local home server", () => {
@@ -350,6 +353,9 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(voice, "The backend rejects a device that does not present the current key.");
   says(voice, "The key is never committed to the public repository or to committed firmware.");
   says(voice, "Piper with an English voice, or Kokoro");
+  says(voice, "The default text-to-speech is local Piper with the English voice `en_US-amy-medium`.");
+  says(voice, "Kokoro is the other local provider, selected with `RADIO_DAYS_TTS=kokoro`.");
+  says(voice, "v1 has no hosted speech reserve.");
   says(
     admin,
     "Secrets are handled server-side or encrypted. They never go into the public repository, into client-side source that is committed, or onto the screen in cleartext.",
@@ -535,6 +541,9 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.match(agents, /v2\.1/);
   assert.match(agents, /A doc test for a number or limit must match with a boundary/);
   assert.match(agents, /v1 makes no calls to any hosted model or speech provider\./);
+  says(agents, "The default text-to-speech is local Piper with the English voice `en_US-amy-medium`.");
+  says(agents, "Kokoro is the other local provider, selected with `RADIO_DAYS_TTS=kokoro`.");
+  says(agents, "v1 has no hosted speech reserve.");
   says(agents, "The model server base URL may only point to loopback or the home LAN.");
   says(agents, "Every outgoing address (model, MCP, webhook) may only be loopback or LAN and is tested the same way as the model server.");
   says(agents, "An https cloud URL or a public IP is refused.");
