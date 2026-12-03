@@ -42,6 +42,6 @@ When writing files to a target directory, do not follow existing symlinks and ve
 
 ## Handoffs
 
-Handoffs go through artifacts, not free chat: PO writes the issue with goal and exit check -> dev writes the PR -> Vera reviews the PR on the exact head SHA -> Lazek tests that SHA after Vera approves it -> Daniel merges. Vera is a Grok bot and reviews that SHA on her own. Key decisions go in the issue or PR, not only in chat. Only one agent writes to a branch at a time.
+Handoffs go through artifacts, not free chat: PO writes the issue with goal and exit check -> dev writes the PR -> Vera reviews the PR on the exact head SHA -> Lazek tests that SHA after Vera approves it -> Daniel merges. Vera is a Grok bot, woken when a pull request opens or gets a push. Lazek is a Grok bot, started after her approved verdict on that SHA from PanamaDonne through the Cursor app. Key decisions go in the issue or PR, not only in chat. Only one agent writes to a branch at a time.
 
 When Vera or Lazek posts a comment that asks for a change, fix that change on the same branch before calling the work done. An approved verdict, or a risk note with no requested change, is not a fix.
