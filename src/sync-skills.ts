@@ -89,10 +89,12 @@ export function syncSkills(options: SyncSkillsOptions): SkillSyncStatus[] {
   });
 
   const manifest = readManifest(options.destDir);
+  const destinationReady = isRealDirectory(options.destDir);
   const statuses = loaded.map((skill) => {
     const skillDir = join(options.destDir, skill.name);
     const previousSha256 = recordedHash(manifest, skill.name);
-    const destHash = existsSync(skillDir) ? masterSha256(readTree(skillDir)) : null;
+    const destHash =
+      destinationReady && isRealDirectory(skillDir) ? masterSha256(readTree(skillDir)) : null;
     const wasStale = destHash !== skill.masterSha256 || previousSha256 !== skill.masterSha256;
     return {
       name: skill.name,
@@ -106,7 +108,7 @@ export function syncSkills(options: SyncSkillsOptions): SkillSyncStatus[] {
     return statuses;
   }
 
-  mkdirSync(options.destDir, { recursive: true });
+  materializeDirectory(options.destDir);
   for (const skill of loaded) {
     writeSkill(join(options.destDir, skill.name), skill.files);
   }
@@ -156,11 +158,115 @@ function removeSymlinkIfExists(targetPath: string): void {
   }
 }
 
-function ensureSafeWritePath(targetPath: string, rootDir: string, relativePath: string): void {
+function isRealDirectory(path: string): boolean {
+  const stat = lstatSyncSafe(path);
+  if (stat == null) {
+    return false;
+  }
+  return stat.isDirectory() && !stat.isSymbolicLink();
+}
+
+function isRealFile(path: string): boolean {
+  const stat = lstatSyncSafe(path);
+  if (stat == null) {
+    return false;
+  }
+  return stat.isFile() && !stat.isSymbolicLink();
+}
+
+function materializeDirectory(dirPath: string): void {
+  const existing = lstatSyncSafe(dirPath);
+  if (existing?.isSymbolicLink()) {
+    unlinkSync(dirPath);
+  }
+  if (!isRealDirectory(dirPath)) {
+    mkdirSync(dirPath, { recursive: true });
+  }
+  if (!isRealDirectory(dirPath)) {
+    throw new Error(`Refusing to follow a symlink: ${dirPath}`);
+  }
+}
+
+function mkdirContained(dirPath: string, rootDir: string, label: string): void {
+  if (!isInsideDirectory(dirPath, rootDir)) {
+    throw new Error(`Refusing to write outside skill directory: ${label}`);
+  }
+  if (!isRealDirectory(rootDir)) {
+    throw new Error(`Refusing to follow a symlink: ${label}`);
+  }
+  const root = resolve(rootDir);
+  const target = resolve(dirPath);
+  if (target === root) {
+    return;
+  }
+  const relativePath = relative(root, target);
+  if (relativePath.startsWith(`..${sep}`) || relativePath === "..") {
+    throw new Error(`Refusing to write outside skill directory: ${label}`);
+  }
+  let current = root;
+  for (const part of relativePath.split(sep)) {
+    if (part.length === 0 || part === ".") {
+      continue;
+    }
+    current = join(current, part);
+    const stat = lstatSyncSafe(current);
+    if (stat?.isSymbolicLink()) {
+      unlinkSync(current);
+    }
+    const after = lstatSyncSafe(current);
+    if (after == null) {
+      mkdirSync(current);
+    } else if (after.isSymbolicLink()) {
+      throw new Error(`Refusing to follow a symlink: ${label}`);
+    } else if (!after.isDirectory()) {
+      throw new Error(`Refusing to write outside skill directory: ${label}`);
+    }
+  }
+}
+
+function assertContained(targetPath: string, rootDir: string, label: string): void {
+  if (!isInsideDirectory(targetPath, rootDir) || !isRealDirectory(rootDir)) {
+    throw new Error(`Refusing to write outside skill directory: ${label}`);
+  }
+  const root = resolve(rootDir);
+  let current = resolve(targetPath);
+  while (current !== root) {
+    if (lstatSyncSafe(current)?.isSymbolicLink()) {
+      throw new Error(`Refusing to follow a symlink: ${label}`);
+    }
+    const parent = dirname(current);
+    if (parent === current || !isInsideDirectory(parent, root)) {
+      throw new Error(`Refusing to write outside skill directory: ${label}`);
+    }
+    current = parent;
+  }
+  let realParent: string;
+  let realRoot: string;
+  try {
+    realParent = realpathSync(dirname(resolve(targetPath)));
+    realRoot = realpathSync(rootDir);
+  } catch {
+    throw new Error(`Refusing to write outside skill directory: ${label}`);
+  }
+  if (!isInsideDirectory(realParent, realRoot)) {
+    throw new Error(`Refusing to write outside skill directory: ${label}`);
+  }
+}
+
+function writeContainedFile(
+  targetPath: string,
+  rootDir: string,
+  label: string,
+  content: string | Buffer,
+): void {
   if (!isInsideDirectory(targetPath, rootDir)) {
-    throw new Error(`Refusing to write outside skill directory: ${relativePath}`);
+    throw new Error(`Refusing to write outside skill directory: ${label}`);
   }
   removeSymlinksInPath(targetPath, rootDir);
+  removeSymlinkIfExists(targetPath);
+  mkdirContained(dirname(targetPath), rootDir, label);
+  assertContained(targetPath, rootDir, label);
+  writeFileSync(targetPath, content);
 }
 
 function hasSymlinkInParentPath(targetPath: string, rootDir: string): boolean {
@@ -178,7 +284,7 @@ function hasSymlinkInParentPath(targetPath: string, rootDir: string): boolean {
 }
 
 function safeDeletePath(targetPath: string, rootDir: string): string | null {
-  if (!isInsideDirectory(targetPath, rootDir)) {
+  if (!isRealDirectory(rootDir) || !isInsideDirectory(targetPath, rootDir)) {
     return null;
   }
   const stat = lstatSyncSafe(targetPath);
@@ -203,15 +309,12 @@ function safeDeletePath(targetPath: string, rootDir: string): string | null {
 }
 
 function writeSkill(skillDir: string, files: readonly SkillFile[]): void {
-  mkdirSync(skillDir, { recursive: true });
+  materializeDirectory(skillDir);
   const keep = new Set<string>();
   for (const file of files) {
     keep.add(file.relativePath);
     const absolute = join(skillDir, ...file.relativePath.split("/"));
-    ensureSafeWritePath(absolute, skillDir, file.relativePath);
-    removeSymlinkIfExists(absolute);
-    mkdirSync(dirname(absolute), { recursive: true });
-    writeFileSync(absolute, file.content);
+    writeContainedFile(absolute, skillDir, file.relativePath, file.content);
   }
 
   for (const relativePath of listRelativeFiles(skillDir)) {
@@ -223,15 +326,15 @@ function writeSkill(skillDir: string, files: readonly SkillFile[]): void {
     if (safePath === null) {
       continue;
     }
+    assertContained(safePath, skillDir, relativePath);
     unlinkSync(safePath);
   }
   removeEmptyDirectories(skillDir);
 
   const adaptationPath = join(skillDir, ADAPTATION_FILE);
-  ensureSafeWritePath(adaptationPath, skillDir, ADAPTATION_FILE);
   removeSymlinkIfExists(adaptationPath);
-  if (!existsSync(adaptationPath)) {
-    writeFileSync(adaptationPath, ADAPTATION_TEMPLATE);
+  if (!isRealFile(adaptationPath)) {
+    writeContainedFile(adaptationPath, skillDir, ADAPTATION_FILE, ADAPTATION_TEMPLATE);
   }
 }
 
@@ -246,12 +349,20 @@ function writeManifest(
       files: skill.files.map((file) => file.relativePath),
     };
   }
-  writeFileSync(join(destDir, VERSION_FILE), `${JSON.stringify(manifest, null, 2)}\n`);
+  writeContainedFile(
+    join(destDir, VERSION_FILE),
+    destDir,
+    VERSION_FILE,
+    `${JSON.stringify(manifest, null, 2)}\n`,
+  );
 }
 
 function readManifest(destDir: string): Manifest | null {
+  if (!isRealDirectory(destDir)) {
+    return null;
+  }
   const manifestPath = join(destDir, VERSION_FILE);
-  if (!existsSync(manifestPath)) {
+  if (!isRealFile(manifestPath)) {
     return null;
   }
   const parsed: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
@@ -323,19 +434,19 @@ function walk(root: string, dir: string, files: SkillFile[], skipRootAdaptation:
 }
 
 function removeEmptyDirectories(dir: string): void {
+  if (!isRealDirectory(dir)) {
+    return;
+  }
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name.startsWith(".")) {
-      continue;
-    }
-    if (entry.isSymbolicLink()) {
-      continue;
-    }
-    if (!entry.isDirectory()) {
+    if (entry.name.startsWith(".") || entry.isSymbolicLink() || !entry.isDirectory()) {
       continue;
     }
     const absolute = join(dir, entry.name);
+    if (!isRealDirectory(absolute)) {
+      continue;
+    }
     removeEmptyDirectories(absolute);
-    if (readdirSync(absolute).length === 0) {
+    if (readdirSync(absolute).length === 0 && isRealDirectory(absolute)) {
       rmdirSync(absolute);
     }
   }

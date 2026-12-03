@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
   existsSync,
+  lstatSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -356,4 +358,90 @@ test("sync replaces a directory symlink in the parent path", () => {
     readFileSync(join(destDir, "mr-audit-code", "docs", "readme.md"), "utf8"),
     "# docs\n",
   );
+});
+
+test("sync replaces a symlinked skill directory and does not write outside", () => {
+  const { masterDir, destDir } = tempRepo();
+  seedMasters(masterDir);
+  writeMaster(masterDir, "mr-audit-code", {
+    "SKILL.md": "# mr-audit-code\n",
+    "templates/guide.md": "# guide\n",
+  });
+
+  const outsideSkill = mkdtempSync(join(tmpdir(), "radio-days-outside-"));
+  writeFileSync(join(outsideSkill, "keep-me.txt"), "KEEP\n");
+  mkdirSync(join(outsideSkill, "empty-dir"));
+  mkdirSync(destDir, { recursive: true });
+  symlinkSync(outsideSkill, join(destDir, "mr-audit-code"));
+
+  syncSkills({ masterDir, destDir });
+
+  assert.deepEqual(readdirSync(outsideSkill).sort(), ["empty-dir", "keep-me.txt"]);
+  assert.equal(readFileSync(join(outsideSkill, "keep-me.txt"), "utf8"), "KEEP\n");
+
+  const skillDir = join(destDir, "mr-audit-code");
+  const skillStat = lstatSync(skillDir);
+  assert.equal(skillStat.isSymbolicLink(), false);
+  assert.equal(skillStat.isDirectory(), true);
+  assert.equal(readFileSync(join(skillDir, "SKILL.md"), "utf8"), "# mr-audit-code\n");
+  assert.equal(readFileSync(join(skillDir, "templates", "guide.md"), "utf8"), "# guide\n");
+  assert.equal(readFileSync(join(skillDir, ADAPTATION_FILE), "utf8"), ADAPTATION_TEMPLATE);
+});
+
+test("sync replaces a symlinked destination and does not write master-versions.json outside", () => {
+  const { masterDir, destDir } = tempRepo();
+  seedMasters(masterDir);
+
+  const outsideSkills = mkdtempSync(join(tmpdir(), "radio-days-outside-"));
+  writeFileSync(join(outsideSkills, "keep-me.txt"), "KEEP\n");
+  symlinkSync(outsideSkills, destDir);
+
+  syncSkills({ masterDir, destDir });
+
+  assert.deepEqual(readdirSync(outsideSkills).sort(), ["keep-me.txt"]);
+  assert.equal(readFileSync(join(outsideSkills, "keep-me.txt"), "utf8"), "KEEP\n");
+
+  const destStat = lstatSync(destDir);
+  assert.equal(destStat.isSymbolicLink(), false);
+  assert.equal(destStat.isDirectory(), true);
+  assert.equal(existsSync(join(destDir, VERSION_FILE)), true);
+  const manifest = JSON.parse(readFileSync(join(destDir, VERSION_FILE), "utf8")) as {
+    source: string;
+  };
+  assert.equal(manifest.source, "~/Desktop/skills");
+  assert.equal(readFileSync(join(destDir, "agent-loops", "SKILL.md"), "utf8"), "# agent-loops\n");
+  assert.equal(lstatSync(join(destDir, VERSION_FILE)).isSymbolicLink(), false);
+});
+
+test("sync does not follow a master-versions.json symlink outside the destination", () => {
+  const { masterDir, destDir } = tempRepo();
+  seedMasters(masterDir);
+  const outsideFile = join(mkdtempSync(join(tmpdir(), "radio-days-outside-")), "versions.json");
+  writeFileSync(outsideFile, "KEEP\n");
+  mkdirSync(destDir, { recursive: true });
+  symlinkSync(outsideFile, join(destDir, VERSION_FILE));
+
+  syncSkills({ masterDir, destDir });
+
+  assert.equal(readFileSync(outsideFile, "utf8"), "KEEP\n");
+  const manifestStat = lstatSync(join(destDir, VERSION_FILE));
+  assert.equal(manifestStat.isSymbolicLink(), false);
+  assert.equal(manifestStat.isFile(), true);
+  const manifest = JSON.parse(readFileSync(join(destDir, VERSION_FILE), "utf8")) as {
+    source: string;
+  };
+  assert.equal(manifest.source, "~/Desktop/skills");
+});
+
+test("check does not write outside when the destination is a symlink", () => {
+  const { masterDir, destDir } = tempRepo();
+  seedMasters(masterDir);
+  const outsideSkills = mkdtempSync(join(tmpdir(), "radio-days-outside-"));
+  writeFileSync(join(outsideSkills, "keep-me.txt"), "KEEP\n");
+  symlinkSync(outsideSkills, destDir);
+
+  syncSkills({ masterDir, destDir, write: false });
+
+  assert.equal(lstatSync(destDir).isSymbolicLink(), true);
+  assert.deepEqual(readdirSync(outsideSkills).sort(), ["keep-me.txt"]);
 });
