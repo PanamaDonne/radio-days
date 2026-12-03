@@ -98,12 +98,203 @@ test("a local call sends the utterance and a bearer token only to that server", 
   assert.equal(result.usedTokens, 40);
   assert.equal(url.startsWith("http://127.0.0.1:11434/"), true);
   assert.equal(authorization, `Bearer ${KEY}`);
-  assert.equal(redirect, "error");
+  assert.equal(redirect, "manual");
   assert.match(body, /what time is it/);
   assert.match(body, /Answer briefly in English/);
   assert.equal(body.includes("tools"), false);
   assert.equal(body.includes("habit"), false);
   assert.equal(body.includes("audio"), false);
+});
+
+test("localhost or a .local name that resolves to a public address is not called", async () => {
+  for (const baseUrl of [
+    "http://localhost:11434/v1",
+    "http://LOCALHOST:11434/v1",
+    "http://homeserver.local:11434/v1",
+    "https://radio-days.local:11434/v1",
+  ]) {
+    let called = false;
+    const result = await completeChat(
+      input({
+        baseUrl,
+        lookupHost: async () => ["8.8.8.8"],
+        fetchImpl: async () => {
+          called = true;
+          return okReply("from the cloud", 4);
+        },
+      }),
+    );
+
+    assert.equal(called, false, baseUrl);
+    assert.equal(result.calledModel, false, baseUrl);
+    assert.equal(result.text, EN.modelRemote, baseUrl);
+  }
+});
+
+test("a name that resolves to a local address and a public address is not called", async () => {
+  let called = false;
+  const result = await completeChat(
+    input({
+      baseUrl: "http://radio-days.local:11434/v1",
+      lookupHost: async () => ["192.168.1.20", "1.1.1.1"],
+      fetchImpl: async () => {
+        called = true;
+        return okReply("no", 1);
+      },
+    }),
+  );
+
+  assert.equal(called, false);
+  assert.equal(result.text, EN.modelRemote);
+});
+
+test("a name that does not resolve is not called", async () => {
+  let called = false;
+  const result = await completeChat(
+    input({
+      baseUrl: "http://localhost:11434/v1",
+      lookupHost: async () => {
+        throw new Error("dns failed");
+      },
+      fetchImpl: async () => {
+        called = true;
+        return okReply("no", 1);
+      },
+    }),
+  );
+
+  assert.equal(called, false);
+  assert.equal(result.text, EN.modelRemote);
+});
+
+test("a local name is called at the address it resolved to", async () => {
+  let target = "";
+  const result = await completeChat(
+    input({
+      apiKey: "",
+      baseUrl: "http://radio-days.local:11434/v1",
+      lookupHost: async () => ["192.168.1.20"],
+      fetchImpl: async (url) => {
+        target = url;
+        return okReply("Hi.", 4);
+      },
+    }),
+  );
+
+  assert.equal(result.calledModel, true);
+  assert.equal(new URL(target).hostname, "192.168.1.20");
+  assert.equal(result.text, "Hi.");
+});
+
+test("a local name that resolves to IPv6 is called at that address", async () => {
+  let target = "";
+  const result = await completeChat(
+    input({
+      apiKey: "",
+      baseUrl: "http://radio-days.local:11434/v1",
+      lookupHost: async () => ["::1"],
+      fetchImpl: async (url) => {
+        target = url;
+        return okReply("Hi.", 2);
+      },
+    }),
+  );
+
+  assert.equal(result.calledModel, true);
+  assert.equal(new URL(target).hostname, "[::1]");
+  assert.equal(new URL(target).port, "11434");
+});
+
+test("an address that is already an IP is not looked up", async () => {
+  let lookedUp = false;
+  const result = await completeChat(
+    input({
+      lookupHost: async () => {
+        lookedUp = true;
+        return ["8.8.8.8"];
+      },
+      fetchImpl: async () => okReply("Hi.", 4),
+    }),
+  );
+
+  assert.equal(lookedUp, false);
+  assert.equal(result.calledModel, true);
+});
+
+test("a redirect is refused and the next address is not requested", async () => {
+  const seen: string[] = [];
+  const result = await completeChat(
+    input({
+      fetchImpl: async (url, init) => {
+        seen.push(url);
+        if (init?.redirect !== "manual") {
+          const next = "https://chat.example/v1/chat/completions";
+          seen.push(next);
+          const response = okReply("from the cloud", 9);
+          Object.defineProperty(response, "url", { value: next });
+          return response;
+        }
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://chat.example/v1/chat/completions" },
+        });
+      },
+    }),
+  );
+
+  assert.deepEqual(seen, ["http://127.0.0.1:11434/v1/chat/completions"]);
+  assert.equal(result.calledModel, false);
+  assert.equal(result.text, EN.modelRemote);
+  assert.equal(result.text.includes(KEY), false);
+});
+
+test("a reply whose final address is public is refused", async () => {
+  const result = await completeChat(
+    input({
+      fetchImpl: async () => {
+        const response = okReply("from the cloud", 9);
+        Object.defineProperty(response, "url", { value: "https://chat.example/v1/chat/completions" });
+        return response;
+      },
+    }),
+  );
+
+  assert.equal(result.calledModel, false);
+  assert.equal(result.text, EN.modelRemote);
+  assert.equal(result.text.includes("from the cloud"), false);
+});
+
+test("a bearer token on the home LAN is sent only over https", async () => {
+  let called = false;
+  const clear = await completeChat(
+    input({
+      baseUrl: "http://192.168.1.20:11434/v1",
+      fetchImpl: async () => {
+        called = true;
+        return okReply("no", 1);
+      },
+    }),
+  );
+
+  assert.equal(called, false);
+  assert.equal(clear.calledModel, false);
+  assert.equal(clear.text, EN.keyOnLan);
+  assert.equal(clear.text.includes(KEY), false);
+
+  let authorization: string | null = null;
+  const secure = await completeChat(
+    input({
+      baseUrl: "https://192.168.1.20:11434/v1",
+      fetchImpl: async (_url, init) => {
+        authorization = new Headers(init?.headers).get("authorization");
+        return okReply("Hi.", 3);
+      },
+    }),
+  );
+
+  assert.equal(secure.calledModel, true);
+  assert.equal(secure.text, "Hi.");
+  assert.equal(authorization, `Bearer ${KEY}`);
 });
 
 test("a local server without a key is called with no bearer token", async () => {

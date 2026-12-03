@@ -2,3 +2,5 @@
 4ff76a260cfa6729d70f95632dbd24f79b3abe8d:test/providers.test.ts:generic-api-key:402
 4ff76a260cfa6729d70f95632dbd24f79b3abe8d:test/providers.test.ts:generic-api-key:554
 62a563d922a3839bd2c49247b43516661eb3b27d:test/providers.test.ts:generic-api-key:989
+# Published Whisper tokenizer sha256. Not a credential. The file name contains "token".
+57e2fa04d8769d43e70ced77812aa4bb71f4fe67:src/model-checksum.ts:generic-api-key:13
