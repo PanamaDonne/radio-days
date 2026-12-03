@@ -487,11 +487,6 @@ test("a running house server drops a pairing key the admin has replaced", async 
   }
 });
 
-test("the house server reads the admin pairing hash on each connection", () => {
-  const source = readFileSync(new URL("../src/radio-main.ts", import.meta.url), "utf8");
-  assert.equal(source.includes("pairingKeyHashForConnection: housePairingForServer("), true);
-});
-
 test("a symlinked admin file is not written, and tailscale children get no secrets", () => {
   const dir = mkdtempSync(join(tmpdir(), "radio-days-admin-link-"));
   const outside = join(tmpdir(), "radio-days-admin-outside");
