@@ -23,12 +23,11 @@ sh scripts/precheck-container.sh
 
 `npm ci` installs the house server, including the WebSocket package. The pre-check downloads Piper `en_US-amy-medium` and English faster-whisper (`Systran/faster-whisper-base.en`) when they are missing, and checks the voice sha256. The voice files are `models/en_US-amy-medium.onnx` and `models/en_US-amy-medium.onnx.json`. The voice stays loaded between replies. Tests use mocks and do not call the models. Swedish and a custom wake word come later.
 
-Start a local model on this Mac, for example Ollama serving Qwen 2.5 7B or Llama 3.1 8B. In one terminal:
+Start a local model on this Mac, for example Ollama serving Qwen 2.5 7B or Llama 3.1 8B. Copy `.env.example` to `.env` in this directory, then set `RADIO_DAYS_PROVIDER_BASE_URL` and `RADIO_DAYS_MODEL` in that file. A shell export does not replace the file. In one terminal:
 
 ```sh
 export PATH="$PWD/.venv/bin:$PATH"
-export RADIO_DAYS_PROVIDER_BASE_URL=http://127.0.0.1:11434/v1
-export RADIO_DAYS_MODEL=qwen2.5:7b
+test -f .env || cp .env.example .env
 npm run server
 ```
 
@@ -41,7 +40,7 @@ export PATH="$PWD/.venv/bin:$PATH"
 npm run radio
 ```
 
-`audioDevice` in `radio-days.config.json` stays `default`, which is the Mac’s current microphone and speaker. The radio listens with microWakeWord for the ready-made English wake word “Hey Jarvis”. Say that, then a short question. Audio streams to the house server, the server answers in English, and the Mac speaker plays the reply. Set the same `RADIO_DAYS_PAIRING_KEY` for `npm run server` and `npm run radio`. The key is not stored in the repo. The house server accepts a paired radio, or a browser on localhost. A page from another host, including a lookalike such as localhost.evil.com or evil.local, is refused before the connection opens. There is no TLS on this bench server, so it listens on loopback unless `RADIO_DAYS_BIND_HOST` is set to another local address.
+`audioDevice` in `radio-days.config.json` stays `default`, which is the Mac’s current microphone and speaker. The radio listens with microWakeWord for the ready-made English wake word “Hey Jarvis”. Say that, then a short question. Audio streams to the house server, the server answers in English, and the Mac speaker plays the reply. Set the same `RADIO_DAYS_PAIRING_KEY` for `npm run server` and `npm run radio`. The key is not stored in the repo. `npm run server`, `npm run radio`, and `npm run admin` read `.env` in this directory. They do not start when that file is missing. The house server accepts a paired radio, or a browser on localhost. A page from another host, including a lookalike such as localhost.evil.com or evil.local, is refused before the connection opens. There is no TLS on this bench server, so it listens on loopback unless `RADIO_DAYS_BIND_HOST` is set to another local address.
 
 Downloaded models are checked against their sha256 before use. rhasspy/piper-voices (`en_US-amy-medium`) is MIT, piper-tts 1.8.0 is GPL-3.0-or-later, faster-whisper 1.2.1 and Systran/faster-whisper-base.en are MIT, and pymicro-wakeword 2.5.0 is Apache-2.0. The amy model card points at MycroftAI/mimic3-voices for the dataset and does not name a separate voice licence.
 
