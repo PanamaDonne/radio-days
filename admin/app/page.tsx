@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { nextAdminView } from "../../src/admin/view.ts";
+
 type Memory = { id: string; text: string };
 type Reminder = { id: string; text: string; urgent: boolean };
 type Station = { id: string; name: string; url: string };
@@ -43,7 +45,7 @@ export default function AdminPage() {
   const [evening, setEvening] = useState("21:00");
 
   const apply = useCallback((next: AdminView) => {
-    setView(next);
+    setView((current) => nextAdminView(current, next));
     setError(typeof next.error === "string" ? next.error : "");
     if (typeof next.morningBroadcast === "string") setMorning(next.morningBroadcast);
     if (typeof next.eveningBroadcast === "string") setEvening(next.eveningBroadcast);
