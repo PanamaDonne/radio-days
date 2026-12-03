@@ -14,14 +14,6 @@ has_word() {
   return 1
 }
 
-check_sha() {
-  actual=$(sha256sum "$1" | awk '{ print $1 }')
-  if [ "$actual" != "$2" ]; then
-    echo "The voice file checksum does not match." >&2
-    exit 1
-  fi
-}
-
 prepare() {
   if [ ! -x .venv/bin/python3 ]; then
     python3 -m venv .venv
@@ -43,11 +35,10 @@ prepare() {
     curl -fL --retry 3 -o "$voice_json.part" "$base/en_US-amy-medium.onnx.json"
     mv "$voice_json.part" "$voice_json"
   fi
-  check_sha "$voice" cf9ccdec59f05adee47173f6fb4d89e8b0c5f30c178748d2572fe4efd1d2724c
-  check_sha "$voice_json" 27490c2197e3e7b566b051fc0b1dae21200e72b44c209731419effdbbe0789e5
   if [ ! -e models/whisper/models--Systran--faster-whisper-base.en/refs/main ]; then
     .venv/bin/python3 -c 'from faster_whisper import WhisperModel; WhisperModel("Systran/faster-whisper-base.en", device="cpu", compute_type="int8", download_root="models/whisper")'
   fi
+  node --experimental-strip-types src/model-checksum-cli.ts
 }
 
 run_node() {
@@ -109,6 +100,20 @@ if [ "$parent" != "/sys/fs/cgroup" ] && has_word "$controls" cpu && has_word "$c
 fi
 
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  # The host venv points at the host Python. A Node-only image does not have that interpreter.
+  context=$(mktemp -d)
+  cp requirements.txt "$context/requirements.txt"
+  cat > "$context/Dockerfile" <<'EOF'
+FROM node:24-trixie-slim
+RUN apt-get update \
+  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-venv python3-pip ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt /tmp/requirements.txt
+RUN python3 -m venv /opt/venv \
+  && /opt/venv/bin/pip install --disable-pip-version-check -r /tmp/requirements.txt
+EOF
+  docker build -t radio-days-precheck "$context"
+  rm -rf "$context"
   exec docker run --rm \
     --cpus=4 \
     --memory=2g \
@@ -116,8 +121,9 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     -v "$PWD":/work \
     -w /work \
     -e RADIO_DAYS_PRECHECK_CHILD=1 \
-    -e PATH="/work/.venv/bin:/usr/local/bin:/usr/bin:/bin" \
-    node:24-bookworm-slim \
+    -e PATH="/opt/venv/bin:/usr/local/bin:/usr/bin:/bin" \
+    -e HF_HUB_OFFLINE=1 \
+    radio-days-precheck \
     node --experimental-strip-types src/precheck-cli.ts
 fi
 

@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 
 import { WebSocketServer, WebSocket as HouseSocket } from "ws";
@@ -8,11 +9,52 @@ import { AsyncQueue } from "./async-queue.ts";
 import type { DeviceFrame, ServerFrame } from "./device-loop.ts";
 import { Lamp } from "./lamp.ts";
 import { LISTEN_TIMEOUT_MS, MAX_UTTERANCE_BYTES, MIN_SPEECH_BYTES, SILENCE_RMS } from "./listen.ts";
-import { isLocalRadioOrigin, isLocalWebSocketUrl } from "./local-url.ts";
+import { isLocalWebSocketUrl, normalizeHost, resolvedAddressesAreLoopback } from "./local-url.ts";
 import { EN } from "./messages.ts";
 import type { Reply } from "./turn.ts";
 
 const CONNECT_TIMEOUT_MS = 3_000;
+
+export function pairingKeysMatch(presented: string, expected: string): boolean {
+  if (presented.length === 0 || expected.length === 0) return false;
+  const left = createHash("sha256").update(presented).digest();
+  const right = createHash("sha256").update(expected).digest();
+  return timingSafeEqual(left, right);
+}
+
+export function isHouseAdminOrigin(origin: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(origin.trim());
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+  if (url.username !== "" || url.password !== "") return false;
+  const host = normalizeHost(url.hostname);
+  if (host === "localhost") return true;
+  return resolvedAddressesAreLoopback([host]);
+}
+
+function isLoopbackPeer(address: string | undefined): boolean {
+  if (address === undefined) return false;
+  const host = normalizeHost(address);
+  const mapped = host.startsWith("::ffff:") ? host.slice("::ffff:".length) : host;
+  return resolvedAddressesAreLoopback([mapped]);
+}
+
+export function admitHouseClient(input: {
+  origin: string | string[] | undefined;
+  pairingKey: string | string[] | undefined;
+  expectedKey: string;
+  remoteAddress: string | undefined;
+}): boolean {
+  if (Array.isArray(input.origin) || Array.isArray(input.pairingKey)) return false;
+  const presented = input.pairingKey ?? "";
+  if (!isLoopbackPeer(input.remoteAddress) && !pairingKeysMatch(presented, input.expectedKey)) return false;
+  if (input.origin !== undefined) return isHouseAdminOrigin(input.origin);
+  return pairingKeysMatch(presented, input.expectedKey);
+}
 
 export function decodeDeviceFrame(raw: string): DeviceFrame | null {
   let parsed: unknown;
@@ -169,6 +211,7 @@ export async function acceptHouseSession(input: {
 export async function startHouseServer(input: {
   host: string;
   port: number;
+  pairingKey: string;
   transcribe: (pcm: Buffer) => Promise<string>;
   complete: (command: string, usedTokens: number) => Promise<Reply>;
   speak: (text: string) => Promise<{ pcm: Buffer; sampleRateHz: number }>;
@@ -177,7 +220,18 @@ export async function startHouseServer(input: {
   const probe = `ws://${urlHost}:${input.port === 0 ? 1 : input.port}`;
   if (!isLocalWebSocketUrl(probe)) throw new Error(EN.serverRemote);
 
-  const server = new WebSocketServer({ host: input.host, port: input.port, maxPayload: 2_000_000 });
+  const server = new WebSocketServer({
+    host: input.host,
+    port: input.port,
+    maxPayload: 2_000_000,
+    verifyClient: (info: { req: IncomingMessage }) =>
+      admitHouseClient({
+        origin: info.req.headers.origin,
+        pairingKey: info.req.headers["x-radio-days-key"],
+        expectedKey: input.pairingKey,
+        remoteAddress: info.req.socket.remoteAddress,
+      }),
+  });
   await new Promise<void>((resolveReady, reject) => {
     server.once("listening", () => resolveReady());
     server.once("error", () => reject(new Error(EN.serverUnreachable)));
@@ -187,9 +241,14 @@ export async function startHouseServer(input: {
   const url = `ws://${urlHost}:${address.port}`;
 
   server.on("connection", (socket, request: IncomingMessage) => {
-    const origin = request.headers.origin;
-    const presented = typeof origin === "string" ? origin : origin === undefined ? undefined : "null";
-    if (!isLocalRadioOrigin(presented)) {
+    if (
+      !admitHouseClient({
+        origin: request.headers.origin,
+        pairingKey: request.headers["x-radio-days-key"],
+        expectedKey: input.pairingKey,
+        remoteAddress: request.socket.remoteAddress,
+      })
+    ) {
       socket.close();
       return;
     }
@@ -225,10 +284,11 @@ export async function startHouseServer(input: {
   };
 }
 
-export function connectLocalHouse(url: string): Promise<WebSocket> {
+export function connectLocalHouse(url: string, pairingKey = ""): Promise<HouseSocket> {
   if (!isLocalWebSocketUrl(url)) return Promise.reject(new Error(EN.serverRemote));
   return new Promise((resolveSocket, reject) => {
-    const socket = new WebSocket(url);
+    const headers = pairingKey.length > 0 ? { "x-radio-days-key": pairingKey } : undefined;
+    const socket = new HouseSocket(url, { headers });
     let settled = false;
     const fail = (): void => {
       if (settled) return;
