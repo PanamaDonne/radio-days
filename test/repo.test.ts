@@ -78,6 +78,7 @@ test("TypeScript is strict and includes src and tests", () => {
   assert.equal(tsconfig.compilerOptions?.noEmit, true);
   assert.ok(tsconfig.include?.includes("src/**/*.ts"));
   assert.ok(tsconfig.include?.includes("test/**/*.ts"));
+  assert.ok(tsconfig.include?.includes("scripts/**/*.ts"));
 });
 
 test("AGENTS.md fixes a Vera or Lazek change on the same branch", () => {
@@ -551,6 +552,7 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.match(readme, /Mac mini M4/);
   assert.match(agents, /Vera/);
   assert.match(agents, /Lazek/);
+  says(agents, "A new commit on an open pull request starts Vera's review and Lazek's QA on that head SHA.");
   assert.match(agents, /sync-skills/);
   assert.match(agents, /Linear/);
   assert.match(agents, /habits/);
