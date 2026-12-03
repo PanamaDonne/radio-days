@@ -1,100 +1,143 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
-  REVIEW_REQUEST_CAP,
-  commentListArgs,
-  commentPostArgs,
-  pendingReviewRoles,
-  requestMissingReviews,
-  reviewRequestBody,
+  VERA_APP,
+  VERA_AUTHOR,
+  commentFromEvent,
+  lazekRoutinePayload,
+  pullRequestArgs,
+  reviewSha,
+  routineWebhookUrl,
+  shouldStartLazek,
+  type PullComment,
 } from "../scripts/review-request.ts";
 
 const SHA = "a".repeat(40);
 const NEXT = "b".repeat(40);
 
-function verdict(role: "Vera" | "Lazek", sha: string): string {
-  return `## ${role}\n\nUtlåtande: Godkänd på \`${sha}\`\n`;
+function verdict(sha: string, word: string): string {
+  return [
+    `## Vera: granskning av \`${sha}\``,
+    "",
+    `**Utlåtande: ${word}.**`,
+    "",
+    "Lazek tests this sha after Vera.",
+  ].join("\n");
 }
 
-test("a head with no verdict requests Vera and Lazek", () => {
-  assert.deepEqual(pendingReviewRoles([], SHA), ["vera", "lazek"]);
+function comment(body: string, author = VERA_AUTHOR, app: string | null = VERA_APP): PullComment {
+  return { id: 7, body, author, app };
+}
+
+test("Godkänd med risker from PanamaDonne through Cursor starts Lazek", () => {
+  const body = verdict(SHA, "Godkänd med risker");
+  assert.equal(shouldStartLazek(comment(body), SHA), true);
 });
 
-test("a verdict on this head is not requested again", () => {
-  assert.deepEqual(pendingReviewRoles([verdict("Vera", SHA), verdict("Lazek", SHA)], SHA), []);
+test("a plain Godkänd on this head starts Lazek", () => {
+  const body = `## Vera\n\nUtlåtande: Godkänd på \`${SHA}\`\n`;
+  assert.equal(shouldStartLazek(comment(body), SHA), true);
 });
 
-test("a verdict on an older head does not cover the new head", () => {
-  assert.deepEqual(pendingReviewRoles([verdict("Vera", SHA), verdict("Lazek", SHA)], NEXT), [
-    "vera",
-    "lazek",
-  ]);
+test("Ändringar krävs does not start Lazek when the comment says Godkänd later", () => {
+  const body = `${verdict(SHA, "Ändringar krävs")}\nInte Godkänd.\n`;
+  assert.equal(shouldStartLazek(comment(body), SHA), false);
 });
 
-test("an open request for this head is not repeated", () => {
-  const comments = [reviewRequestBody("vera", SHA, 27), reviewRequestBody("lazek", SHA, 27)];
-  assert.deepEqual(pendingReviewRoles(comments, SHA), []);
+test("a Risker utlåtande does not start Lazek when the body mentions Godkänd", () => {
+  const body = `${verdict(SHA, "Risker")}\nInte Godkänd.\n`;
+  assert.equal(shouldStartLazek(comment(body), SHA), false);
 });
 
-test("a request for one role does not cover the other", () => {
-  assert.deepEqual(pendingReviewRoles([reviewRequestBody("lazek", SHA, 27)], SHA), ["vera"]);
+test("an approval of an older head does not start Lazek", () => {
+  assert.equal(shouldStartLazek(comment(verdict(SHA, "Godkänd")), NEXT), false);
 });
 
-test("a mention of Vera without a verdict still needs a review", () => {
-  const mention = `@cursor Please fix Vera's finding on ${SHA}`;
-  assert.deepEqual(pendingReviewRoles([mention], SHA), ["vera", "lazek"]);
+test("an approval that does not name this head does not start Lazek", () => {
+  const body = "## Vera: granskning\n\n**Utlåtande: Godkänd med risker.**\n";
+  assert.equal(shouldStartLazek(comment(body), SHA), false);
 });
 
-test("three requests is the cap for later heads", () => {
-  const comments = ["c", "d", "e"].map((name, index) =>
-    reviewRequestBody("vera", name.repeat(40), index + 1),
-  );
-  assert.equal(comments.length, REVIEW_REQUEST_CAP);
-  assert.deepEqual(pendingReviewRoles(comments, NEXT), ["lazek"]);
+test("a mention of Vera does not start Lazek", () => {
+  const body = `@cursor Please fix Vera's finding on ${SHA}`;
+  assert.equal(shouldStartLazek(comment(body), SHA), false);
 });
 
-test("the request names the head and forbids a push", () => {
-  const body = reviewRequestBody("vera", SHA, 27);
-  assert.match(body, /^@cursor /);
-  assert.match(body, new RegExp(SHA));
-  assert.match(body, /#27/);
-  assert.match(body, /Do not commit, push, merge/);
-  assert.match(body, /<!-- radio-days-request vera a{40} -->/);
+test("a heading that is not the opening does not start Lazek", () => {
+  const body = `See ${SHA}.\n\n## Vera: granskning\n\n**Utlåtande: Godkänd.**\n`;
+  assert.equal(shouldStartLazek(comment(body), SHA), false);
 });
 
-test("requestMissingReviews posts only the roles that are still open", () => {
-  const posted: string[] = [];
-  requestMissingReviews({
-    comments: [verdict("Vera", SHA)],
+test("another author does not start Lazek", () => {
+  assert.equal(shouldStartLazek(comment(verdict(SHA, "Godkänd"), "someone"), SHA), false);
+});
+
+test("a comment without the Cursor app does not start Lazek", () => {
+  assert.equal(shouldStartLazek(comment(verdict(SHA, "Godkänd"), VERA_AUTHOR, null), SHA), false);
+  assert.equal(shouldStartLazek(comment(verdict(SHA, "Godkänd"), VERA_AUTHOR, "github-actions"), SHA), false);
+});
+
+test("the routine payload names the pull request and not the comment text", () => {
+  const body = lazekRoutinePayload({ repo: "PanamaDonne/radio-days", pr: 32, sha: SHA, commentId: 7 });
+  assert.deepEqual(JSON.parse(body), {
+    repo: "PanamaDonne/radio-days",
+    pullRequest: 32,
     sha: SHA,
-    pr: 27,
-    post: (body) => {
-      posted.push(body);
+    commentId: 7,
+  });
+  assert.equal(body.includes("Godkänd"), false);
+  assert.equal(body.includes("## Vera"), false);
+});
+
+test("the routine webhook must be https and carry no password", () => {
+  assert.equal(routineWebhookUrl("https://example.com/lazek").href, "https://example.com/lazek");
+  assert.throws(() => routineWebhookUrl("http://example.com/lazek"), {
+    message: "Lazek routine is not configured",
+  });
+  assert.throws(() => routineWebhookUrl("https://user:secret@example.com/lazek"), {
+    message: "Lazek routine is not configured",
+  });
+  assert.throws(() => routineWebhookUrl("not a url"), {
+    message: "Lazek routine is not configured",
+  });
+});
+
+test("the event comment keeps the author and the app", () => {
+  const body = verdict(SHA, "Godkänd");
+  const parsed = commentFromEvent({
+    comment: {
+      id: 7,
+      body,
+      user: { login: VERA_AUTHOR },
+      performed_via_github_app: { slug: VERA_APP },
     },
   });
-  assert.equal(posted.length, 1);
-  assert.match(posted[0] ?? "", /You are Lazek/);
+  assert.deepEqual(parsed, comment(body));
+  const website = commentFromEvent({
+    comment: {
+      id: 8,
+      body,
+      user: { login: VERA_AUTHOR },
+      performed_via_github_app: null,
+    },
+  });
+  assert.equal(website.app, null);
 });
 
-test("the GitHub calls read comments and post a comment", () => {
-  assert.deepEqual(commentListArgs("PanamaDonne/radio-days", 27).slice(0, 3), [
-    "api",
-    "--paginate",
-    "repos/PanamaDonne/radio-days/issues/27/comments",
-  ]);
-  assert.deepEqual(commentPostArgs("PanamaDonne/radio-days", 27).slice(0, 4), [
-    "api",
-    "--method",
-    "POST",
-    "repos/PanamaDonne/radio-days/issues/27/comments",
-  ]);
+test("a comment reviews the current same-repo head and skips drafts and forks", () => {
+  const repo = "PanamaDonne/radio-days";
+  assert.equal(reviewSha(repo, { sha: SHA, draft: false, headRepo: repo }), SHA);
+  assert.equal(reviewSha(repo, { sha: SHA, draft: true, headRepo: repo }), undefined);
+  assert.equal(reviewSha(repo, { sha: SHA, draft: false, headRepo: "other/radio-days" }), undefined);
+  assert.equal(reviewSha(repo, { sha: SHA, draft: false, headRepo: null }), undefined);
 });
 
-test("the workflow runs the same request on a new pull request commit", () => {
-  const workflow = readFileSync(new URL("../.github/workflows/review.yml", import.meta.url), "utf8");
-  assert.match(workflow, /synchronize/);
-  assert.match(workflow, /scripts\/review-request\.ts/);
-  assert.match(workflow, /head\.repo\.full_name/);
+test("the GitHub call reads the pull request head", () => {
+  assert.deepEqual(pullRequestArgs("PanamaDonne/radio-days", 32), [
+    "api",
+    "repos/PanamaDonne/radio-days/pulls/32",
+    "--jq",
+    "{sha:.head.sha,draft:.draft,headRepo:.head.repo.full_name}",
+  ]);
 });

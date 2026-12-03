@@ -1,19 +1,24 @@
 name: Review
 
 on:
-  pull_request:
+  issue_comment:
     types:
-      - opened
-      - synchronize
-      - ready_for_review
+      - created
 
 permissions:
   contents: read
-  pull-requests: write
+  pull-requests: read
+
+concurrency:
+  group: review-${{ github.event.issue.number }}
+  cancel-in-progress: false
 
 jobs:
-  request:
-    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+  lazek:
+    if: >-
+      github.event.issue.pull_request != null &&
+      github.event.comment.user.login == 'PanamaDonne' &&
+      contains(github.event.comment.body, '## Vera')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -25,10 +30,11 @@ jobs:
         with:
           node-version: 24
 
-      - name: Request Vera and Lazek
+      - name: Start Lazek after Vera approves
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          LAZEK_ROUTINE_URL: ${{ secrets.LAZEK_ROUTINE_URL }}
+          LAZEK_ROUTINE_TOKEN: ${{ secrets.LAZEK_ROUTINE_TOKEN }}
         run: node --experimental-strip-types scripts/review-request.ts

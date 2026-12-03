@@ -1,85 +1,136 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const REVIEW_REQUEST_CAP = 3;
+export const VERA_AUTHOR = "PanamaDonne";
+export const VERA_APP = "cursor";
 
-export type ReviewRole = "vera" | "lazek";
-
-const ROLES = ["vera", "lazek"] as const;
 const SHA = /^[0-9a-f]{40}$/;
-const VERDICT =
-  /Godkänd|Ändringar krävs|Utlåtande|Besked|Risker|Verdict|Changes required/;
 
-export function requestMarker(role: ReviewRole, sha: string): string {
-  return `<!-- radio-days-request ${role} ${sha} -->`;
+export type PullComment = {
+  id: number;
+  body: string;
+  author: string;
+  app: string | null;
+};
+
+export function shouldStartLazek(comment: PullComment, sha: string): boolean {
+  if (!SHA.test(sha)) return false;
+  if (comment.author !== VERA_AUTHOR || comment.app !== VERA_APP) return false;
+  if (!comment.body.includes(sha) || !opensWithVera(comment.body)) return false;
+  const line = utlatandeLine(comment.body);
+  return line !== undefined && startsWithWord(line, "Godkänd");
 }
 
-export function pendingReviewRoles(comments: readonly string[], sha: string): ReviewRole[] {
-  assertSha(sha);
-  return ROLES.filter((role) => needsReview(comments, role, sha));
+export function lazekRoutinePayload(input: {
+  repo: string;
+  pr: number;
+  sha: string;
+  commentId: number;
+}): string {
+  return JSON.stringify({
+    repo: input.repo,
+    pullRequest: input.pr,
+    sha: input.sha,
+    commentId: input.commentId,
+  });
 }
 
-export function reviewRequestBody(role: ReviewRole, sha: string, pr: number): string {
-  assertSha(sha);
-  if (!Number.isInteger(pr) || pr < 1) {
-    throw new Error("Pull request number is not valid");
+export function routineWebhookUrl(value: string): URL {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("Lazek routine is not configured");
   }
-  return `@cursor ${instructions(role)}\n\nPull request: #${String(pr)}\nHead SHA: ${sha}\n\n${requestMarker(role, sha)}\n`;
-}
-
-function needsReview(comments: readonly string[], role: ReviewRole, sha: string): boolean {
-  const requests = comments.filter((body) => body.includes(`radio-days-request ${role} `)).length;
-  if (requests >= REVIEW_REQUEST_CAP) return false;
-  return !comments.some((body) => covers(body, role, sha));
-}
-
-function covers(body: string, role: ReviewRole, sha: string): boolean {
-  if (!body.includes(sha)) return false;
-  if (body.includes(requestMarker(role, sha))) return true;
-  if (body.includes("radio-days-request ")) return false;
-  return VERDICT.test(body) && namesRole(body, role);
-}
-
-function namesRole(body: string, role: ReviewRole): boolean {
-  switch (role) {
-    case "vera":
-      return /\bVera\b/.test(body);
-    case "lazek":
-      return /\bLazek\b/.test(body) || /^(?:#{1,3} |\*\*)QA\b/m.test(body);
-    default: {
-      const unreachable: never = role;
-      return unreachable;
-    }
+  if (url.protocol !== "https:" || url.username.length > 0 || url.password.length > 0) {
+    throw new Error("Lazek routine is not configured");
   }
+  return url;
 }
 
-function instructions(role: ReviewRole): string {
-  switch (role) {
-    case "vera":
-      return [
-        "You are Vera, the read-only code reviewer.",
-        "Review only the head SHA in this comment.",
-        "Read `.cursor/skills/vera-lazek-on-push/SKILL.md` and follow it.",
-        "Post one review comment on this pull request, then stop.",
-        "Do not commit, push, merge, or open another pull request.",
-      ].join(" ");
-    case "lazek":
-      return [
-        "You are Lazek, QA.",
-        "Test only the head SHA in this comment, the same SHA Vera reviews.",
-        "Read `.cursor/skills/vera-lazek-on-push/SKILL.md` and follow it.",
-        "Post one QA comment on this pull request, then stop.",
-        "Do not commit, push, merge, or open another pull request.",
-      ].join(" ");
-    default: {
-      const unreachable: never = role;
-      return unreachable;
-    }
+export function commentFromEvent(event: unknown): PullComment {
+  if (typeof event !== "object" || event === null || !("comment" in event)) {
+    throw new Error("Review request is not configured");
   }
+  const comment = event.comment;
+  if (typeof comment !== "object" || comment === null) {
+    throw new Error("Review request is not configured");
+  }
+  if (!("id" in comment) || typeof comment.id !== "number" || !Number.isInteger(comment.id) || comment.id < 1) {
+    throw new Error("Review request is not configured");
+  }
+  if (!("body" in comment) || typeof comment.body !== "string") {
+    throw new Error("Review request is not configured");
+  }
+  if (!("user" in comment) || typeof comment.user !== "object" || comment.user === null || !("login" in comment.user) || typeof comment.user.login !== "string") {
+    throw new Error("Review request is not configured");
+  }
+  return {
+    id: comment.id,
+    body: comment.body,
+    author: comment.user.login,
+    app: appSlug(comment),
+  };
 }
 
-function assertSha(sha: string): void {
-  if (!SHA.test(sha)) throw new Error("Head SHA is not valid");
+export function pullRequestArgs(repo: string, pr: number): string[] {
+  return [
+    "api",
+    `repos/${repo}/pulls/${String(pr)}`,
+    "--jq",
+    "{sha:.head.sha,draft:.draft,headRepo:.head.repo.full_name}",
+  ];
+}
+
+export function reviewSha(repo: string, payload: unknown): string | undefined {
+  if (typeof payload !== "object" || payload === null) throw new Error("GitHub request failed");
+  const sha = "sha" in payload ? payload.sha : undefined;
+  const draft = "draft" in payload ? payload.draft : undefined;
+  const headRepo = "headRepo" in payload ? payload.headRepo : undefined;
+  if (typeof draft !== "boolean") throw new Error("GitHub request failed");
+  if (headRepo === null) return undefined;
+  if (typeof headRepo !== "string" || headRepo.length === 0) throw new Error("GitHub request failed");
+  if (typeof sha !== "string" || !SHA.test(sha)) throw new Error("GitHub request failed");
+  if (draft || headRepo !== repo) return undefined;
+  return sha;
+}
+
+function appSlug(comment: object): string | null {
+  if (!("performed_via_github_app" in comment)) return null;
+  const app = comment.performed_via_github_app;
+  if (app === null) return null;
+  if (typeof app !== "object" || !("slug" in app) || typeof app.slug !== "string" || app.slug.length === 0) {
+    return null;
+  }
+  return app.slug;
+}
+
+function opensWithVera(body: string): boolean {
+  const heading = "## Vera";
+  const text = body.trimStart();
+  if (!text.startsWith(heading)) return false;
+  const next = text.charAt(heading.length);
+  return next.length === 0 || !/^[A-Za-z]$/.test(next);
+}
+
+function utlatandeLine(body: string): string | undefined {
+  const mark = "Utlåtande";
+  for (const line of body.split("\n")) {
+    const at = line.indexOf(mark);
+    if (at < 0) continue;
+    let rest = line.slice(at + mark.length).trim().replace(/^\*+/, "").trim();
+    if (rest.startsWith(":")) rest = rest.slice(1).trim();
+    rest = rest.replace(/^\*+/, "").trim();
+    return rest;
+  }
+  return undefined;
+}
+
+function startsWithWord(text: string, word: string): boolean {
+  if (!text.startsWith(word)) return false;
+  const next = text.charAt(word.length);
+  return next.length === 0 || !/^[A-Za-z]$/.test(next);
 }
 
 function ghEnv(): NodeJS.ProcessEnv {
@@ -90,9 +141,8 @@ function ghEnv(): NodeJS.ProcessEnv {
   };
 }
 
-function gh(args: readonly string[], input?: string): string {
+function gh(args: readonly string[]): string {
   const result = spawnSync("gh", [...args], {
-    input,
     encoding: "utf8",
     env: ghEnv(),
   });
@@ -102,78 +152,61 @@ function gh(args: readonly string[], input?: string): string {
   return result.stdout;
 }
 
-export function commentListArgs(repo: string, pr: number): string[] {
-  return [
-    "api",
-    "--paginate",
-    `repos/${repo}/issues/${String(pr)}/comments`,
-    "--jq",
-    ".[] | .body | @json",
-  ];
-}
-
-export function commentPostArgs(repo: string, pr: number): string[] {
-  return ["api", "--method", "POST", `repos/${repo}/issues/${String(pr)}/comments`, "--input", "-"];
-}
-
-function commentBodies(repo: string, pr: number): string[] {
-  const raw = gh(commentListArgs(repo, pr));
-  return raw
-    .split("\n")
-    .filter((line) => line.length > 0)
-    .map((line) => {
-      const parsed: unknown = JSON.parse(line);
-      if (typeof parsed !== "string") throw new Error("GitHub request failed");
-      return parsed;
-    });
-}
-
-function postComment(repo: string, pr: number, body: string): void {
-  gh(commentPostArgs(repo, pr), JSON.stringify({ body }));
-}
-
-export function requestMissingReviews(input: {
-  comments: readonly string[];
-  sha: string;
-  pr: number;
-  post: (body: string) => void;
-}): void {
-  for (const role of pendingReviewRoles(input.comments, input.sha)) {
-    input.post(reviewRequestBody(role, input.sha, input.pr));
-  }
-}
-
 function requiredEnv(name: string): string {
   const value = process.env[name];
-  if (value === undefined || value.length === 0) throw new Error("Review request is not configured");
+  if (value === undefined || value.length === 0) throw new Error("Lazek routine is not configured");
   return value;
 }
 
-function main(): number {
-  const repo = requiredEnv("REPO");
+function assertRepo(repo: string): void {
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
-    throw new Error("Review request is not configured");
+    throw new Error("Lazek routine is not configured");
   }
-  const pr = Number(requiredEnv("PR_NUMBER"));
-  const sha = requiredEnv("HEAD_SHA");
-  const comments = commentBodies(repo, pr);
-  requestMissingReviews({
-    comments,
-    sha,
-    pr,
-    post: (body) => {
-      postComment(repo, pr, body);
+}
+
+function assertPr(pr: number): void {
+  if (!Number.isInteger(pr) || pr < 1) throw new Error("Pull request number is not valid");
+}
+
+function readEvent(): unknown {
+  const path = process.env.GITHUB_EVENT_PATH;
+  if (path === undefined || path.length === 0) throw new Error("Lazek routine is not configured");
+  return JSON.parse(readFileSync(path, "utf8")) as unknown;
+}
+
+async function postRoutine(url: URL, token: string, body: string): Promise<void> {
+  const response = await fetch(url, {
+    method: "POST",
+    redirect: "error",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
     },
+    body,
   });
+  if (!response.ok) throw new Error("Could not start Lazek");
+}
+
+async function main(): Promise<number> {
+  const repo = requiredEnv("REPO");
+  assertRepo(repo);
+  const pr = Number(requiredEnv("PR_NUMBER"));
+  assertPr(pr);
+  const comment = commentFromEvent(readEvent());
+  const sha = reviewSha(repo, JSON.parse(gh(pullRequestArgs(repo, pr))) as unknown);
+  if (sha === undefined || !shouldStartLazek(comment, sha)) return 0;
+  const url = routineWebhookUrl(requiredEnv("LAZEK_ROUTINE_URL"));
+  const token = requiredEnv("LAZEK_ROUTINE_TOKEN");
+  await postRoutine(url, token, lazekRoutinePayload({ repo, pr, sha, commentId: comment.id }));
   return 0;
 }
 
 const entry = process.argv[1];
 if (entry !== undefined && fileURLToPath(import.meta.url) === entry) {
   try {
-    process.exitCode = main();
+    process.exitCode = await main();
   } catch {
-    process.stderr.write("Could not request Vera and Lazek.\n");
+    process.stderr.write("Could not start Lazek.\n");
     process.exitCode = 1;
   }
 }
