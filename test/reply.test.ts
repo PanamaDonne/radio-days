@@ -123,6 +123,58 @@ test("replyTo chooses the radio for turn on P1 and does not treat a disabled rad
   assert.equal(queries, 1);
 });
 
+test("replyTo does not call the model when the speech provider is not local", async () => {
+  for (const env of [
+    { RADIO_DAYS_TTS: "cartesia" },
+    { RADIO_DAYS_TTS: "soniox" },
+    { RADIO_DAYS_TTS: "kokoro", RADIO_DAYS_TTS_BASE_URL: "https://speech.example/v1" },
+    { RADIO_DAYS_TTS_BASE_URL: "http://8.8.8.8/v1" },
+  ]) {
+    let fetched = false;
+    const result = await replyTo(
+      "what time is it",
+      config,
+      0,
+      {
+        ...env,
+        RADIO_DAYS_PROVIDER_BASE_URL: "http://127.0.0.1:11434/v1",
+        RADIO_DAYS_MODEL: "local-model",
+      },
+      async () => {
+        fetched = true;
+        return new Response("no");
+      },
+    );
+    assert.equal(fetched, false);
+    assert.equal(result.calledModel, false);
+    assert.equal(result.text, EN.speechRemote);
+  }
+});
+
+test("replyTo still calls the local chat model when Kokoro is on the home server", async () => {
+  let url = "";
+  const result = await replyTo(
+    "what time is it",
+    config,
+    0,
+    {
+      RADIO_DAYS_PROVIDER_BASE_URL: "http://127.0.0.1:11434/v1",
+      RADIO_DAYS_MODEL: "local-model",
+      RADIO_DAYS_TTS: "kokoro",
+      RADIO_DAYS_TTS_BASE_URL: "http://127.0.0.1:8880/v1",
+    },
+    async (target) => {
+      url = target;
+      return Response.json({ choices: [{ message: { content: "It is three." } }], usage: { total_tokens: 4 } });
+    },
+  );
+
+  assert.equal(result.calledModel, true);
+  assert.equal(result.text, "It is three.");
+  assert.equal(url.startsWith("http://127.0.0.1:11434/"), true);
+  assert.equal(url.includes("8880"), false);
+});
+
 test("replyTo does not call the model when speech would leave the house", async () => {
   let fetched = false;
   const result = await replyTo(

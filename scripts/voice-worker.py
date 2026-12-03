@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local English Whisper and Piper. Audio stays in memory. The process never sees an API key."""
+"""Local English Whisper and Piper. Kokoro is selected in the house server. Audio stays in memory."""
 
 import base64
 import json
@@ -8,10 +8,9 @@ import sys
 from pathlib import Path
 
 WHISPER_MODEL = "Systran/faster-whisper-base.en"
-VOICE_ID = "en_US-amy-medium"
+DEFAULT_VOICE = "en_US-amy-medium"
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / "models"
-VOICE_PATH = MODEL_DIR / f"{VOICE_ID}.onnx"
 
 
 def emit(payload):
@@ -24,15 +23,38 @@ def fail(code):
     raise SystemExit(1)
 
 
-def load_models():
+def speech_engine():
+    engine = os.environ.get("RADIO_DAYS_TTS", "piper").strip().lower()
+    if engine not in ("piper", "kokoro"):
+        fail("speech-remote")
+    return engine
+
+
+def piper_voice_file():
+    voice_id = os.environ.get("RADIO_DAYS_TTS_VOICE", "").strip() or DEFAULT_VOICE
+    if voice_id != DEFAULT_VOICE:
+        fail("missing-piper-voice")
+    path = (MODEL_DIR / f"{voice_id}.onnx").resolve()
+    if path.parent != MODEL_DIR.resolve() or not path.is_file():
+        fail("missing-piper-voice")
+    return path
+
+
+def load_models(engine):
     try:
         import numpy as np
         from faster_whisper import WhisperModel
-        from piper import PiperVoice
     except ImportError:
         fail("missing-python-packages")
-    if not VOICE_PATH.is_file():
-        fail("missing-piper-voice")
+    voice = None
+    if engine == "piper":
+        try:
+            from piper import PiperVoice
+        except ImportError:
+            fail("missing-python-packages")
+        voice = PiperVoice.load(str(piper_voice_file()))
+    elif engine != "kokoro":
+        fail("speech-remote")
     offline = os.environ.get("HF_HUB_OFFLINE") == "1"
     whisper = WhisperModel(
         WHISPER_MODEL,
@@ -41,7 +63,6 @@ def load_models():
         download_root=str(MODEL_DIR / "whisper"),
         local_files_only=offline,
     )
-    voice = PiperVoice.load(str(VOICE_PATH))
     return np, whisper, voice
 
 
@@ -60,8 +81,10 @@ def speak(voice, text):
 
 
 def main():
-    np, whisper, voice = load_models()
-    emit({"op": "ready", "whisper": WHISPER_MODEL, "voice": VOICE_ID})
+    engine = speech_engine()
+    np, whisper, voice = load_models(engine)
+    voice_name = DEFAULT_VOICE if engine == "piper" else os.environ.get("RADIO_DAYS_TTS_VOICE", "").strip()
+    emit({"op": "ready", "whisper": WHISPER_MODEL, "voice": voice_name, "engine": engine})
     for line in sys.stdin:
         if line.strip() == "":
             continue
@@ -78,6 +101,9 @@ def main():
             emit({"op": "transcript", "text": transcribe(np, whisper, pcm)})
             continue
         if op == "speak":
+            if voice is None:
+                emit({"op": "error", "code": "speech-remote"})
+                continue
             encoded, rate = speak(voice, str(request.get("text", "")))
             emit({"op": "audio", "pcmBase64": encoded, "sampleRateHz": rate})
             continue

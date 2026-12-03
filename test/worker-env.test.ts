@@ -6,7 +6,7 @@ import test from "node:test";
 import { closeRadio } from "../src/radio-main.ts";
 import { EN } from "../src/messages.ts";
 import { pythonBin } from "../src/worker-process.ts";
-import { envForLocalModels } from "../src/worker-env.ts";
+import { envForLocalModels, envForSpeechWorker } from "../src/worker-env.ts";
 
 test("the local voice process does not receive the API key", () => {
   const child = envForLocalModels({
@@ -16,6 +16,9 @@ test("the local voice process does not receive the API key", () => {
     RADIO_DAYS_ADMIN_DATA_KEY: "admin-data-key",
     RADIO_DAYS_ADMIN_ALLOWLIST: "person@example.com",
     RADIO_DAYS_DATABASE_URL: "postgres://radio:secret-db@127.0.0.1/radio_days",
+    RADIO_DAYS_TTS_API_KEY: "tts-key",
+    RADIO_DAYS_TTS_BASE_URL: "https://speech.example/v1",
+    RADIO_DAYS_TTS: "kokoro",
     PATH: "/usr/bin",
   });
 
@@ -25,12 +28,45 @@ test("the local voice process does not receive the API key", () => {
   assert.equal(child.RADIO_DAYS_ADMIN_DATA_KEY, undefined);
   assert.equal(child.RADIO_DAYS_ADMIN_ALLOWLIST, undefined);
   assert.equal(child.RADIO_DAYS_DATABASE_URL, undefined);
+  assert.equal(child.RADIO_DAYS_TTS_API_KEY, undefined);
+  assert.equal(child.RADIO_DAYS_TTS_BASE_URL, undefined);
+  assert.equal(child.RADIO_DAYS_TTS, "kokoro");
   assert.equal(child.PATH, "/usr/bin");
   assert.equal(JSON.stringify(child).includes("fake-key"), false);
   assert.equal(JSON.stringify(child).includes("pairing-key"), false);
   assert.equal(JSON.stringify(child).includes("admin-data-key"), false);
   assert.equal(JSON.stringify(child).includes("person@example.com"), false);
   assert.equal(JSON.stringify(child).includes("secret-db"), false);
+  assert.equal(JSON.stringify(child).includes("tts-key"), false);
+  assert.equal(JSON.stringify(child).includes("speech.example"), false);
+});
+
+test("the speech worker receives the selected engine and voice and no speech key or address", () => {
+  const child = envForSpeechWorker(
+    {
+      RADIO_DAYS_API_KEY: "fake-key",
+      RADIO_DAYS_TTS_API_KEY: "tts-key",
+      RADIO_DAYS_TTS_BASE_URL: "https://speech.example/v1",
+      PATH: "/usr/bin",
+    },
+    {
+      RADIO_DAYS_TTS: "piper",
+      RADIO_DAYS_TTS_VOICE: "en_US-amy-medium",
+      RADIO_DAYS_TTS_API_KEY: "overlay-key",
+      RADIO_DAYS_TTS_BASE_URL: "https://overlay.example/v1",
+    },
+  );
+
+  assert.equal(child.RADIO_DAYS_TTS, "piper");
+  assert.equal(child.RADIO_DAYS_TTS_VOICE, "en_US-amy-medium");
+  assert.equal(child.PATH, "/usr/bin");
+  assert.equal(child.RADIO_DAYS_TTS_API_KEY, undefined);
+  assert.equal(child.RADIO_DAYS_TTS_BASE_URL, undefined);
+  assert.equal(JSON.stringify(child).includes("fake-key"), false);
+  assert.equal(JSON.stringify(child).includes("tts-key"), false);
+  assert.equal(JSON.stringify(child).includes("overlay-key"), false);
+  assert.equal(JSON.stringify(child).includes("speech.example"), false);
+  assert.equal(JSON.stringify(child).includes("overlay.example"), false);
 });
 
 function sourceFiles(dir: string): string[] {
