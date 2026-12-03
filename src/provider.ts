@@ -8,6 +8,7 @@ import {
   resolvedAddressesAreLocal,
   resolvedAddressesAreLoopback,
 } from "./local-url.ts";
+import { formatRecalledFacts } from "./memory/embed.ts";
 import { scrubError } from "./secrets.ts";
 import { EN } from "./messages.ts";
 
@@ -19,6 +20,7 @@ export type ChatInput = {
   model: string;
   providerId: string;
   userText: string;
+  recalledFacts?: readonly string[];
   tokenCap: number;
   usedTokens: number;
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response>;
@@ -54,10 +56,11 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
     return { ...idle, text: EN.modelMissing };
   }
 
-  const messages = [
-    { role: "system", content: SYSTEM_PROMPT },
-    { role: "user", content: input.userText },
-  ];
+  const messages: { role: string; content: string }[] = [{ role: "system", content: SYSTEM_PROMPT }];
+  const recalled = formatRecalledFacts(input.recalledFacts ?? []);
+  if (recalled !== null) messages.push({ role: "system", content: recalled });
+  messages.push({ role: "user", content: input.userText });
+  const secrets = [input.apiKey, input.userText, ...(input.recalledFacts ?? [])];
   const promptTokens = messages.reduce((sum, message) => sum + estimateTokens(message.content), 0);
   if (input.usedTokens + promptTokens > input.tokenCap) {
     return { ...idle, text: EN.tokenCap };
@@ -112,7 +115,7 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
       signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
     });
   } catch (error) {
-    throw scrubError(error, [input.apiKey], EN.failed);
+    throw scrubError(error, secrets, EN.failed);
   }
 
   if (response.status >= 300 && response.status < 400) {
@@ -127,14 +130,14 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
   if (!response.ok) {
     await response.text().catch(() => "");
     const statusLine = `Provider ${input.providerId} returned HTTP ${response.status}`;
-    throw scrubError(new Error(statusLine), [input.apiKey], statusLine);
+    throw scrubError(new Error(statusLine), secrets, statusLine);
   }
 
   let payload: unknown;
   try {
     payload = await response.json();
   } catch (error) {
-    throw scrubError(error, [input.apiKey], EN.failed);
+    throw scrubError(error, secrets, EN.failed);
   }
 
   const text = readContent(payload);

@@ -4,6 +4,7 @@ const HIDDEN_FROM_LOCAL_MODELS = [
   "RADIO_DAYS_PROVIDER_BASE_URL",
   "RADIO_DAYS_ADMIN_DATA_KEY",
   "RADIO_DAYS_ADMIN_ALLOWLIST",
+  "RADIO_DAYS_DATABASE_URL",
 ] as const;
 
 export function envForLocalModels(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {

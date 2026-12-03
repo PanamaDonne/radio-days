@@ -502,12 +502,14 @@ test("a symlinked admin file is not written, and tailscale children get no secre
     RADIO_DAYS_ADMIN_DATA_KEY: "admin-data-key",
     RADIO_DAYS_API_KEY: "fake-key",
     RADIO_DAYS_ADMIN_ALLOWLIST: "person@example.com",
+    RADIO_DAYS_DATABASE_URL: "postgres://radio:secret-db@127.0.0.1/radio_days",
   });
   assert.equal(child.PATH, "/usr/bin");
   assert.equal(child.HOME, "/home/radio");
   assert.equal(JSON.stringify(child).includes("admin-data-key"), false);
   assert.equal(JSON.stringify(child).includes("fake-key"), false);
   assert.equal(JSON.stringify(child).includes("person@example.com"), false);
+  assert.equal(JSON.stringify(child).includes("secret-db"), false);
 });
 
 test("the web handlers call the same admin function", async () => {

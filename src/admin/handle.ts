@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 
+import { applyStoredMemory, type MemoryStore } from "../memory/store.ts";
+import { EN } from "../messages.ts";
 import { scrubError } from "../secrets.ts";
 import { adminRequestAllowed, funnelFromEnv, parseAdminHostNames } from "./bind.ts";
 import { dataKeyFromEnv, hashPairingKey } from "./crypto.ts";
@@ -19,6 +21,8 @@ export type AdminRuntime = {
   sessions: Map<string, Session>;
   pendingCsrf: Map<string, number>;
   newId: (prefix: string) => string;
+  memory?: MemoryStore;
+  openMemory?: () => Promise<MemoryStore | null>;
 };
 
 export type AdminRequest = {
@@ -42,6 +46,8 @@ export function createAdminRuntime(input: {
   whois: (peer: string) => Promise<unknown>;
   serveStatus: () => Promise<unknown>;
   newId?: (prefix: string) => string;
+  memory?: MemoryStore;
+  openMemory?: () => Promise<MemoryStore | null>;
 }): AdminRuntime {
   return {
     env: input.env,
@@ -53,6 +59,8 @@ export function createAdminRuntime(input: {
     sessions: new Map(),
     pendingCsrf: new Map(),
     newId: input.newId ?? ((prefix) => `${prefix}_${randomUUID()}`),
+    ...(input.memory === undefined ? {} : { memory: input.memory }),
+    ...(input.openMemory === undefined ? {} : { openMemory: input.openMemory }),
   };
 }
 
@@ -68,24 +76,24 @@ export async function handleAdmin(request: AdminRequest, runtime: AdminRuntime):
       return json(403, { error: ADMIN.refused });
     }
     const method = request.method.toUpperCase();
-    if (method === "GET") return readSession(request, runtime);
+    if (method === "GET") return await readSession(request, runtime);
     if (method === "DELETE") return signOut(request, runtime);
     if (method !== "POST") return json(400, { error: ADMIN.refused });
     const parsed = parseBody(request.rawBody);
     if (!parsed.ok) return json(400, { error: ADMIN.refused });
     if (requestsCloudFallback(parsed.body)) return json(400, { error: ADMIN.cloud });
-    if (parsed.body.action === "sign-in") return signIn(request, runtime, parsed.body);
-    return changeState(request, runtime, parsed.body);
+    if (parsed.body.action === "sign-in") return await signIn(request, runtime, parsed.body);
+    return await changeState(request, runtime, parsed.body);
   } catch (error) {
     return json(400, { error: publicError(error, secretValues(request.rawBody, runtime.env)) });
   }
 }
 
-function readSession(request: AdminRequest, runtime: AdminRuntime): AdminResponse {
+async function readSession(request: AdminRequest, runtime: AdminRuntime): Promise<AdminResponse> {
   const session = liveSession(request, runtime);
   if (session === null) return issueCsrf(runtime);
   const state = loadAdminState(runtime.dataDir, dataKeyFromEnv(runtime.env));
-  return json(200, signedInBody(session, state), []);
+  return json(200, signedInBody(session, await visibleState(runtime, state)), []);
 }
 
 async function signIn(request: AdminRequest, runtime: AdminRuntime, body: Record<string, unknown>): Promise<AdminResponse> {
@@ -102,22 +110,29 @@ async function signIn(request: AdminRequest, runtime: AdminRuntime, body: Record
     serveStatus: () => runtime.serveStatus(),
   });
   if (!decision.ok) return json(403, { error: ADMIN.signIn });
-  const state = loadAdminState(runtime.dataDir, dataKeyFromEnv(runtime.env));
+  const state = await visibleState(runtime, loadAdminState(runtime.dataDir, dataKeyFromEnv(runtime.env)));
   const token = csrfToken(request);
   if (token !== null) runtime.pendingCsrf.delete(token);
   const session = createSession(runtime, decision.login);
   return json(200, signedInBody(session, state), [sessionCookie(session.id)]);
 }
 
-function changeState(request: AdminRequest, runtime: AdminRuntime, body: Record<string, unknown>): AdminResponse {
+async function changeState(request: AdminRequest, runtime: AdminRuntime, body: Record<string, unknown>): Promise<AdminResponse> {
   const session = requireSession(request, runtime);
   if (!session.ok) return session.response;
   const key = dataKeyFromEnv(runtime.env);
   const current = loadAdminState(runtime.dataDir, key);
+  const memory = await activeMemory(runtime);
+  if (memory !== undefined && isMemoryAction(body.action)) {
+    const applied = await applyStoredMemory(memory, body);
+    if (!applied.ok) return json(400, { error: applied.error });
+    return json(200, signedInBody(session.session, await overlayMemory(current, memory)));
+  }
   const applied = applyAdminAction(current, body, runtime.newId, hashPairingKey);
   if (!applied.ok) return json(400, { error: applied.error });
   saveAdminState(runtime.dataDir, key, applied.state);
-  return json(200, signedInBody(session.session, applied.state));
+  const view = memory === undefined ? applied.state : await overlayMemory(applied.state, memory);
+  return json(200, signedInBody(session.session, view));
 }
 
 function signOut(request: AdminRequest, runtime: AdminRuntime): AdminResponse {
@@ -208,11 +223,39 @@ function json(status: number, body: unknown, cookies: string[] = []): AdminRespo
   return { status, cookies, body };
 }
 
+async function activeMemory(runtime: AdminRuntime): Promise<MemoryStore | undefined> {
+  if (runtime.memory !== undefined) return runtime.memory;
+  if (runtime.openMemory === undefined) return undefined;
+  const opened = await runtime.openMemory();
+  return opened ?? undefined;
+}
+
+async function visibleState(runtime: AdminRuntime, state: AdminState): Promise<AdminState> {
+  const memory = await activeMemory(runtime);
+  if (memory === undefined) return state;
+  return overlayMemory(state, memory);
+}
+
+async function overlayMemory(state: AdminState, memory: MemoryStore): Promise<AdminState> {
+  const items = await memory.list();
+  return {
+    ...state,
+    memories: items.filter((item) => item.kind === "memory").map((item) => ({ id: item.id, text: item.text })),
+    habits: items.filter((item) => item.kind === "habit").map((item) => ({ id: item.id, text: item.text })),
+  };
+}
+
+function isMemoryAction(action: unknown): boolean {
+  return action === "save-memory" || action === "delete-memory" || action === "save-habit" || action === "delete-habit";
+}
+
 function publicError(error: unknown, secrets: readonly string[]): string {
   const known = error instanceof Error ? error.message : "";
   const safe =
     known === ADMIN.dataKey ||
     known === ADMIN.unreadable ||
+    known === EN.memoryRemote ||
+    known === EN.memoryFailed ||
     known === "Refusing to follow a symlink" ||
     known === "Refusing to write outside the directory"
       ? known
