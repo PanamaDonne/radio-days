@@ -35,6 +35,9 @@ test("unknown arguments and an empty audio device are errors", () => {
 });
 
 test("a bad argument is reported as that fixed line", () => {
+  assert.equal(reportedFailure(new Error(EN.memoryRemote)), EN.memoryRemote);
+  assert.equal(reportedFailure(new Error(EN.memoryFailed)), EN.memoryFailed);
+  assert.equal(reportedFailure(new Error("postgres://radio:secret-db@8.8.8.8/radio_days")), EN.failed);
   assert.equal(reportedFailure(new Error(EN.unknownArg)), EN.unknownArg);
   assert.equal(reportedFailure(new Error(EN.audioMissing)), EN.audioMissing);
   assert.equal(reportedFailure(new Error(EN.serverUnreachable)), EN.serverUnreachable);

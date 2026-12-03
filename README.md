@@ -61,6 +61,10 @@ Requires Node 24.
 
 Machines on the tailnet are managed at https://console.tailscale.com/admin/machines. Reach the admin from a machine on that tailnet with `tailscale serve` (the admin stays on localhost) or by binding the tailnet address. Sign-in is checked on the server with `tailscale whois` or `tailscale serve`. `RADIO_DAYS_ADMIN_ALLOWLIST` is the comma-separated list of user logins. `RADIO_DAYS_ADMIN_HOSTS` is the comma-separated list of tailnet names, such as the MagicDNS name. A request is refused when its Host is not loopback, a Tailscale address, or one of those names, and when its Origin does not match that Host. Another process on the Mac mini can still reach the loopback port. `RADIO_DAYS_ADMIN_DATA_KEY` is the 32-byte key, base64, for the encrypted admin file. There is no cloud fallback. The house server reads the admin pairing hash when a device connects, so a new key replaces the old one without a restart.
 
+## Memory
+
+Long-term memory is Postgres with pgvector on the local home server. Set `RADIO_DAYS_DATABASE_URL` to a `postgres://` address on loopback or the home LAN, and set `RADIO_DAYS_ADMIN_DATA_KEY`. The house server and the web admin enable the vector extension and create the memory table when they start, and both read that database. The database needs pgvector installed. Memory text is encrypted with the admin data key before it is stored. A cloud database address, a public IP, or a name that resolves outside the house is refused and is not contacted. Say “remember that …”, “what do you remember”, “forget …”, or “change the memory … to …”. A habit is stored only after a spoken yes or the consent checkbox in the admin. Deleting a memory in either place removes it from later conversations. Without `RADIO_DAYS_DATABASE_URL`, the admin keeps memories in the encrypted admin file and the voice path does not store them.
+
 ## Checks
 
 - `npm run typecheck`

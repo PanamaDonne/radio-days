@@ -10,8 +10,9 @@ import { parseRadioArgs, reportedFailure } from "./cli.ts";
 import { runDeviceLoop, type ServerFrame } from "./device-loop.ts";
 import { housePairingForServer } from "./admin/store.ts";
 import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseServer } from "./house-server.ts";
+import { openServerMemory } from "./memory/open.ts";
 import { EN } from "./messages.ts";
-import { replyTo } from "./reply.ts";
+import { serverComplete } from "./reply.ts";
 import { startVoice, type VoiceReply } from "./voice-client.ts";
 import { startWake } from "./wake-client.ts";
 import { envForLocalModels } from "./worker-env.ts";
@@ -35,6 +36,13 @@ async function runServer(): Promise<void> {
   const host = process.env.RADIO_DAYS_BIND_HOST ?? "127.0.0.1";
   const port = readPort(process.env.RADIO_DAYS_PORT);
   const voice = await startVoice();
+  let memory: Awaited<ReturnType<typeof openServerMemory>>;
+  try {
+    memory = await openServerMemory(process.env);
+  } catch (error) {
+    voice.stop();
+    throw error;
+  }
   try {
     const house = await startHouseServer({
       host,
@@ -42,7 +50,7 @@ async function runServer(): Promise<void> {
       pairingKey: process.env.RADIO_DAYS_PAIRING_KEY ?? "",
       pairingKeyHashForConnection: housePairingForServer(resolve("data"), process.env),
       transcribe: (pcm) => voice.transcribe(pcm),
-      complete: (command, usedTokens) => replyTo(command, config, usedTokens),
+      complete: serverComplete(config, process.env, memory),
       speak: (text) => voice.speak(text),
     });
     process.stderr.write(`${houseListeningLine(house.url)}\n`);
