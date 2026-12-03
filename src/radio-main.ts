@@ -38,6 +38,7 @@ async function runServer(): Promise<void> {
     const house = await startHouseServer({
       host,
       port,
+      pairingKey: process.env.RADIO_DAYS_PAIRING_KEY ?? "",
       transcribe: (pcm) => voice.transcribe(pcm),
       complete: (command, usedTokens) => replyTo(command, config, usedTokens),
       speak: (text) => voice.speak(text),
@@ -54,9 +55,9 @@ async function runDevice(audioDevice: string | null): Promise<void> {
   const config = loadRuntimeConfig(audioDevice);
   const url = process.env.RADIO_DAYS_SERVER_URL ?? DEFAULT_HOUSE_URL;
   const wake = await startWake();
-  let socket: WebSocket;
+  let socket: Awaited<ReturnType<typeof connectLocalHouse>>;
   try {
-    socket = await connectLocalHouse(url);
+    socket = await connectLocalHouse(url, process.env.RADIO_DAYS_PAIRING_KEY ?? "");
   } catch (error) {
     wake.stop();
     throw error;
@@ -126,7 +127,7 @@ function readPort(value: string | undefined): number {
   return parsed;
 }
 
-function socketFrames(socket: WebSocket): AsyncIterable<ServerFrame> {
+function socketFrames(socket: Awaited<ReturnType<typeof connectLocalHouse>>): AsyncIterable<ServerFrame> {
   const queue = new AsyncQueue<ServerFrame>();
   socket.addEventListener("message", (event) => {
     void textOf(event.data)

@@ -3,7 +3,13 @@ import test from "node:test";
 
 import { WebSocket as WsClient } from "ws";
 
-import { acceptHouseSession, connectLocalHouse, decodeServerFrame, startHouseServer } from "../src/house-server.ts";
+import {
+  acceptHouseSession,
+  admitHouseClient,
+  connectLocalHouse,
+  decodeServerFrame,
+  startHouseServer,
+} from "../src/house-server.ts";
 import { EN } from "../src/messages.ts";
 import { completeChat } from "../src/provider.ts";
 import type { ServerFrame } from "../src/device-loop.ts";
@@ -208,6 +214,7 @@ test("streamed audio reaches the house server and the reply comes back", async (
   const server = await startHouseServer({
     host: "127.0.0.1",
     port: 0,
+    pairingKey: PAIRING_KEY,
     transcribe: async () => "Hey Jarvis, what time is it?",
     complete: async (text) => {
       command = text;
@@ -216,7 +223,7 @@ test("streamed audio reaches the house server and the reply comes back", async (
     speak: async () => ({ pcm: Buffer.from([2, 0, 2, 0]), sampleRateHz: 22_050 }),
   });
   try {
-    const socket = await connectLocalHouse(server.url);
+    const socket = await connectLocalHouse(server.url, PAIRING_KEY);
     const speech = new Promise<string>((resolveSpeech, reject) => {
       const timer = setTimeout(() => reject(new Error("hung")), 2_000);
     socket.addEventListener("message", (event) => {
@@ -239,29 +246,12 @@ test("streamed audio reaches the house server and the reply comes back", async (
   }
 });
 
-function openHouse(url: string, origin: string): Promise<WsClient> {
-  return new Promise((resolveSocket, reject) => {
-    const socket = new WsClient(url, { headers: { Origin: origin } });
-    const timer = setTimeout(() => {
-      socket.terminate();
-      reject(new Error("hung"));
-    }, 2_000);
-    socket.once("open", () => {
-      clearTimeout(timer);
-      resolveSocket(socket);
-    });
-    socket.once("error", () => {
-      clearTimeout(timer);
-      reject(new Error("refused"));
-    });
-  });
-}
-
 test("a browser on another origin gets no transcript and no speech", async () => {
   let heard = 0;
   const server = await startHouseServer({
     host: "127.0.0.1",
     port: 0,
+    pairingKey: PAIRING_KEY,
     transcribe: async () => {
       heard += 1;
       return "what time is it";
@@ -270,21 +260,23 @@ test("a browser on another origin gets no transcript and no speech", async () =>
     speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
   });
   try {
-    for (const origin of ["https://evil.example", "null"]) {
-      const socket = await openHouse(server.url, origin);
-      const closed = new Promise<void>((resolveClosed) => {
-        socket.once("close", () => resolveClosed());
-      });
-      socket.send(audioFrame(tone(2)));
-      socket.send(END);
-      await Promise.race([
-        closed,
-        new Promise<void>((_resolveClosed, reject) => {
-          setTimeout(() => reject(new Error("hung")), 1_000);
-        }),
-      ]);
+    for (const origin of [
+      "https://evil.example",
+      "null",
+      "http://evil.local",
+      "http://localhost.evil.com",
+      "http://192.168.1.20:8097",
+    ]) {
+      assert.equal(await openOutcome(server.url, { Origin: origin }), "denied", origin);
     }
-    const local = await openHouse(server.url, "http://192.168.1.20:8097");
+    const local = new WsClient(server.url, { headers: { "x-radio-days-key": PAIRING_KEY } });
+    await new Promise<void>((resolveOpen, reject) => {
+      const timer = setTimeout(() => reject(new Error("hung")), 2_000);
+      local.once("open", () => {
+        clearTimeout(timer);
+        resolveOpen();
+      });
+    });
     const speech = new Promise<void>((resolveSpeech, reject) => {
       const timer = setTimeout(() => reject(new Error("hung")), 2_000);
       local.on("message", (data: unknown) => {
@@ -299,6 +291,132 @@ test("a browser on another origin gets no transcript and no speech", async () =>
     await speech;
     local.close();
     assert.equal(heard, 1);
+  } finally {
+    await server.close();
+  }
+});
+
+const PAIRING_KEY = "test-pairing-key";
+
+function openOutcome(url: string, headers: Record<string, string>): Promise<"open" | "denied"> {
+  return new Promise((resolveOutcome) => {
+    const socket = new WsClient(url, { headers });
+    const timer = setTimeout(() => {
+      socket.terminate();
+      resolveOutcome("denied");
+    }, 1_000);
+    socket.once("open", () => {
+      clearTimeout(timer);
+      socket.close();
+      resolveOutcome("open");
+    });
+    socket.once("unexpected-response", () => {
+      clearTimeout(timer);
+      socket.terminate();
+      resolveOutcome("denied");
+    });
+    socket.once("error", () => {
+      clearTimeout(timer);
+      resolveOutcome("denied");
+    });
+  });
+}
+
+test("a lookalike web origin is refused before the connection opens", async () => {
+  let heard = 0;
+  const server = await startHouseServer({
+    host: "127.0.0.1",
+    port: 0,
+    pairingKey: PAIRING_KEY,
+    transcribe: async () => {
+      heard += 1;
+      return "secret";
+    },
+    complete: async () => ({ text: "no", calledModel: true, usedTokens: 1 }),
+    speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
+  });
+  try {
+    for (const origin of ["http://localhost.evil.com", "http://evil.local", "https://evil.local:443"]) {
+      const outcome = await openOutcome(server.url, { Origin: origin });
+      assert.equal(outcome, "denied", origin);
+    }
+    const admin = await openOutcome(server.url, { Origin: "http://127.0.0.1:3000" });
+    assert.equal(admin, "open");
+    assert.equal(heard, 0);
+  } finally {
+    await server.close();
+  }
+});
+
+test("a lan client cannot skip the pairing key with a localhost origin", () => {
+  assert.equal(
+    admitHouseClient({
+      origin: "http://localhost",
+      pairingKey: undefined,
+      expectedKey: PAIRING_KEY,
+      remoteAddress: "192.168.1.20",
+    }),
+    false,
+  );
+  assert.equal(
+    admitHouseClient({
+      origin: "http://localhost",
+      pairingKey: undefined,
+      expectedKey: PAIRING_KEY,
+      remoteAddress: "::ffff:192.168.1.20",
+    }),
+    false,
+  );
+  assert.equal(
+    admitHouseClient({
+      origin: "http://localhost",
+      pairingKey: PAIRING_KEY,
+      expectedKey: PAIRING_KEY,
+      remoteAddress: "192.168.1.20",
+    }),
+    true,
+  );
+  assert.equal(
+    admitHouseClient({
+      origin: "http://localhost",
+      pairingKey: undefined,
+      expectedKey: PAIRING_KEY,
+      remoteAddress: "127.0.0.1",
+    }),
+    true,
+  );
+  assert.equal(
+    admitHouseClient({
+      origin: "http://127.0.0.1:3000",
+      pairingKey: undefined,
+      expectedKey: PAIRING_KEY,
+      remoteAddress: "::ffff:127.0.0.1",
+    }),
+    true,
+  );
+});
+
+test("a radio without a pairing key is refused before the connection opens", async () => {
+  let heard = 0;
+  const server = await startHouseServer({
+    host: "127.0.0.1",
+    port: 0,
+    pairingKey: PAIRING_KEY,
+    transcribe: async () => {
+      heard += 1;
+      return "secret";
+    },
+    complete: async () => ({ text: "no", calledModel: true, usedTokens: 1 }),
+    speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
+  });
+  try {
+    const missing = await openOutcome(server.url, {});
+    const wrong = await openOutcome(server.url, { "x-radio-days-key": "other-key" });
+    const paired = await openOutcome(server.url, { "x-radio-days-key": PAIRING_KEY });
+    assert.equal(missing, "denied");
+    assert.equal(wrong, "denied");
+    assert.equal(paired, "open");
+    assert.equal(heard, 0);
   } finally {
     await server.close();
   }
@@ -360,6 +478,7 @@ test("a public house address is refused before any connection", async () => {
       startHouseServer({
         host: "8.8.8.8",
         port: 9,
+        pairingKey: PAIRING_KEY,
         transcribe: async () => {
           throw new Error("transcribe");
         },

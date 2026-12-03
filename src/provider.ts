@@ -1,4 +1,13 @@
-import { isLocalModelBaseUrl } from "./local-url.ts";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+
+import {
+  hostNeedsResolution,
+  isLocalModelBaseUrl,
+  normalizeHost,
+  resolvedAddressesAreLocal,
+  resolvedAddressesAreLoopback,
+} from "./local-url.ts";
 import { scrubError } from "./secrets.ts";
 import { EN } from "./messages.ts";
 
@@ -13,7 +22,13 @@ export type ChatInput = {
   tokenCap: number;
   usedTokens: number;
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response>;
+  lookupHost?: (hostname: string) => Promise<readonly string[]>;
 };
+
+async function defaultLookup(hostname: string): Promise<readonly string[]> {
+  const records = await lookup(hostname, { all: true, verbatim: true });
+  return records.map((record) => record.address);
+}
 
 export type ChatResult = {
   calledModel: boolean;
@@ -58,7 +73,28 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
   endpoint.username = "";
   endpoint.password = "";
 
+  let addresses: readonly string[];
+  if (hostNeedsResolution(endpoint.hostname)) {
+    try {
+      addresses = await (input.lookupHost ?? defaultLookup)(endpoint.hostname);
+    } catch {
+      return { ...idle, text: EN.modelRemote };
+    }
+    if (!resolvedAddressesAreLocal(addresses)) {
+      return { ...idle, text: EN.modelRemote };
+    }
+    const pinned = addresses[0];
+    if (pinned === undefined) return { ...idle, text: EN.modelRemote };
+    endpoint.hostname = isIP(pinned) === 6 ? `[${pinned}]` : pinned;
+  } else {
+    addresses = [normalizeHost(endpoint.hostname)];
+  }
+
   const apiKey = input.apiKey.trim();
+  if (apiKey.length > 0 && endpoint.protocol !== "https:" && !resolvedAddressesAreLoopback(addresses)) {
+    return { ...idle, text: EN.keyOnLan };
+  }
+
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (apiKey.length > 0) headers.authorization = `Bearer ${apiKey}`;
 
@@ -72,11 +108,20 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
         messages,
         max_tokens: reserve,
       }),
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
     });
   } catch (error) {
     throw scrubError(error, [input.apiKey], EN.failed);
+  }
+
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel().catch(() => undefined);
+    return { ...idle, text: EN.modelRemote };
+  }
+  if (response.url !== "" && !isLocalModelBaseUrl(response.url)) {
+    await response.body?.cancel().catch(() => undefined);
+    return { ...idle, text: EN.modelRemote };
   }
 
   if (!response.ok) {

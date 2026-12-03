@@ -37,6 +37,20 @@ jobs:
       - name: Test
         run: npm run test
 
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install from the README on a clean checkout
+        run: node --experimental-strip-types src/readme-install.ts
+
   secrets:
     runs-on: ubuntu-latest
     steps:

@@ -32,7 +32,7 @@ export RADIO_DAYS_MODEL=qwen2.5:7b
 npm run server
 ```
 
-`RADIO_DAYS_PROVIDER_BASE_URL` must be loopback or the home LAN. An https cloud URL or a public IP is refused and is not called. Choose the model with `RADIO_DAYS_MODEL`. An optional key in `RADIO_DAYS_API_KEY` is sent there, as a bearer token, only when the address is local. The house server listens on `ws://127.0.0.1:8097`.
+`RADIO_DAYS_PROVIDER_BASE_URL` must be loopback or the home LAN. An https cloud URL or a public IP is refused and is not called. A name such as localhost or a .local name is used only when every address it resolves to is loopback or on the home LAN. The call goes to that resolved address. A redirect is not followed. Choose the model with `RADIO_DAYS_MODEL`. An optional key in `RADIO_DAYS_API_KEY` is sent there, as a bearer token, only when the address is local. On loopback the token stays on this machine. On the home LAN the address must be https, so the token is encrypted on the network. The house server listens on `ws://127.0.0.1:8097`.
 
 In a second terminal, from the same directory:
 
@@ -41,7 +41,9 @@ export PATH="$PWD/.venv/bin:$PATH"
 npm run radio
 ```
 
-`audioDevice` in `radio-days.config.json` stays `default`, which is the Mac’s current microphone and speaker. The radio listens with microWakeWord for the ready-made English wake word “Hey Jarvis”. Say that, then a short question. Audio streams to the house server, the server answers in English, and the Mac speaker plays the reply. This house server is a bench prototype: it has no pairing and no TLS, so it listens on loopback unless `RADIO_DAYS_BIND_HOST` is set to another local address.
+`audioDevice` in `radio-days.config.json` stays `default`, which is the Mac’s current microphone and speaker. The radio listens with microWakeWord for the ready-made English wake word “Hey Jarvis”. Say that, then a short question. Audio streams to the house server, the server answers in English, and the Mac speaker plays the reply. Set the same `RADIO_DAYS_PAIRING_KEY` for `npm run server` and `npm run radio`. The key is not stored in the repo. The house server accepts a paired radio, or a browser on localhost. A page from another host, including a lookalike such as localhost.evil.com or evil.local, is refused before the connection opens. There is no TLS on this bench server, so it listens on loopback unless `RADIO_DAYS_BIND_HOST` is set to another local address.
+
+Downloaded models are checked against their sha256 before use. rhasspy/piper-voices (`en_US-amy-medium`) is MIT, piper-tts 1.8.0 is GPL-3.0-or-later, faster-whisper 1.2.1 and Systran/faster-whisper-base.en are MIT, and pymicro-wakeword 2.5.0 is Apache-2.0. The amy model card points at MycroftAI/mimic3-voices for the dataset and does not name a separate voice licence.
 
 The builtin Hey Jarvis model averages 5 windows and reports one probability. The radio wakes only when that probability is above 0.97. Audio the radio itself is playing is not scored, so the wake phrase in its own reply does not wake it.
 
