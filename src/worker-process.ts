@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 
-import { envForLocalModels } from "./worker-env.ts";
+import { envForSpeechWorker } from "./worker-env.ts";
 
 export function pythonBin(exists: (path: string) => boolean = existsSync, cwd = process.cwd()): string {
   const local = resolve(cwd, ".venv/bin/python3");
@@ -36,10 +36,13 @@ export class LineQueue {
   }
 }
 
-export function spawnWorker(script: string): { child: ChildProcess; lines: LineQueue } {
+export function spawnWorker(
+  script: string,
+  overlay: NodeJS.ProcessEnv = {},
+): { child: ChildProcess; lines: LineQueue } {
   const child = spawn(pythonBin(), [script], {
     stdio: ["pipe", "pipe", "pipe"],
-    env: envForLocalModels(process.env),
+    env: envForSpeechWorker(process.env, overlay),
   });
   return { child, lines: new LineQueue(child) };
 }

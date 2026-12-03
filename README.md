@@ -33,6 +33,8 @@ npm run server
 
 `RADIO_DAYS_PROVIDER_BASE_URL` must be loopback or the home LAN. An https cloud URL or a public IP is refused and is not called. A name such as localhost or a .local name is used only when every address it resolves to is loopback or on the home LAN. The call goes to that resolved address. A redirect is not followed. Choose the model with `RADIO_DAYS_MODEL`. An optional key in `RADIO_DAYS_API_KEY` is sent there, as a bearer token, only when the address is local. On loopback the token stays on this machine. On the home LAN the address must be https, so the token is encrypted on the network. The house server listens on `ws://127.0.0.1:8097`.
 
+Speech defaults to Piper with the English voice `en_US-amy-medium`, inside the voice process on this machine. Set `RADIO_DAYS_TTS=kokoro` and `RADIO_DAYS_TTS_BASE_URL` to a Kokoro server on loopback or the home LAN to use Kokoro instead. The Kokoro voice is `af_heart` unless `RADIO_DAYS_TTS_VOICE` names another English Kokoro voice. An https cloud URL or a public IP is refused and is not called. A name such as localhost or a .local name is used only when every address it resolves to is loopback or on the home LAN. A redirect is not followed. An optional key in `RADIO_DAYS_TTS_API_KEY` is sent there, as a bearer token, only when the address is local. On the home LAN that address must be https. The web admin does not choose the speech provider.
+
 In a second terminal, from the same directory:
 
 ```sh

@@ -5,12 +5,25 @@ const HIDDEN_FROM_LOCAL_MODELS = [
   "RADIO_DAYS_ADMIN_DATA_KEY",
   "RADIO_DAYS_ADMIN_ALLOWLIST",
   "RADIO_DAYS_DATABASE_URL",
+  "RADIO_DAYS_TTS_API_KEY",
+  "RADIO_DAYS_TTS_BASE_URL",
 ] as const;
+
+const SPEECH_WORKER_KEYS = ["RADIO_DAYS_TTS", "RADIO_DAYS_TTS_VOICE"] as const;
 
 export function envForLocalModels(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const copy: NodeJS.ProcessEnv = { ...env };
   for (const name of HIDDEN_FROM_LOCAL_MODELS) {
     delete copy[name];
+  }
+  return copy;
+}
+
+export function envForSpeechWorker(env: NodeJS.ProcessEnv, overlay: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  const copy = envForLocalModels(env);
+  for (const key of SPEECH_WORKER_KEYS) {
+    const value = overlay[key];
+    if (typeof value === "string" && value.length > 0) copy[key] = value;
   }
   return copy;
 }

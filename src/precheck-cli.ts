@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { readProcessCgroupLimits } from "./cgroup.ts";
 import { buildPrecheckReport } from "./precheck.ts";
 import { EN } from "./messages.ts";
+import { PIPER_ENGLISH_VOICE } from "./speech.ts";
 import { envForLocalModels } from "./worker-env.ts";
 import { HEY_JARVIS_TRACE, hear } from "./wake.ts";
 
@@ -47,6 +48,8 @@ function offlineEnv(): NodeJS.ProcessEnv {
   env.HF_HUB_OFFLINE = "1";
   env.HF_HUB_DISABLE_TELEMETRY = "1";
   env.TRANSFORMERS_OFFLINE = "1";
+  env.RADIO_DAYS_TTS = "piper";
+  env.RADIO_DAYS_TTS_VOICE = PIPER_ENGLISH_VOICE;
   return env;
 }
 

@@ -13,7 +13,7 @@ import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseSer
 import { openServerMemory } from "./memory/open.ts";
 import { EN } from "./messages.ts";
 import { serverComplete } from "./reply.ts";
-import { startVoice, type VoiceReply } from "./voice-client.ts";
+import { openHouseVoice, type VoiceReply } from "./voice-client.ts";
 import { startWake } from "./wake-client.ts";
 import { envForLocalModels } from "./worker-env.ts";
 
@@ -35,7 +35,13 @@ async function runServer(): Promise<void> {
   const config = loadRuntimeConfig(null);
   const host = process.env.RADIO_DAYS_BIND_HOST ?? "127.0.0.1";
   const port = readPort(process.env.RADIO_DAYS_PORT);
-  const voice = await startVoice();
+  const opened = await openHouseVoice(process.env);
+  if (!opened.ok) {
+    process.stderr.write(`${opened.text}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  const voice = opened.voice;
   let memory: Awaited<ReturnType<typeof openServerMemory>>;
   try {
     memory = await openServerMemory(process.env);
