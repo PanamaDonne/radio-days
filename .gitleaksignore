@@ -4,3 +4,4 @@
 62a563d922a3839bd2c49247b43516661eb3b27d:test/providers.test.ts:generic-api-key:989
 # Whisper tokenizer.json sha256, not an API key
 57e2fa04d8769d43e70ced77812aa4bb71f4fe67:src/model-checksum.ts:generic-api-key:13
+34e245a6812647addac8d287e54019b0d4bb8790:src/model-checksum.ts:generic-api-key:13
