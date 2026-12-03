@@ -13,15 +13,21 @@ test("the local voice process does not receive the API key", () => {
     RADIO_DAYS_API_KEY: "fake-key",
     RADIO_DAYS_PAIRING_KEY: "pairing-key",
     RADIO_DAYS_PROVIDER_BASE_URL: "https://chat.example/v1",
+    RADIO_DAYS_ADMIN_DATA_KEY: "admin-data-key",
+    RADIO_DAYS_ADMIN_ALLOWLIST: "person@example.com",
     PATH: "/usr/bin",
   });
 
   assert.equal(child.RADIO_DAYS_API_KEY, undefined);
   assert.equal(child.RADIO_DAYS_PAIRING_KEY, undefined);
   assert.equal(child.RADIO_DAYS_PROVIDER_BASE_URL, undefined);
+  assert.equal(child.RADIO_DAYS_ADMIN_DATA_KEY, undefined);
+  assert.equal(child.RADIO_DAYS_ADMIN_ALLOWLIST, undefined);
   assert.equal(child.PATH, "/usr/bin");
   assert.equal(JSON.stringify(child).includes("fake-key"), false);
   assert.equal(JSON.stringify(child).includes("pairing-key"), false);
+  assert.equal(JSON.stringify(child).includes("admin-data-key"), false);
+  assert.equal(JSON.stringify(child).includes("person@example.com"), false);
 });
 
 function sourceFiles(dir: string): string[] {

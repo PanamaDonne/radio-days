@@ -3,6 +3,7 @@ import type { IncomingMessage } from "node:http";
 
 import { WebSocketServer, WebSocket as HouseSocket } from "ws";
 
+import { presentedKeyMatches } from "./admin/crypto.ts";
 import { answerUtterance } from "./answer.ts";
 import { isSilence } from "./audio.ts";
 import { AsyncQueue } from "./async-queue.ts";
@@ -47,13 +48,22 @@ export function admitHouseClient(input: {
   origin: string | string[] | undefined;
   pairingKey: string | string[] | undefined;
   expectedKey: string;
+  pairingKeyHash?: string | null;
   remoteAddress: string | undefined;
 }): boolean {
   if (Array.isArray(input.origin) || Array.isArray(input.pairingKey)) return false;
   const presented = input.pairingKey ?? "";
-  if (!isLoopbackPeer(input.remoteAddress) && !pairingKeysMatch(presented, input.expectedKey)) return false;
+  const keyOk = acceptsPresentedKey(presented, input.expectedKey, input.pairingKeyHash);
+  if (!isLoopbackPeer(input.remoteAddress) && !keyOk) return false;
   if (input.origin !== undefined) return isHouseAdminOrigin(input.origin);
-  return pairingKeysMatch(presented, input.expectedKey);
+  return keyOk;
+}
+
+function acceptsPresentedKey(presented: string, expectedKey: string, pairingKeyHash: string | null | undefined): boolean {
+  if (pairingKeyHash !== undefined && pairingKeyHash !== null && pairingKeyHash.length > 0) {
+    return presentedKeyMatches(presented, pairingKeyHash);
+  }
+  return pairingKeysMatch(presented, expectedKey);
 }
 
 export function decodeDeviceFrame(raw: string): DeviceFrame | null {
@@ -212,6 +222,7 @@ export async function startHouseServer(input: {
   host: string;
   port: number;
   pairingKey: string;
+  pairingKeyHash?: string | null;
   transcribe: (pcm: Buffer) => Promise<string>;
   complete: (command: string, usedTokens: number) => Promise<Reply>;
   speak: (text: string) => Promise<{ pcm: Buffer; sampleRateHz: number }>;
@@ -229,6 +240,7 @@ export async function startHouseServer(input: {
         origin: info.req.headers.origin,
         pairingKey: info.req.headers["x-radio-days-key"],
         expectedKey: input.pairingKey,
+        pairingKeyHash: input.pairingKeyHash,
         remoteAddress: info.req.socket.remoteAddress,
       }),
   });
@@ -246,6 +258,7 @@ export async function startHouseServer(input: {
         origin: request.headers.origin,
         pairingKey: request.headers["x-radio-days-key"],
         expectedKey: input.pairingKey,
+        pairingKeyHash: input.pairingKeyHash,
         remoteAddress: request.socket.remoteAddress,
       })
     ) {

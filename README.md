@@ -55,6 +55,12 @@ After “Hey Jarvis” the radio waits at most ten seconds and sends at most one
 
 Requires Node 24.
 
+## Web admin
+
+`npm run admin` serves the web admin on the local home server. It listens on `127.0.0.1` unless `RADIO_DAYS_ADMIN_HOST` is a Tailscale address. It does not listen on the LAN, and Tailscale Funnel is refused.
+
+Machines on the tailnet are managed at https://console.tailscale.com/admin/machines. Reach the admin from a machine on that tailnet with `tailscale serve` (the admin stays on localhost) or by binding the tailnet address. Sign-in is checked on the server with `tailscale whois` or `tailscale serve`. `RADIO_DAYS_ADMIN_ALLOWLIST` is the comma-separated list of user logins. `RADIO_DAYS_ADMIN_DATA_KEY` is the 32-byte key, base64, for the encrypted admin file. There is no cloud fallback.
+
 ## Checks
 
 - `npm run typecheck`

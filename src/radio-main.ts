@@ -8,6 +8,8 @@ import { captureCommand, playbackCommand, watchMicrophone, whenPlayerExits } fro
 import { HOUSE_PORT, DEFAULT_HOUSE_URL, loadConfigFile, resolveConfig, type RadioConfig } from "./config.ts";
 import { parseRadioArgs, reportedFailure } from "./cli.ts";
 import { runDeviceLoop, type ServerFrame } from "./device-loop.ts";
+import { dataKeyFromEnv } from "./admin/crypto.ts";
+import { pairingHashForHouse } from "./admin/store.ts";
 import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseServer } from "./house-server.ts";
 import { EN } from "./messages.ts";
 import { replyTo } from "./reply.ts";
@@ -39,6 +41,7 @@ async function runServer(): Promise<void> {
       host,
       port,
       pairingKey: process.env.RADIO_DAYS_PAIRING_KEY ?? "",
+      pairingKeyHash: pairingHashForHouse(resolve("data"), dataKeyFromEnv(process.env)),
       transcribe: (pcm) => voice.transcribe(pcm),
       complete: (command, usedTokens) => replyTo(command, config, usedTokens),
       speak: (text) => voice.speak(text),
