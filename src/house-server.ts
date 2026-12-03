@@ -36,14 +36,23 @@ export function isHouseAdminOrigin(origin: string): boolean {
   return resolvedAddressesAreLoopback([host]);
 }
 
+function isLoopbackPeer(address: string | undefined): boolean {
+  if (address === undefined) return false;
+  const host = normalizeHost(address);
+  const mapped = host.startsWith("::ffff:") ? host.slice("::ffff:".length) : host;
+  return resolvedAddressesAreLoopback([mapped]);
+}
+
 export function admitHouseClient(input: {
   origin: string | string[] | undefined;
   pairingKey: string | string[] | undefined;
   expectedKey: string;
+  remoteAddress: string | undefined;
 }): boolean {
   if (Array.isArray(input.origin) || Array.isArray(input.pairingKey)) return false;
-  if (input.origin !== undefined) return isHouseAdminOrigin(input.origin);
   const presented = input.pairingKey ?? "";
+  if (!isLoopbackPeer(input.remoteAddress) && !pairingKeysMatch(presented, input.expectedKey)) return false;
+  if (input.origin !== undefined) return isHouseAdminOrigin(input.origin);
   return pairingKeysMatch(presented, input.expectedKey);
 }
 
@@ -220,6 +229,7 @@ export async function startHouseServer(input: {
         origin: info.req.headers.origin,
         pairingKey: info.req.headers["x-radio-days-key"],
         expectedKey: input.pairingKey,
+        remoteAddress: info.req.socket.remoteAddress,
       }),
   });
   await new Promise<void>((resolveReady, reject) => {
@@ -236,6 +246,7 @@ export async function startHouseServer(input: {
         origin: request.headers.origin,
         pairingKey: request.headers["x-radio-days-key"],
         expectedKey: input.pairingKey,
+        remoteAddress: request.socket.remoteAddress,
       })
     ) {
       socket.close();

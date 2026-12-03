@@ -3,7 +3,13 @@ import test from "node:test";
 
 import { WebSocket as WsClient } from "ws";
 
-import { acceptHouseSession, connectLocalHouse, decodeServerFrame, startHouseServer } from "../src/house-server.ts";
+import {
+  acceptHouseSession,
+  admitHouseClient,
+  connectLocalHouse,
+  decodeServerFrame,
+  startHouseServer,
+} from "../src/house-server.ts";
 import { EN } from "../src/messages.ts";
 import { completeChat } from "../src/provider.ts";
 import type { ServerFrame } from "../src/device-loop.ts";
@@ -340,6 +346,54 @@ test("a lookalike web origin is refused before the connection opens", async () =
   } finally {
     await server.close();
   }
+});
+
+test("a lan client cannot skip the pairing key with a localhost origin", () => {
+  assert.equal(
+    admitHouseClient({
+      origin: "http://localhost",
+      pairingKey: undefined,
+      expectedKey: PAIRING_KEY,
+      remoteAddress: "192.168.1.20",
+    }),
+    false,
+  );
+  assert.equal(
+    admitHouseClient({
+      origin: "http://localhost",
+      pairingKey: undefined,
+      expectedKey: PAIRING_KEY,
+      remoteAddress: "::ffff:192.168.1.20",
+    }),
+    false,
+  );
+  assert.equal(
+    admitHouseClient({
+      origin: "http://localhost",
+      pairingKey: PAIRING_KEY,
+      expectedKey: PAIRING_KEY,
+      remoteAddress: "192.168.1.20",
+    }),
+    true,
+  );
+  assert.equal(
+    admitHouseClient({
+      origin: "http://localhost",
+      pairingKey: undefined,
+      expectedKey: PAIRING_KEY,
+      remoteAddress: "127.0.0.1",
+    }),
+    true,
+  );
+  assert.equal(
+    admitHouseClient({
+      origin: "http://127.0.0.1:3000",
+      pairingKey: undefined,
+      expectedKey: PAIRING_KEY,
+      remoteAddress: "::ffff:127.0.0.1",
+    }),
+    true,
+  );
 });
 
 test("a radio without a pairing key is refused before the connection opens", async () => {
