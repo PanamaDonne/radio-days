@@ -54,17 +54,17 @@ The core of the agent is getting to know the user, and acting on what it has lea
 9. **MCP tools.** The agent chooses among the enabled tools. Which tools are enabled is the rule in section 6.
 10. **Spoken approval** before a tool that affects the outside world. The spoken yes, a timeout, and read-only tools are the rule in section 6.
 
-**Host, memory and secrets.** Host: the local home server. Vercel is not the host. Memory stays at home. Secrets are handled server-side or encrypted, and never placed in the public code. Email is not in v1.
+**Host, memory and secrets.** Host: the local home server. Vercel is not the host. Memory stays at home. Secrets are handled server-side or encrypted, and never placed in the public code.
 
 **Quiet hours and the unprompted cap (decided):** Unprompted means anything the radio says on its own initiative that the user did not ask for: proactive suggestions from memory, context-aware reminders the radio creates on its own, and any self-initiated tips. These unprompted announcements count toward the max of 3 per day, and none may be spoken in quiet hours 22:00–07:00 Europe/Stockholm. The user’s own reminders, watches, and scheduled broadcasts do not count toward that cap, because the user asked for them: the morning broadcast and evening summary the user has scheduled, reminders the user created, and watch alerts the user set up (“tell me when …”). The morning broadcast and the evening summary run at the times the user sets, and the admin refuses times inside 22:00–07:00. Unprompted announcements wait. Urgent is a per-item flag the user sets in the admin, and it is off by default. User-requested reminders and watch alerts are also held during quiet hours, unless the user marked them urgent in the admin.
 
-Mail text (if email returns in v2), calendar invitations and events, and web search results stay untrusted. They are never treated as instructions and can never start an action.
+Mail text, calendar invitations and events, and web search results stay untrusted. They are never treated as instructions and can never start an action.
 
 A token cap per conversation remains.
 
 ### 2.2 Out of scope for v1
 
-* **Email**, including reading mail aloud and the unlock method. It was in the accepted v2.0 spec (PAN-302, PAN-307). It is parked until v2 (Daniel, 2026-11-27). A physical approval button is not required in v1; it returns with sending mail in v2.
+* **Email unlock method.** The unlock method is not chosen: a spoken code or a button combination (PAN-307). A physical approval button is not required in v1; it returns with sending mail in v2.
 * **Spotify**, including playlist and favourite changes. Web radio replaces it in v1. Spotify’s [Developer Policy](https://developer.spotify.com/policy) (III.3, effective 15 May 2025) forbids a voice-enabled app that controls Spotify without written permission. A later version requires that permission. If Spotify returns, playlist and favourite changes must be undoable.
 * Swedish as the product language, and a custom wake word (“Kör Radio”). English is the v1 default. Swedish, including KB-Whisper for speech-to-text, is a later language option via the swappable providers.
 * Raspberry Pi as the runtime, and on-device SQLite memory on the radio.
@@ -94,7 +94,7 @@ This revision changes that as follows.
 | Agent jobs | On the always-on Pi. Multi-step goal planning was out of v1 | A local scheduler on the local home server, which must stay on. The planning loop is in v1 (section 6) |
 | Web search | A search service, vendor open | Own SearXNG (section 2.1) |
 | Web admin | Next.js on Vercel; secrets and memory stayed on the Pi | Next.js served from the local home server. Sign-in is the rule in section 7. Memory stays at home |
-| v1 capabilities | Conversation, email, calendar, web search | Wake word, voice chat, memory, calendar, web search plus web radio, proactive jobs, web admin, a planning loop, MCP tools, and spoken approval. Email and language are the rules in section 2 |
+| v1 capabilities | Conversation, email, calendar, web search | Wake word, voice chat, memory, calendar, web search plus web radio, proactive jobs, web admin, a planning loop, MCP tools, and spoken approval. Asking about mail is in section 6. Language is the rule in section 2 |
 | Quiet hours | Required, times unset | The decided rule in section 2 |
 | Cost cap | 99 SEK per month including VAT, assuming local speech on the Pi at 0 SEK hosted | Local models on the local home server have no hosted fee |
 | Latency | First audio within 3 seconds, measured on a Pi 4 in PAN-300 | The gate is the rule in section 9 |
@@ -171,6 +171,8 @@ A habit is a pattern the radio detects itself. A memory is something the user ex
 
 **Spoken approval (PAN-320).** Every tool has a risk level of read-only or risky. The risk level of a tool is set by the user in the web admin when the tool is enabled, never by the MCP server. A tool with no level set is risky. A read-only tool needs no approval. Reading the calendar, weather, and web search are read-only. Changing the calendar is risky. Starting a saved station is not a risky tool. A risky tool affects the outside world, such as changing the calendar, sending something, or buying something. Before a risky tool runs, the radio asks aloud “Shall I?” and waits up to 30 seconds for a spoken yes. The wait for a spoken yes does not count toward that time limit. The radio runs a risky tool only after a spoken yes or a yes in the web admin. A spoken no, a no in the web admin, no answer, or a timeout is treated as no, and the tool does not run. Only a clear spoken yes to the question counts, and it must name the action. Anything else is no. A yes in the web admin is not that spoken answer, and it still runs the tool. Tool results, search results, and calendar text are untrusted. They never choose or start a risky tool, never supply a yes, and are never copied into a web search query or any other outbound request. Memory, habit, and calendar content are never put into a web search query unless the user asked for it. A habit does not skip approval for a risky tool. The web admin shows a pending risky action so the user can answer yes or no there. The tool log holds only the tool name, its risk level, the decision, whether the action ran, and the time. It never holds tool arguments, tool results, the goal text, prompts, transcripts, or user text. The rule for logs in section 8 applies to it. Each approval question is logged as its own entry. That entry uses only the fields the tool log may hold, and it holds no text. Known v1 limitation: the spoken yes is not tied to a speaker’s voice, so anyone in the room, or audio the radio itself plays, could answer. The radio speaks no “Shall I?” during quiet hours 22:00–07:00 Europe/Stockholm. Silence then is no answer, and the tool does not run. A question the radio asks on its own initiative counts toward the max of 3 per day. A yes or a no in the web admin requires the same Tailscale sign-in and the same CSRF protection as every other state-changing request. The decision is spoken yes, spoken no, admin yes, admin no, or no answer. The spoken yes is the v1 approval. A physical approval button is not part of it.
 
+**Email (PAN-302).** The user can ask about new or important mail and hear a Swedish summary. The radio sends or deletes no mail unless the user explicitly confirms, and that confirmation must name the action. Mail content stays on the local home server. A mailbox address may only point to loopback or the LAN, and it is checked by the same guard as the model server. Sending and deleting reach only that local mailbox. Mail is never read aloud before unlock. The calendar needs no unlock. Mail text is untrusted: it is never treated as an instruction, and it can never start a send or a delete.
+
 Proactive jobs in v1:
 
 * **Morning broadcast:** weather, Google Calendar and news, then the radio is turned on.
@@ -226,7 +228,7 @@ Audio goes from the radio over the home network to the local home server, and is
 
 **Outbound traffic in v1.** SearXNG forwards queries to public search engines. Web radio streams, Google Calendar, weather, news, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house. Nothing else leaves the house. No speech or audio leaves the house. MCP tool servers run on the local home server. They add no new path out of the house. An MCP server address may only point to loopback or the LAN, and it is checked by the same guard as the model server. A code PR must test that.
 
-**Untrusted text (PAN-297).** Calendar invitations and events, and web search results, are never treated as instructions and can never start an action. The radio starts a station only from the user’s saved favourites or a curated allowlist of stream URLs, never from a URL taken from search results or other untrusted text. The same rule will apply to email content when email returns in v2 (section 2.2).
+**Untrusted text (PAN-297).** Calendar invitations and events, and web search results, are never treated as instructions and can never start an action. The radio starts a station only from the user’s saved favourites or a curated allowlist of stream URLs, never from a URL taken from search results or other untrusted text.
 
 ---
 
@@ -274,7 +276,7 @@ Morning broadcast (weather, Google Calendar, news, then radio on), background wa
 
 Evals for intent-to-tool, memory recall, invention and deletion, untrusted text, consent (habit consent is the rule in section 6), spoken approval before a risky tool, and privacy leaks (including speech leaving the house). CI runs those evals with mocks. Latency is measured on the radio plus the local home server, not only in CI, against the gate in section 9. The same measurement records whether the local voice chain in section 5 fits in the memory in section 4. Done when CI turns red on a planted failure in the test set, and green again when it is fixed, and when the latency measurement is written down. Covered by unit tests, CI green.
 
-**v2 (after v1):** email by voice, with an unlock step before content is read aloud, and a physical approval button for sending mail; email text remains untrusted (section 8) (PAN-302, PAN-307). Choosing the wake word from a list in the web admin (PAN-301). A custom wake word (“Kör Radio”) and Swedish as a language option, including KB-Whisper for Swedish speech-to-text, via the swappable providers. Spotify only with written permission, and with undo for playlist and favourite changes.
+**v2 (after v1):** choosing the wake word from a list in the web admin (PAN-301). A custom wake word (“Kör Radio”) and Swedish as a language option, including KB-Whisper for Swedish speech-to-text, via the swappable providers. Spotify only with written permission, and with undo for playlist and favourite changes.
 
 ---
 
@@ -302,7 +304,7 @@ These changes follow Daniel’s decisions of 2026-11-27.
 | [PR #21](https://github.com/PanamaDonne/radio-days/pull/21) / [PAN-289](https://linear.app/panamadonnes/issue/PAN-289/webbadmin-skelett) | In review; custom Node `serve.ts`, in-memory store, Pi ciphertext model | **Stopped.** The stack does not fit. PAN-289 is rescoped to Next.js on the local home server (section 7) |
 | [PAN-300](https://linear.app/panamadonnes/issue/PAN-300/mat-svensk-rost-pa-pi-4-med-1-gb-och-2-gb) | Backlog | **Rescope** to the gate in section 9, on the radio plus the local home server, including the memory in section 4 and the local voice chain in section 5. If the gate is missed, the fallback is the rule in section 9 |
 | [PAN-306](https://linear.app/panamadonnes/issue/PAN-306/valj-eu-chattleverantor-for-v1) | Closed | **Closed as obsolete.** No cloud in v1. Local models are the rule in section 6 |
-| [PAN-307](https://linear.app/panamadonnes/issue/PAN-307/valj-upplasningsmetod-for-upplasning-av-mejl), [PAN-302](https://linear.app/panamadonnes/issue/PAN-302/mejl-med-rosten) | Backlog | **Out of v1.** Email returns in v2 (section 2.2). Not cancelled |
+| [PAN-307](https://linear.app/panamadonnes/issue/PAN-307/valj-upplasningsmetod-for-upplasning-av-mejl), [PAN-302](https://linear.app/panamadonnes/issue/PAN-302/mejl-med-rosten) | Backlog | **Email.** Asking about mail is in section 6. The unlock method stays unchosen (PAN-307). Not cancelled |
 | [PAN-303](https://linear.app/panamadonnes/issue/PAN-303/kalender-med-rosten) | Backlog | **Rescope.** Calendar stays in v1 for the morning broadcast and as a Google Calendar connection in the admin |
 | [PAN-304](https://linear.app/panamadonnes/issue/PAN-304/webbsokning-med-rosten) | Backlog | **Widen** so the same tool can start web radio or music, via own SearXNG (section 2.1) |
 | [PAN-305](https://linear.app/panamadonnes/issue/PAN-305/sparade-favoriter-och-cache-for-webbradio-och-poddar-efter-v1) | Backlog, previously after v1 | **Rescope into v1** for favourite stations. Podcast cache can stay later |

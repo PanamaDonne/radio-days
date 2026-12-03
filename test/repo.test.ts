@@ -455,8 +455,16 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(privacy, "A backup of memory is encrypted.");
   says(privacy, "No unencrypted copy of memory is kept off the local home server.");
   says(milestone1, "A token cap is in place.");
-  says(v1Scope, "Email is not in v1.");
-  says(later, "It is parked until v2 (Daniel, 2026-11-27).");
+  says(later, "The unlock method is not chosen: a spoken code or a button combination (PAN-307).");
+  says(later, "A physical approval button is not required in v1; it returns with sending mail in v2.");
+  says(agent, "The user can ask about new or important mail and hear a Swedish summary.");
+  says(agent, "The radio sends or deletes no mail unless the user explicitly confirms, and that confirmation must name the action.");
+  says(agent, "Mail content stays on the local home server.");
+  says(agent, "A mailbox address may only point to loopback or the LAN, and it is checked by the same guard as the model server.");
+  says(agent, "Sending and deleting reach only that local mailbox.");
+  says(agent, "Mail is never read aloud before unlock.");
+  says(agent, "The calendar needs no unlock.");
+  says(agent, "Mail text is untrusted: it is never treated as an instruction, and it can never start a send or a delete.");
   says(
     preamble,
     "Status: proposed. Direction decided by Daniel Hansson 2026-11-27; this spec becomes accepted when Daniel merges this PR.",

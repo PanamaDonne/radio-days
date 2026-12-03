@@ -1,6 +1,8 @@
 import type { RadioConfig } from "./config.ts";
+import { answerEmail, interpretEmail, openEmailSession, releasePendingMail, type EmailSession } from "./email.ts";
+import { EN } from "./messages.ts";
 import { answerWithMemory, type MemorySession } from "./memory/voice.ts";
-import { guardSpokenTurn, type SpeechHop } from "./privacy-gate.ts";
+import { guardSpokenTurn, speechLeavesHouse, type SpeechHop } from "./privacy-gate.ts";
 import { completeChat } from "./provider.ts";
 import { speechForTurn } from "./speech.ts";
 
@@ -8,6 +10,7 @@ export type ReplyGate = {
   enabledTools?: readonly string[];
   speech?: SpeechHop;
   searchQuery?: (utterance: string, memories: readonly string[]) => string;
+  email?: EmailSession;
 };
 
 export async function replyTo(
@@ -21,6 +24,14 @@ export async function replyTo(
 ): Promise<{ text: string; calledModel: boolean; usedTokens: number }> {
   const speech = speechForTurn(env, gate.speech);
   if (!speech.ok) return { text: speech.text, calledModel: false, usedTokens };
+  if (speechLeavesHouse(speech.hop)) return { text: EN.speechRemote, calledModel: false, usedTokens };
+  const mail = interpretEmail(command, gate.email?.pending ?? null);
+  if (mail.type === "none") {
+    if (gate.email !== undefined) releasePendingMail(gate.email);
+  } else {
+    const email = gate.email ?? openEmailSession(env, fetchImpl);
+    return answerEmail({ command: mail, usedTokens, session: email });
+  }
   const guarded = await guardSpokenTurn({
     command,
     enabledTools: gate.enabledTools,
@@ -44,7 +55,8 @@ export function serverComplete(
   memory: MemorySession | null,
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
 ): (command: string, usedTokens: number) => Promise<{ text: string; calledModel: boolean; usedTokens: number }> {
-  return (command, usedTokens) => replyTo(command, config, usedTokens, env, fetchImpl, memory);
+  const email = openEmailSession(env, fetchImpl);
+  return (command, usedTokens) => replyTo(command, config, usedTokens, env, fetchImpl, memory, { email });
 }
 
 async function complete(
