@@ -23,4 +23,5 @@ export const EN = {
   habitAsk: "Shall I save that habit?",
   habitSaved: "I saved that habit.",
   habitRefused: "I did not save that habit.",
+  speechRemote: "Speech stays on the local home server.",
 } as const;

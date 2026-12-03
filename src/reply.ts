@@ -1,6 +1,13 @@
 import type { RadioConfig } from "./config.ts";
 import { answerWithMemory, type MemorySession } from "./memory/voice.ts";
+import { guardSpokenTurn, type SpeechHop } from "./privacy-gate.ts";
 import { completeChat } from "./provider.ts";
+
+export type ReplyGate = {
+  enabledTools?: readonly string[];
+  speech?: SpeechHop;
+  searchQuery?: (utterance: string, memories: readonly string[]) => string;
+};
 
 export async function replyTo(
   command: string,
@@ -9,7 +16,16 @@ export async function replyTo(
   env: NodeJS.ProcessEnv = process.env,
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
   memory: MemorySession | null = null,
+  gate: ReplyGate = {},
 ): Promise<{ text: string; calledModel: boolean; usedTokens: number }> {
+  const guarded = await guardSpokenTurn({
+    command,
+    enabledTools: gate.enabledTools,
+    speech: gate.speech,
+    searchQuery: gate.searchQuery,
+    loadHousehold: async () => (memory === null ? [] : memory.store.list()),
+  });
+  if (!guarded.ok) return { text: guarded.text, calledModel: false, usedTokens };
   if (memory === null) return complete(command, config, usedTokens, env, fetchImpl, []);
   return answerWithMemory({
     command,
