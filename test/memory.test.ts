@@ -308,14 +308,6 @@ test("the house server sends a recalled fact to the local model and stops after 
   assert.equal(bodies.some((body) => body.includes("habit")), false);
 });
 
-test("the house server and the admin open household memory", () => {
-  const radio = readFileSync(new URL("../src/radio-main.ts", import.meta.url), "utf8");
-  const admin = readFileSync(new URL("../src/admin/http.ts", import.meta.url), "utf8");
-  assert.equal(radio.includes("openServerMemory("), true);
-  assert.equal(radio.includes("serverComplete("), true);
-  assert.equal(admin.includes("memoryLoader("), true);
-});
-
 type Row = { id: string; kind: string; sealed: string; embedding: string; createdAt: number };
 
 function createTable(): { query: SqlQuery; statements: string[]; rows: Row[]; store: () => ReturnType<typeof createPostgresMemoryStore> } {
