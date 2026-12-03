@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,6 +57,27 @@ test("a memory database on a public host, a cloud host, or a redirected host is 
       return true;
     },
   );
+});
+
+test("a dropped database connection logs a fixed line and leaves the process up", () => {
+  const pool = Object.assign(new EventEmitter(), {
+    query: () => Promise.reject(new Error(EN.memoryFailed)),
+  });
+  const lines: string[] = [];
+  postgresQuery(
+    LOCAL_URL,
+    () => pool,
+    (line) => {
+      lines.push(line);
+    },
+  );
+  const failure = new Error("terminating connection due to administrator command secret-db");
+  assert.doesNotThrow(() => {
+    pool.emit("error", failure);
+  });
+  assert.deepEqual(lines, [EN.memoryFailed]);
+  assert.equal(JSON.stringify(lines).includes("secret-db"), false);
+  assert.equal(JSON.stringify(lines).includes("administrator"), false);
 });
 
 test("opening memory does not connect when the database is remote or resolves outside the house", async () => {
