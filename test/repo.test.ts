@@ -560,10 +560,8 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.match(readme, /Mac mini M4/);
   assert.match(agents, /Vera/);
   assert.match(agents, /Lazek/);
-  says(
-    agents,
-    "A new commit on an open pull request starts Vera's review of that head SHA, and Lazek's QA starts after Vera approves that same SHA.",
-  );
+  says(agents, "Lazek tests that SHA after Vera approves it");
+  says(agents, "Vera is a Grok bot and reviews that SHA on her own.");
   assert.match(agents, /sync-skills/);
   assert.match(agents, /Linear/);
   assert.match(agents, /habits/);
