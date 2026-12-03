@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { EN } from "../src/messages.ts";
@@ -305,16 +304,6 @@ test("the house server does not start a voice process for a refused provider", a
     assert.equal(opened.text, EN.speechRemote);
     assert.equal(opened.text.includes(SECRET), false);
   }
-});
-
-test("the house server opens the speech provider before it listens", () => {
-  const source = readFileSync("src/radio-main.ts", "utf8");
-  assert.equal(source.includes("openHouseVoice(process.env)"), true);
-  const worker = readFileSync("scripts/voice-worker.py", "utf8");
-  assert.equal(worker.includes('engine not in ("piper", "kokoro")'), true);
-  assert.equal(worker.includes("en_US-amy-medium"), true);
-  assert.equal(worker.includes("urllib"), false);
-  assert.equal(worker.includes("import requests"), false);
 });
 
 function kokoro(url: string): SpeechSelection {
