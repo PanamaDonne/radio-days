@@ -59,6 +59,14 @@ export function admitHouseClient(input: {
   return keyOk;
 }
 
+function currentPairingHash(input: {
+  pairingKeyHash?: string | null;
+  pairingKeyHashForConnection?: () => string | null;
+}): string | null | undefined {
+  if (input.pairingKeyHashForConnection !== undefined) return input.pairingKeyHashForConnection();
+  return input.pairingKeyHash;
+}
+
 function acceptsPresentedKey(presented: string, expectedKey: string, pairingKeyHash: string | null | undefined): boolean {
   if (pairingKeyHash !== undefined && pairingKeyHash !== null && pairingKeyHash.length > 0) {
     return presentedKeyMatches(presented, pairingKeyHash);
@@ -223,6 +231,7 @@ export async function startHouseServer(input: {
   port: number;
   pairingKey: string;
   pairingKeyHash?: string | null;
+  pairingKeyHashForConnection?: () => string | null;
   transcribe: (pcm: Buffer) => Promise<string>;
   complete: (command: string, usedTokens: number) => Promise<Reply>;
   speak: (text: string) => Promise<{ pcm: Buffer; sampleRateHz: number }>;
@@ -240,7 +249,7 @@ export async function startHouseServer(input: {
         origin: info.req.headers.origin,
         pairingKey: info.req.headers["x-radio-days-key"],
         expectedKey: input.pairingKey,
-        pairingKeyHash: input.pairingKeyHash,
+        pairingKeyHash: currentPairingHash(input),
         remoteAddress: info.req.socket.remoteAddress,
       }),
   });
@@ -258,7 +267,7 @@ export async function startHouseServer(input: {
         origin: request.headers.origin,
         pairingKey: request.headers["x-radio-days-key"],
         expectedKey: input.pairingKey,
-        pairingKeyHash: input.pairingKeyHash,
+        pairingKeyHash: currentPairingHash(input),
         remoteAddress: request.socket.remoteAddress,
       })
     ) {

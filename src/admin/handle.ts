@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { scrubError } from "../secrets.ts";
-import { funnelFromEnv } from "./bind.ts";
+import { adminRequestAllowed, funnelFromEnv, parseAdminHostNames } from "./bind.ts";
 import { dataKeyFromEnv, hashPairingKey } from "./crypto.ts";
 import { ADMIN } from "./errors.ts";
 import { decideSignIn, parseAllowlist } from "./identity.ts";
@@ -58,6 +58,15 @@ export function createAdminRuntime(input: {
 
 export async function handleAdmin(request: AdminRequest, runtime: AdminRuntime): Promise<AdminResponse> {
   try {
+    if (
+      !adminRequestAllowed(
+        header(request, "host"),
+        header(request, "origin"),
+        parseAdminHostNames(runtime.env.RADIO_DAYS_ADMIN_HOSTS),
+      )
+    ) {
+      return json(403, { error: ADMIN.refused });
+    }
     const method = request.method.toUpperCase();
     if (method === "GET") return readSession(request, runtime);
     if (method === "DELETE") return signOut(request, runtime);

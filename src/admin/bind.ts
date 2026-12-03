@@ -52,3 +52,69 @@ export function adminBindAllowed(host: string, funnel: boolean): boolean {
   const kind = classifyPeer(bare);
   return kind === "loopback" || kind === "tailscale";
 }
+
+export function parseAdminHostNames(raw: string | undefined): string[] {
+  if (raw === undefined) return [];
+  const out: string[] = [];
+  for (const part of raw.split(",")) {
+    const name = part.trim().toLowerCase().replace(/\.$/, "");
+    if (!isAdminHostName(name)) continue;
+    out.push(name);
+  }
+  return out;
+}
+
+export function adminRequestAllowed(
+  hostHeader: string | undefined,
+  originHeader: string | undefined,
+  allowedNames: readonly string[],
+): boolean {
+  const host = headerHost(hostHeader);
+  if (host === null || !adminHostOk(host, allowedNames)) return false;
+  if (originHeader === undefined || originHeader.trim().length === 0) return true;
+  return originHost(originHeader) === host;
+}
+
+function adminHostOk(host: string, allowedNames: readonly string[]): boolean {
+  if (host === "localhost") return true;
+  const kind = classifyPeer(host);
+  if (kind === "loopback" || kind === "tailscale") return true;
+  return allowedNames.includes(host);
+}
+
+function isAdminHostName(name: string): boolean {
+  if (name.length === 0 || name.length > 253 || name.startsWith(".") || name.endsWith(".")) return false;
+  if (name.includes("..") || name.includes("/") || name.includes("@") || name.includes("\\") || name.includes(" ")) return false;
+  if (isIP(unwrapPeer(name)) !== 0) return false;
+  return /^[a-z0-9.-]+$/.test(name);
+}
+
+function headerHost(value: string | undefined): string | null {
+  if (value === undefined) return null;
+  const first = value.split(",")[0]?.trim().toLowerCase() ?? "";
+  if (first.length === 0 || first.includes("/")) return null;
+  return splitHost(first);
+}
+
+function originHost(value: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.username.length > 0 || url.password.length > 0) return null;
+  return url.hostname.toLowerCase().replace(/\.$/, "");
+}
+
+function splitHost(value: string): string | null {
+  if (value.startsWith("[")) {
+    const end = value.indexOf("]");
+    if (end <= 1) return null;
+    return value.slice(1, end);
+  }
+  const colon = value.lastIndexOf(":");
+  if (colon > 0 && /^\d+$/.test(value.slice(colon + 1))) return value.slice(0, colon);
+  return value;
+}

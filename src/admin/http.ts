@@ -88,6 +88,13 @@ async function fromWeb(request: Request): Promise<Response> {
   request.headers.forEach((value, key) => {
     headers[key.toLowerCase()] = value;
   });
+  if (headers.host === undefined) {
+    try {
+      headers.host = new URL(request.url).host;
+    } catch {
+      headers.host = "";
+    }
+  }
   const response = await handleAdmin(
     {
       method: request.method,

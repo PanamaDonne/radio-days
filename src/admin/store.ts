@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import { safeWritePath } from "../safe-path.ts";
-import { openBytes, sealBytes } from "./crypto.ts";
+import { dataKeyFromEnv, openBytes, sealBytes } from "./crypto.ts";
 import { ADMIN } from "./errors.ts";
 import { emptyState, stateFromJson, type AdminState } from "./state.ts";
 
@@ -24,6 +24,10 @@ export function saveAdminState(dir: string, key: Buffer | null, state: AdminStat
   const blob = sealBytes(Buffer.from(JSON.stringify(state), "utf8"), key);
   writeFileSync(tmp, blob, { mode: 0o600 });
   renameSync(tmp, path);
+}
+
+export function housePairingForServer(dir: string, env: NodeJS.ProcessEnv): () => string | null {
+  return () => pairingHashForHouse(dir, dataKeyFromEnv(env));
 }
 
 export function pairingHashForHouse(dir: string, key: Buffer | null): string | null {

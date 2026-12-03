@@ -59,7 +59,7 @@ Requires Node 24.
 
 `npm run admin` serves the web admin on the local home server. It listens on `127.0.0.1` unless `RADIO_DAYS_ADMIN_HOST` is a Tailscale address. It does not listen on the LAN, and Tailscale Funnel is refused.
 
-Machines on the tailnet are managed at https://console.tailscale.com/admin/machines. Reach the admin from a machine on that tailnet with `tailscale serve` (the admin stays on localhost) or by binding the tailnet address. Sign-in is checked on the server with `tailscale whois` or `tailscale serve`. `RADIO_DAYS_ADMIN_ALLOWLIST` is the comma-separated list of user logins. `RADIO_DAYS_ADMIN_DATA_KEY` is the 32-byte key, base64, for the encrypted admin file. There is no cloud fallback.
+Machines on the tailnet are managed at https://console.tailscale.com/admin/machines. Reach the admin from a machine on that tailnet with `tailscale serve` (the admin stays on localhost) or by binding the tailnet address. Sign-in is checked on the server with `tailscale whois` or `tailscale serve`. `RADIO_DAYS_ADMIN_ALLOWLIST` is the comma-separated list of user logins. `RADIO_DAYS_ADMIN_HOSTS` is the comma-separated list of tailnet names, such as the MagicDNS name. A request is refused when its Host is not loopback, a Tailscale address, or one of those names, and when its Origin does not match that Host. Another process on the Mac mini can still reach the loopback port. `RADIO_DAYS_ADMIN_DATA_KEY` is the 32-byte key, base64, for the encrypted admin file. There is no cloud fallback. The house server reads the admin pairing hash when a device connects, so a new key replaces the old one without a restart.
 
 ## Checks
 

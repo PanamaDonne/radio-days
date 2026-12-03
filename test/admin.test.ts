@@ -6,14 +6,15 @@ import { join } from "node:path";
 import test from "node:test";
 import { WebSocket as WsClient } from "ws";
 
-import { adminBindAllowed } from "../src/admin/bind.ts";
+import { adminBindAllowed, adminRequestAllowed } from "../src/admin/bind.ts";
 import { hashPairingKey, presentedKeyMatches } from "../src/admin/crypto.ts";
 import { ADMIN } from "../src/admin/errors.ts";
 import { createAdminRuntime, handleAdmin, type AdminRuntime } from "../src/admin/handle.ts";
 import { createAdminAppServer, handleDelete, handleGet, handlePost, listenAdmin, setAdminRuntime } from "../src/admin/http.ts";
 import { serveProxiesAdmin } from "../src/admin/identity.ts";
 import { SESSION_TTL_MS } from "../src/admin/session.ts";
-import { loadAdminState } from "../src/admin/store.ts";
+import { emptyState } from "../src/admin/state.ts";
+import { housePairingForServer, loadAdminState, saveAdminState } from "../src/admin/store.ts";
 import { envForTailscale } from "../src/admin/tailscale.ts";
 import { admitHouseClient, startHouseServer } from "../src/house-server.ts";
 import { DELETE, GET, POST } from "../admin/app/api/admin/route.ts";
@@ -162,13 +163,13 @@ test("loopback sign-in needs serve proof and ignores a header on its own", async
 test("sign-in and later changes require the CSRF token, and sessions expire", async () => {
   let now = 1_000;
   const rt = runtime({ now: () => now });
-  const opened = await handleAdmin({ method: "GET", peerAddress: "127.0.0.1", headers: {}, rawBody: "" }, rt);
+  const opened = await handleAdmin({ method: "GET", peerAddress: "127.0.0.1", headers: { host: "127.0.0.1" }, rawBody: "" }, rt);
   const openedBody = asRecord(opened.body);
   const noToken = await handleAdmin(
     {
       method: "POST",
       peerAddress: "127.0.0.1",
-      headers: { "tailscale-user-login": "allowed@example.com" },
+      headers: { host: "127.0.0.1", "tailscale-user-login": "allowed@example.com" },
       rawBody: JSON.stringify({ action: "sign-in" }),
     },
     rt,
@@ -407,6 +408,90 @@ test("an admin pairing hash revokes the previous key and an unset hash keeps the
   }
 });
 
+test("a rebound host cannot sign in, and origin must match the host", async () => {
+  assert.equal(adminRequestAllowed("evil.example:4317", "http://evil.example:4317", []), false);
+  assert.equal(adminRequestAllowed("127.0.0.1:4317", "http://evil.example:4317", []), false);
+  assert.equal(adminRequestAllowed("127.0.0.1:4317", "http://127.0.0.1:4317", []), true);
+  assert.equal(adminRequestAllowed("mac.tailnet.ts.net", "https://mac.tailnet.ts.net", ["mac.tailnet.ts.net"]), true);
+  assert.equal(adminRequestAllowed("mac.tailnet.ts.net", "https://mac.tailnet.ts.net", []), false);
+
+  const rt = runtime({ hosts: "mac.tailnet.ts.net" });
+  const server = createAdminAppServer(rt, (_req, res) => {
+    res.statusCode = 200;
+    res.end("page");
+  });
+  const port = await listenAdmin(server, "127.0.0.1", 0, false);
+  try {
+    const opened = await sendHttp(port, "GET", { host: `127.0.0.1:${port}` });
+    const csrf = asRecord(JSON.parse(opened.body) as unknown).csrf ?? "";
+    const csrfCookie = opened.cookies.find((cookie) => cookie.startsWith("radio_days_csrf="))?.split(";")[0] ?? "";
+    const headers = {
+      "content-type": "application/json",
+      cookie: csrfCookie,
+      "x-csrf-token": csrf,
+      "tailscale-user-login": "allowed@example.com",
+    };
+    const rebound = await sendHttp(
+      port,
+      "POST",
+      { ...headers, host: `evil.example:${port}`, origin: `http://evil.example:${port}` },
+      JSON.stringify({ action: "sign-in" }),
+    );
+    assert.equal(rebound.status, 403);
+    assert.equal(rebound.body.includes("allowed@example.com"), false);
+    const mismatched = await sendHttp(
+      port,
+      "POST",
+      { ...headers, host: `127.0.0.1:${port}`, origin: "http://evil.example" },
+      JSON.stringify({ action: "sign-in" }),
+    );
+    assert.equal(mismatched.status, 403);
+    const named = await sendHttp(
+      port,
+      "POST",
+      { ...headers, host: "mac.tailnet.ts.net", origin: "https://mac.tailnet.ts.net" },
+      JSON.stringify({ action: "sign-in" }),
+    );
+    assert.equal(named.status, 200);
+  } finally {
+    server.close();
+  }
+});
+
+test("a running house server drops a pairing key the admin has replaced", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "radio-days-admin-rotate-"));
+  const env: NodeJS.ProcessEnv = { RADIO_DAYS_ADMIN_DATA_KEY: DATA_KEY.toString("base64") };
+  const first = emptyState();
+  first.pairingKeyHash = hashPairingKey("current-key");
+  saveAdminState(dir, DATA_KEY, first);
+  const server = await startHouseServer({
+    host: "127.0.0.1",
+    port: 0,
+    pairingKey: "old-key",
+    pairingKeyHashForConnection: housePairingForServer(dir, env),
+    transcribe: async () => "secret",
+    complete: async () => ({ text: "no", calledModel: true, usedTokens: 1 }),
+    speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
+  });
+  try {
+    assert.equal(await outcome(server.url, { "x-radio-days-key": "current-key" }), "open");
+    assert.equal(await outcome(server.url, { "x-radio-days-key": "old-key" }), "denied");
+    const rotated = emptyState();
+    rotated.pairingKeyHash = hashPairingKey("next-key");
+    saveAdminState(dir, DATA_KEY, rotated);
+    assert.equal(await outcome(server.url, { "x-radio-days-key": "current-key" }), "denied");
+    assert.equal(await outcome(server.url, { "x-radio-days-key": "next-key" }), "open");
+  } finally {
+    await server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the house server reads the admin pairing hash on each connection", () => {
+  const source = readFileSync(new URL("../src/radio-main.ts", import.meta.url), "utf8");
+  assert.equal(source.includes("pairingKeyHashForConnection: housePairingForServer("), true);
+});
+
 test("a symlinked admin file is not written, and tailscale children get no secrets", () => {
   const dir = mkdtempSync(join(tmpdir(), "radio-days-admin-link-"));
   const outside = join(tmpdir(), "radio-days-admin-outside");
@@ -457,11 +542,13 @@ function runtime(options?: {
   whois?: (peer: string) => Promise<unknown>;
   serve?: () => Promise<unknown>;
   funnel?: boolean;
+  hosts?: string;
 }): AdminRuntime {
   const key = options?.key === undefined ? DATA_KEY : options.key;
   const env: NodeJS.ProcessEnv = {
     RADIO_DAYS_ADMIN_ALLOWLIST: options?.allowlist === undefined ? "allowed@example.com" : options.allowlist,
   };
+  if (options?.hosts !== undefined) env.RADIO_DAYS_ADMIN_HOSTS = options.hosts;
   if (options?.funnel === true) env.RADIO_DAYS_ADMIN_FUNNEL = "1";
   if (key !== null) env.RADIO_DAYS_ADMIN_DATA_KEY = key.toString("base64");
   return createAdminRuntime({
@@ -485,14 +572,14 @@ async function signIn(
   peer = "127.0.0.1",
   extra: Record<string, string> = { "tailscale-user-login": "allowed@example.com" },
 ): Promise<{ status: number; body: View; sessionCookie: string }> {
-  const opened = await handleAdmin({ method: "GET", peerAddress: peer, headers: {}, rawBody: "" }, rt);
+  const opened = await handleAdmin({ method: "GET", peerAddress: peer, headers: { host: "127.0.0.1" }, rawBody: "" }, rt);
   const csrf = asRecord(opened.body).csrf ?? "";
   const csrfCookie = opened.cookies.find((cookie) => cookie.startsWith("radio_days_csrf="))?.split(";")[0] ?? "";
   const signed = await handleAdmin(
     {
       method: "POST",
       peerAddress: peer,
-      headers: { cookie: csrfCookie, "x-csrf-token": csrf, ...extra },
+      headers: { host: "127.0.0.1", cookie: csrfCookie, "x-csrf-token": csrf, ...extra },
       rawBody: JSON.stringify({ action: "sign-in" }),
     },
     rt,
@@ -509,7 +596,7 @@ async function read(rt: AdminRuntime, signed: { sessionCookie: string }): Promis
     {
       method: "GET",
       peerAddress: "127.0.0.1",
-      headers: { cookie: signed.sessionCookie.split(";")[0] ?? "" },
+      headers: { host: "127.0.0.1", cookie: signed.sessionCookie.split(";")[0] ?? "" },
       rawBody: "",
     },
     rt,
@@ -524,6 +611,7 @@ async function post(rt: AdminRuntime, signed: { sessionCookie: string; body: Vie
       method: "POST",
       peerAddress: "127.0.0.1",
       headers: {
+        host: "127.0.0.1",
         cookie,
         "x-csrf-token": csrf ?? signed.body.csrf ?? "",
       },
