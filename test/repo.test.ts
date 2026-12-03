@@ -80,6 +80,15 @@ test("TypeScript is strict and includes src and tests", () => {
   assert.ok(tsconfig.include?.includes("test/**/*.ts"));
 });
 
+test("AGENTS.md fixes a Vera or Lazek change on the same branch", () => {
+  const agents = readText("AGENTS.md");
+  says(
+    agents,
+    "When Vera or Lazek posts a comment that asks for a change, fix that change on the same branch before calling the work done.",
+  );
+  says(agents, "An approved verdict, or a risk note with no requested change, is not a fix.");
+});
+
 test("AGENTS.md names the check commands and stays short", () => {
   const agents = readText("AGENTS.md");
   const lineCount = agents.split("\n").length;
