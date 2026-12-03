@@ -1,0 +1,100 @@
+:root {
+  color: #1c1915;
+  background: #f6f1e8;
+  font-family: "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif;
+  font-size: 18px;
+  line-height: 1.45;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 3rem;
+}
+
+h1 {
+  font-size: 2rem;
+  margin: 0 0 0.25rem;
+}
+
+h2 {
+  font-size: 1.25rem;
+  margin: 0 0 0.75rem;
+}
+
+p {
+  margin: 0.4rem 0;
+}
+
+section {
+  background: #fffdf8;
+  border: 1px solid #ddd4c4;
+  border-radius: 12px;
+  padding: 1rem;
+  margin-top: 1rem;
+}
+
+label {
+  display: block;
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+input[type="text"],
+input[type="password"],
+input[type="url"],
+input[type="time"] {
+  width: 100%;
+  font: inherit;
+  padding: 0.7rem 0.75rem;
+  border: 1px solid #c8bead;
+  border-radius: 8px;
+  background: #fff;
+}
+
+button {
+  font: inherit;
+  margin-top: 0.8rem;
+  margin-right: 0.5rem;
+  min-height: 44px;
+  padding: 0.45rem 0.9rem;
+  border-radius: 8px;
+  border: 1px solid #1c1915;
+  background: #1c1915;
+  color: #fffdf8;
+}
+
+button.secondary {
+  background: #fffdf8;
+  color: #1c1915;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.8rem;
+}
+
+.check input {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+
+.error {
+  color: #8a2b16;
+}
+
+.row {
+  padding-top: 0.8rem;
+  border-top: 1px solid #eee6d8;
+  margin-top: 0.8rem;
+}

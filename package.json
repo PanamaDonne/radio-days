@@ -16,17 +16,23 @@
     "sync-skills": "node --experimental-strip-types src/sync-skills.ts",
     "server": "node --experimental-strip-types src/radio-main.ts --server",
     "radio": "node --experimental-strip-types src/radio-main.ts",
-    "latency-report": "node --experimental-strip-types src/precheck-cli.ts"
+    "latency-report": "node --experimental-strip-types src/precheck-cli.ts",
+    "admin": "node --experimental-strip-types src/admin/main.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.10",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
     "@types/ws": "^8.18.2",
     "eslint": "^10.15.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0"
   },
   "dependencies": {
+    "next": "^16.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "ws": "^8.23.1"
   }
 }
