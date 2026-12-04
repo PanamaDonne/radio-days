@@ -15,6 +15,7 @@ export async function answerUtterance(input: {
   usedTokens: number;
   spoke: boolean;
   speech: { pcm: Buffer; sampleRateHz: number } | null;
+  stationUrl?: string;
   latencyMs: number | null;
 }> {
   let text: string;
@@ -54,6 +55,7 @@ export async function answerUtterance(input: {
     usedTokens: settled.usedTokens,
     spoke: heard.spoke,
     speech,
+    stationUrl: heard.stationUrl,
     latencyMs: heard.latencyMs,
   };
 }

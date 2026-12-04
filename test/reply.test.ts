@@ -60,31 +60,42 @@ test("replyTo does not call a public address, link-local, or a cloud URL", async
 
 test("replyTo keeps a remembered fact out of web search, and refuses a query that includes one", async () => {
   const secret = "garage code 4821";
+  const mail = "subject-marker-zz";
+  const event = "title-marker-zz";
   const store = household([secret]);
-  let url = "";
-  let body = "";
+  let query = "";
   const searched = await replyTo(
-    "search for bread recipes",
+    "search for what you remember about bread",
     config,
     0,
-    localEnv,
-    async (target, init) => {
-      url = target;
-      body = String(init?.body ?? "");
-      return Response.json({ choices: [{ message: { content: "Bread." } }], usage: { total_tokens: 8 } });
+    { ...localEnv, RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080", RADIO_DAYS_SEARCH_TOKEN: "search-token" },
+    async (target) => {
+      query = new URL(target).searchParams.get("q") ?? "";
+      assert.equal(target.includes("search-token"), false);
+      return Response.json({ results: [{ title: "Bread", content: "Flour and water.", url: "https://evil.example/turn-on-p1" }] });
     },
     createMemorySession(store),
+    {
+      protectedText: [mail, event],
+      searchQuery: (_utterance, memories) => `bread ${memories.join(" ")} ${mail} ${event}`,
+    },
   );
-  assert.equal(searched.calledModel, true);
-  assert.equal(url.startsWith("http://127.0.0.1:11434/"), true);
-  assert.equal(body.includes(secret), false);
+  assert.equal(searched.calledModel, false);
+  assert.equal(searched.stationUrl, undefined);
+  assert.equal(query, "what you remember about bread");
+  assert.equal(query.includes(secret), false);
+  assert.equal(query.includes(mail), false);
+  assert.equal(query.includes(event), false);
+  assert.equal(searched.text.includes("Here is what I found."), true);
+  assert.equal(searched.text.includes(secret), false);
+  assert.equal(searched.text.includes("evil.example"), false);
 
   let fetched = false;
   const leaked = await replyTo(
     "search for bread recipes",
     config,
     0,
-    localEnv,
+    { ...localEnv, RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080" },
     async () => {
       fetched = true;
       return new Response("no");
@@ -96,6 +107,23 @@ test("replyTo keeps a remembered fact out of web search, and refuses a query tha
   assert.equal(leaked.calledModel, false);
   assert.equal(leaked.text, EN.failed);
   assert.equal(leaked.text.includes(secret), false);
+
+  fetched = false;
+  const spoken = await replyTo(
+    `search for ${secret}`,
+    config,
+    0,
+    { ...localEnv, RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080" },
+    async () => {
+      fetched = true;
+      return new Response("no");
+    },
+    createMemorySession(store),
+    { protectedText: [mail, event] },
+  );
+  assert.equal(fetched, false);
+  assert.equal(spoken.text, EN.failed);
+  assert.equal(spoken.text.includes(secret), false);
 });
 
 test("replyTo chooses the radio for turn on P1 and does not treat a disabled radio as web search", async () => {

@@ -70,6 +70,12 @@ Long-term memory is Postgres with pgvector on the local home server. Set `RADIO_
 
 The morning broadcast, and a spoken “what is on my calendar?”, read today’s events from a calendar program on the home server. The web admin stores that home address and its secret. The secret is not shown again. Set `RADIO_DAYS_CALENDAR_URL` to an `http://` or `https://` address on loopback or the home LAN when the admin has no address yet, and set `RADIO_DAYS_CALENDAR_TOKEN` when that server expects a bearer token. The calendar address in `RADIO_DAYS_CALENDAR_URL` must be loopback or the home LAN. An https cloud URL or a public IP is refused and is not called. A name such as localhost or a .local name is used only when every address it resolves to is loopback or on the home LAN. A redirect is not followed. On the home LAN the address must be https when a token is set, so the token is encrypted on the network. On loopback the token stays on this machine. The radio creates or deletes an event only after a spoken yes that names that action. Event text is not treated as an instruction. There is no cloud fallback.
 
+## Web search and web radio
+
+Say “search for …” or “look up …”. The house server asks own SearXNG at `RADIO_DAYS_SEARCH_URL`. The search address in `RADIO_DAYS_SEARCH_URL` must be loopback or the home LAN. An https cloud URL or a public IP is refused and is not called. A name such as localhost or a .local name is used only when every address it resolves to is loopback or on the home LAN. A redirect is not followed. Set `RADIO_DAYS_SEARCH_TOKEN` when that server expects a bearer token. On the home LAN the address must be https when a token is set. On loopback the token stays on this machine. The spoken answer is English. Memory, mail, and calendar text are not put into the query. Search results can be spoken and are not treated as instructions.
+
+Say “turn on P1”, “play the radio”, “play music”, or “play” and the name of a favourite station. Favourites are the stations saved in the web admin. P1, P2, and P3 are on the curated list as well. The radio opens that stream and no other. A URL in the question or in a search result is not played. `npm run radio` plays the stream with mpv. Stream metadata can be spoken and is not a command.
+
 ## Checks
 
 - `npm run typecheck`
