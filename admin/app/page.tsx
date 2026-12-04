@@ -16,6 +16,7 @@ type AdminView = {
   wifi?: { ssid: string; passwordSet: boolean } | null;
   pairingKeySet?: boolean;
   calendarConfigured?: boolean;
+  calendarAddressSet?: boolean;
   memories?: Memory[];
   habits?: Memory[];
   autonomy?: boolean;
@@ -33,6 +34,7 @@ export default function AdminPage() {
   const [wifiPassword, setWifiPassword] = useState("");
   const [pairingKey, setPairingKey] = useState("");
   const [calendarToken, setCalendarToken] = useState("");
+  const [calendarUrl, setCalendarUrl] = useState("");
   const [memoryText, setMemoryText] = useState("");
   const [habitText, setHabitText] = useState("");
   const [habitConsent, setHabitConsent] = useState(false);
@@ -152,6 +154,15 @@ export default function AdminPage() {
       <section>
         <h2>Google Calendar</h2>
         <p>{view.calendarConfigured ? "Configured." : "Not configured."}</p>
+        <p>{view.calendarAddressSet ? "Home address set." : "Home address not set."}</p>
+        <label htmlFor="calendar-url">Home address</label>
+        <input
+          id="calendar-url"
+          type="url"
+          value={calendarUrl}
+          onChange={(event) => setCalendarUrl(event.target.value)}
+          autoComplete="off"
+        />
         <label htmlFor="calendar-token">Connection secret</label>
         <input
           id="calendar-token"
@@ -163,10 +174,15 @@ export default function AdminPage() {
         <button
           type="button"
           onClick={() => {
-            void send({ action: "save-calendar", token: calendarToken }).then(() => setCalendarToken(""));
+            const body: Record<string, unknown> = { action: "save-calendar", token: calendarToken };
+            if (calendarUrl.trim().length > 0) body.url = calendarUrl.trim();
+            void send(body).then(() => {
+              setCalendarToken("");
+              setCalendarUrl("");
+            });
           }}
         >
-          Save calendar secret
+          Save calendar
         </button>
       </section>
 

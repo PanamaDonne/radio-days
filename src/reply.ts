@@ -1,4 +1,13 @@
 import type { RadioConfig } from "./config.ts";
+import {
+  answerCalendar,
+  calendarConnectionForHouse,
+  interpretCalendar,
+  openCalendarSession,
+  releasePendingCalendar,
+  type CalendarConnection,
+  type CalendarSession,
+} from "./calendar.ts";
 import { answerEmail, interpretEmail, openEmailSession, releasePendingMail, type EmailSession } from "./email.ts";
 import { EN } from "./messages.ts";
 import { answerWithMemory, type MemorySession } from "./memory/voice.ts";
@@ -11,6 +20,7 @@ export type ReplyGate = {
   speech?: SpeechHop;
   searchQuery?: (utterance: string, memories: readonly string[]) => string;
   email?: EmailSession;
+  calendar?: CalendarSession;
 };
 
 export async function replyTo(
@@ -25,13 +35,30 @@ export async function replyTo(
   const speech = speechForTurn(env, gate.speech);
   if (!speech.ok) return { text: speech.text, calledModel: false, usedTokens };
   if (speechLeavesHouse(speech.hop)) return { text: EN.speechRemote, calledModel: false, usedTokens };
+  const calendarCommand = interpretCalendar(command, gate.calendar?.pending ?? null);
   const mail = interpretEmail(command, gate.email?.pending ?? null);
-  if (mail.type === "none") {
+  if (calendarCommand.type === "read" || calendarCommand.type === "propose" || calendarCommand.type === "confirm") {
     if (gate.email !== undefined) releasePendingMail(gate.email);
-  } else {
+    const calendar = gate.calendar ?? openCalendarSession(env, fetchImpl);
+    return answerCalendar({ command: calendarCommand, usedTokens, session: calendar });
+  }
+  if (mail.type === "read" || mail.type === "propose" || mail.type === "confirm") {
+    if (gate.calendar !== undefined) releasePendingCalendar(gate.calendar);
     const email = gate.email ?? openEmailSession(env, fetchImpl);
     return answerEmail({ command: mail, usedTokens, session: email });
   }
+  if (calendarCommand.type === "deny") {
+    if (gate.email !== undefined) releasePendingMail(gate.email);
+    const calendar = gate.calendar ?? openCalendarSession(env, fetchImpl);
+    return answerCalendar({ command: calendarCommand, usedTokens, session: calendar });
+  }
+  if (mail.type === "deny") {
+    if (gate.calendar !== undefined) releasePendingCalendar(gate.calendar);
+    const email = gate.email ?? openEmailSession(env, fetchImpl);
+    return answerEmail({ command: mail, usedTokens, session: email });
+  }
+  if (gate.email !== undefined) releasePendingMail(gate.email);
+  if (gate.calendar !== undefined) releasePendingCalendar(gate.calendar);
   const guarded = await guardSpokenTurn({
     command,
     enabledTools: gate.enabledTools,
@@ -54,9 +81,21 @@ export function serverComplete(
   env: NodeJS.ProcessEnv,
   memory: MemorySession | null,
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
+  connection: CalendarConnection | null = null,
 ): (command: string, usedTokens: number) => Promise<{ text: string; calledModel: boolean; usedTokens: number }> {
   const email = openEmailSession(env, fetchImpl);
-  return (command, usedTokens) => replyTo(command, config, usedTokens, env, fetchImpl, memory, { email });
+  const calendar = openCalendarSession(env, fetchImpl, { connection });
+  return (command, usedTokens) => replyTo(command, config, usedTokens, env, fetchImpl, memory, { email, calendar });
+}
+
+export function houseCompleter(
+  config: RadioConfig,
+  env: NodeJS.ProcessEnv,
+  memory: MemorySession | null,
+  dataDir: string,
+  fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
+): (command: string, usedTokens: number) => Promise<{ text: string; calledModel: boolean; usedTokens: number }> {
+  return serverComplete(config, env, memory, fetchImpl, calendarConnectionForHouse(dataDir, env));
 }
 
 async function complete(

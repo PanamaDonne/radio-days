@@ -15,6 +15,7 @@ import {
   type MailMessage,
   type Mailbox,
 } from "../src/email.ts";
+import { SV as calendarSv } from "../src/calendar.ts";
 import { EN } from "../src/messages.ts";
 import { replyTo, serverComplete } from "../src/reply.ts";
 
@@ -158,8 +159,8 @@ test("changing the subject drops a pending send, and the calendar needs no unloc
   });
   await replyTo("skicka mejlet m-1", config, 0, localEnv, modelFetch, null, { email });
   const calendar = await replyTo("what is on my calendar", config, 0, localEnv, modelFetch, null, { email });
-  assert.equal(calendar.text, "OK.");
-  assert.equal(calendar.calledModel, true);
+  assert.equal(calendar.text, calendarSv.unconfigured);
+  assert.equal(calendar.calledModel, false);
   assert.equal(calendar.text.includes(SV.locked), false);
   assert.equal(listed, 0);
   assert.equal(unlocks, 0);
