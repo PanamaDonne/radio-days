@@ -333,6 +333,11 @@ test("a station on the house network cannot be saved", async () => {
     "http://[::1]/admin",
     "http://[fe80::1]/admin",
     "http://radio.local/stream",
+    "http://0.0.0.0/",
+    "http://0/",
+    "http://[::ffff:0:0]/",
+    "http://[::]/",
+    "http://[::7f00:1]/",
   ]) {
     const refused = await post(rt, signed, { action: "save-station", name: "Jazz", url });
     assert.equal(refused.status, 400, url);

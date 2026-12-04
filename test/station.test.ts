@@ -224,7 +224,7 @@ test("the station player is the curated URL and the child env has no search toke
   assert.equal(startStationPlayer("http://user:pass@evil.example/a", {}, () => {
     throw new Error("spawned");
   }), false);
-  for (const url of ["http://127.0.0.1:9/", "http://10.1.1.1/a", "http://192.168.0.2/a", "http://169.254.169.254/latest", "http://[::1]/a", "http://[fe80::1]/a", "http://radio.local/a"]) {
+  for (const url of ["http://127.0.0.1:9/", "http://10.1.1.1/a", "http://192.168.0.2/a", "http://169.254.169.254/latest", "http://[::1]/a", "http://[fe80::1]/a", "http://radio.local/a", "http://0.0.0.0/", "http://0/", "http://[::ffff:0:0]/", "http://[::]/", "http://[::7f00:1]/"]) {
     assert.equal(startStationPlayer(url, {}, () => {
       throw new Error("spawned");
     }), false, url);
@@ -248,16 +248,25 @@ test("the radio plays a public station frame and refuses a house address", async
     }, async () => ["203.0.113.10", "192.168.1.1"]),
     false,
   );
+  for (const url of ["http://127.0.0.1:9/", "http://0.0.0.0/", "http://0/", "http://[::ffff:0:0]/", "http://[::]/", "http://[::7f00:1]/"]) {
+    assert.equal(
+      await playStationFrame(url, {}, () => {
+        throw new Error("spawned");
+      }, publicLookup),
+      false,
+      url,
+    );
+  }
   assert.equal(
-    await playStationFrame("http://127.0.0.1:9/", {}, () => {
+    await playStationFrame(JAZZ, {}, () => {
       throw new Error("spawned");
-    }, publicLookup),
+    }, async () => ["0.0.0.0"]),
     false,
   );
 });
 
 test("a house address or a redirect is not opened as a station", async () => {
-  for (const url of ["http://127.0.0.1:9/admin", "http://10.2.2.2/admin", "http://192.168.1.9/admin", "http://169.254.169.254/latest", "http://[::1]/admin", "http://[fe80::1]/admin", "http://jazz.local/stream"]) {
+  for (const url of ["http://127.0.0.1:9/admin", "http://10.2.2.2/admin", "http://192.168.1.9/admin", "http://169.254.169.254/latest", "http://[::1]/admin", "http://[fe80::1]/admin", "http://jazz.local/stream", "http://0.0.0.0/", "http://0/", "http://[::ffff:0:0]/", "http://[::ffff:0.0.0.0]/", "http://[::]/", "http://[::7f00:1]/", "http://[::127.0.0.1]/"]) {
     let called = false;
     const heard = await answerStation({
       utterance: "turn on Jazz",
@@ -291,6 +300,19 @@ test("a house address or a redirect is not opened as a station", async () => {
   assert.equal(lookedUp, true);
   assert.equal(hidden.stationUrl, undefined);
   assert.equal(hidden.text, EN.stationFailed);
+  for (const address of ["0.0.0.0", "::", "::ffff:0:0", "::7f00:1"]) {
+    const refused = await answerStation({
+      utterance: "turn on Jazz",
+      favourites: [{ name: "Jazz", url: JAZZ }],
+      usedTokens: 0,
+      fetchImpl: async () => {
+        throw new Error("fetched");
+      },
+      lookupHost: async () => [address],
+    });
+    assert.equal(refused.stationUrl, undefined, address);
+    assert.equal(refused.text, EN.stationFailed, address);
+  }
 
   const urls: string[] = [];
   const redirected = await answerStation({
