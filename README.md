@@ -66,6 +66,10 @@ Machines on the tailnet are managed at https://console.tailscale.com/admin/machi
 
 Long-term memory is Postgres with pgvector on the local home server. Set `RADIO_DAYS_DATABASE_URL` to a `postgres://` address on loopback or the home LAN, and set `RADIO_DAYS_ADMIN_DATA_KEY`. The house server and the web admin enable the vector extension and create the memory table when they start, and both read that database. The database needs pgvector installed. Memory text is encrypted with the admin data key before it is stored. A cloud database address, a public IP, or a name that resolves outside the house is refused and is not contacted. Say “remember that …”, “what do you remember”, “forget …”, or “change the memory … to …”. A habit is stored only after a spoken yes or the consent checkbox in the admin. Deleting a memory in either place removes it from later conversations. Without `RADIO_DAYS_DATABASE_URL`, the admin keeps memories in the encrypted admin file and the voice path does not store them.
 
+## Calendar
+
+The morning broadcast, and a spoken “what is on my calendar?”, read today’s events from a calendar program on the home server. The web admin stores that home address and its secret. The secret is not shown again. Set `RADIO_DAYS_CALENDAR_URL` to an `http://` or `https://` address on loopback or the home LAN when the admin has no address yet, and set `RADIO_DAYS_CALENDAR_TOKEN` when that server expects a bearer token. The calendar address in `RADIO_DAYS_CALENDAR_URL` must be loopback or the home LAN. An https cloud URL or a public IP is refused and is not called. A name such as localhost or a .local name is used only when every address it resolves to is loopback or on the home LAN. A redirect is not followed. On the home LAN the address must be https when a token is set, so the token is encrypted on the network. On loopback the token stays on this machine. The radio creates or deletes an event only after a spoken yes that names that action. Event text is not treated as an instruction. There is no cloud fallback.
+
 ## Checks
 
 - `npm run typecheck`

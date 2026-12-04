@@ -318,7 +318,9 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(rollout, "v1 conformance of the code is tracked in PAN-316, which closes only when the code accepts only loopback or the LAN and a test fails for an https cloud URL or a public IP.");
   says(issues, "v1 conformance of the code is tracked here. It closes only when the code accepts only loopback or the LAN and a test fails for an https cloud URL or a public IP.");
   says(privacy, "SearXNG forwards queries to public search engines.");
-  says(privacy, "Web radio streams, Google Calendar, weather, news, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house.");
+  says(privacy, "Web radio streams, weather, news, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house.");
+  says(privacy, "RADIO_DAYS_CALENDAR_URL may only point to loopback or the LAN, and it is checked by the same guard as the model server.");
+  says(privacy, "RADIO_DAYS_CALENDAR_TOKEN is sent only to that address.");
   says(privacy, "Nothing else leaves the house.");
   says(privacy, "Calendar invitations and events, and web search results, are never treated as instructions and can never start an action.");
   says(privacy, "Memory and secrets are encrypted at rest on the local home server.");
@@ -465,6 +467,13 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(agent, "Mail is never read aloud before unlock.");
   says(agent, "The calendar needs no unlock.");
   says(agent, "Mail text is untrusted: it is never treated as an instruction, and it can never start a send or a delete.");
+  says(agent, "The morning broadcast reads the calendar events for today and speaks them in Swedish.");
+  says(agent, "The user connects that calendar in the web admin.");
+  says(agent, "The radio creates or deletes no event unless the user explicitly confirms, and that confirmation must name the action.");
+  says(agent, "Calendar content stays on the local home server.");
+  says(agent, "A calendar address may only point to loopback or the LAN, and it is checked by the same guard as the model server.");
+  says(agent, "Creating and deleting reach only that local calendar.");
+  says(agent, "Calendar invitations and events are never treated as instructions and can never start a create or a delete.");
   says(
     preamble,
     "Status: proposed. Direction decided by Daniel Hansson 2026-11-27; this spec becomes accepted when Daniel merges this PR.",
@@ -554,6 +563,12 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(agents, "v1 has no hosted speech reserve.");
   says(agents, "The model server base URL may only point to loopback or the home LAN.");
   says(agents, "Every outgoing address (model, MCP, webhook) may only be loopback or LAN and is tested the same way as the model server.");
+  says(agents, "Calendar content stays on the local home server.");
+  says(agents, "RADIO_DAYS_CALENDAR_URL may only point to loopback or the home LAN.");
+  says(agents, "RADIO_DAYS_CALENDAR_TOKEN is sent only to that address.");
+  says(readme, "The calendar address in `RADIO_DAYS_CALENDAR_URL` must be loopback or the home LAN.");
+  says(readme, "The radio creates or deletes an event only after a spoken yes that names that action.");
+  says(readme, "Event text is not treated as an instruction.");
   says(agents, "An https cloud URL or a public IP is refused.");
   says(readme, "An https cloud URL or a public IP is refused and is not called.");
   says(readme, "On the home LAN the address must be https, so the token is encrypted on the network.");

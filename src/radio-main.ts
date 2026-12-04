@@ -12,7 +12,7 @@ import { housePairingForServer } from "./admin/store.ts";
 import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseServer } from "./house-server.ts";
 import { openServerMemory } from "./memory/open.ts";
 import { EN } from "./messages.ts";
-import { serverComplete } from "./reply.ts";
+import { houseCompleter } from "./reply.ts";
 import { openHouseVoice, type VoiceReply } from "./voice-client.ts";
 import { startWake } from "./wake-client.ts";
 import { envForLocalModels } from "./worker-env.ts";
@@ -56,7 +56,7 @@ async function runServer(): Promise<void> {
       pairingKey: process.env.RADIO_DAYS_PAIRING_KEY ?? "",
       pairingKeyHashForConnection: housePairingForServer(resolve("data"), process.env),
       transcribe: (pcm) => voice.transcribe(pcm),
-      complete: serverComplete(config, process.env, memory),
+      complete: houseCompleter(config, process.env, memory, resolve("data")),
       speak: (text) => voice.speak(text),
     });
     process.stderr.write(`${houseListeningLine(house.url)}\n`);

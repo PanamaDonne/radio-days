@@ -1,3 +1,4 @@
+import { isLocalModelBaseUrl } from "../local-url.ts";
 import { ADMIN } from "./errors.ts";
 
 export type MemoryItem = { id: string; text: string };
@@ -11,6 +12,7 @@ export type AdminState = {
   wifiSsid: string;
   wifiPassword: string;
   calendarToken: string;
+  calendarUrl: string;
   memories: MemoryItem[];
   habits: HabitItem[];
   autonomy: boolean;
@@ -25,6 +27,7 @@ export type PublicState = {
   wifi: { ssid: string; passwordSet: boolean } | null;
   pairingKeySet: boolean;
   calendarConfigured: boolean;
+  calendarAddressSet: boolean;
   memories: MemoryItem[];
   habits: HabitItem[];
   autonomy: boolean;
@@ -44,6 +47,7 @@ export function emptyState(): AdminState {
     wifiSsid: "",
     wifiPassword: "",
     calendarToken: "",
+    calendarUrl: "",
     memories: [],
     habits: [],
     autonomy: false,
@@ -59,7 +63,8 @@ export function publicState(state: AdminState): PublicState {
   return {
     wifi: state.wifiSsid.length > 0 ? { ssid: state.wifiSsid, passwordSet: state.wifiPassword.length > 0 } : null,
     pairingKeySet: state.pairingKeyHash !== null,
-    calendarConfigured: state.calendarToken.length > 0,
+    calendarConfigured: state.calendarToken.length > 0 || state.calendarUrl.length > 0,
+    calendarAddressSet: state.calendarUrl.length > 0,
     memories: state.memories.map((item) => ({ id: item.id, text: item.text })),
     habits: state.habits.map((item) => ({ id: item.id, text: item.text })),
     autonomy: state.autonomy,
@@ -171,6 +176,7 @@ export function stateFromJson(value: unknown): AdminState {
     wifiSsid: stringOrEmpty(value.wifiSsid),
     wifiPassword: stringOrEmpty(value.wifiPassword),
     calendarToken: stringOrEmpty(value.calendarToken),
+    calendarUrl: stringOrEmpty(value.calendarUrl),
     memories: textItems(value.memories),
     habits: textItems(value.habits),
     autonomy: value.autonomy === true,
@@ -205,6 +211,12 @@ function savePairing(
 
 function saveCalendar(state: AdminState, body: Record<string, unknown>): Applied {
   if (typeof body.token !== "string" || body.token.length > 8_000) return { ok: false, error: ADMIN.refused };
+  if ("url" in body) {
+    if (typeof body.url !== "string" || body.url.length > 500) return { ok: false, error: ADMIN.refused };
+    const url = body.url.trim();
+    if (url.length > 0 && !isLocalModelBaseUrl(url)) return { ok: false, error: ADMIN.calendar };
+    state.calendarUrl = url;
+  }
   state.calendarToken = body.token.trim();
   return { ok: true };
 }

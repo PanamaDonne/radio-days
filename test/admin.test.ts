@@ -235,6 +235,33 @@ test("secrets stay out of responses and the encrypted file, and cloud fallback i
   assert.equal(JSON.stringify(cloud.body).includes("next-password"), false);
 });
 
+test("the calendar connection stays on the home network and out of the response", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "radio-days-admin-"));
+  const rt = runtime({ dir });
+  const signed = await signIn(rt);
+  const home = "http://127.0.0.1:8099/calendar";
+  const saved = await post(rt, signed, { action: "save-calendar", token: CALENDAR_TOKEN, url: home });
+  assert.equal(saved.status, 200);
+  const view = asRecord(saved.body);
+  assert.equal(view.calendarConfigured, true);
+  assert.equal(view.calendarAddressSet, true);
+  assert.equal(JSON.stringify(saved.body).includes(CALENDAR_TOKEN), false);
+  assert.equal(loadAdminState(dir, DATA_KEY).calendarUrl, home);
+  assert.equal(loadAdminState(dir, DATA_KEY).calendarToken, CALENDAR_TOKEN);
+
+  const remote = await post(rt, signed, { action: "save-calendar", token: "next-calendar-token", url: "https://calendar.google.com/cal" });
+  assert.equal(remote.status, 400);
+  assert.equal(asRecord(remote.body).error, ADMIN.calendar);
+  assert.equal(loadAdminState(dir, DATA_KEY).calendarUrl, home);
+  assert.equal(loadAdminState(dir, DATA_KEY).calendarToken, CALENDAR_TOKEN);
+  assert.equal(JSON.stringify(remote.body).includes("calendar.google.com"), false);
+  assert.equal(JSON.stringify(remote.body).includes("next-calendar-token"), false);
+
+  const cloud = await post(rt, signed, { action: "save-calendar", token: CALENDAR_TOKEN, url: home, cloudFallback: true });
+  assert.equal(cloud.status, 400);
+  assert.equal(asRecord(cloud.body).error, ADMIN.cloud);
+});
+
 test("memory, habits, watches, reminders, stations, and quiet hours follow the admin rules", async () => {
   const rt = runtime();
   const signed = await signIn(rt);
@@ -626,6 +653,7 @@ type View = {
   autonomy?: boolean;
   pairingKeySet?: boolean;
   calendarConfigured?: boolean;
+  calendarAddressSet?: boolean;
   morningBroadcast?: string | null;
   eveningBroadcast?: string | null;
   wifi?: { ssid: string; passwordSet: boolean };

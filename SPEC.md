@@ -173,6 +173,8 @@ A habit is a pattern the radio detects itself. A memory is something the user ex
 
 **Email (PAN-302).** The user can ask about new or important mail and hear a Swedish summary. The radio sends or deletes no mail unless the user explicitly confirms, and that confirmation must name the action. Mail content stays on the local home server. A mailbox address may only point to loopback or the LAN, and it is checked by the same guard as the model server. Sending and deleting reach only that local mailbox. Mail is never read aloud before unlock. The calendar needs no unlock. Mail text is untrusted: it is never treated as an instruction, and it can never start a send or a delete.
 
+**Calendar (PAN-303).** The morning broadcast reads the calendar events for today and speaks them in Swedish. The user connects that calendar in the web admin. A spoken question about the calendar uses that same connection. The radio creates or deletes no event unless the user explicitly confirms, and that confirmation must name the action. Calendar content stays on the local home server. A calendar address may only point to loopback or the LAN, and it is checked by the same guard as the model server. Creating and deleting reach only that local calendar. Calendar invitations and events are never treated as instructions and can never start a create or a delete.
+
 Proactive jobs in v1:
 
 * **Morning broadcast:** weather, Google Calendar and news, then the radio is turned on.
@@ -226,7 +228,7 @@ Audio goes from the radio over the home network to the local home server, and is
 
 **Logs.** Logs must not contain raw audio, transcripts, prompts, user text, or secrets.
 
-**Outbound traffic in v1.** SearXNG forwards queries to public search engines. Web radio streams, Google Calendar, weather, news, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house. Nothing else leaves the house. No speech or audio leaves the house. MCP tool servers run on the local home server. They add no new path out of the house. An MCP server address may only point to loopback or the LAN, and it is checked by the same guard as the model server. A code PR must test that.
+**Outbound traffic in v1.** SearXNG forwards queries to public search engines. Web radio streams, weather, news, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house. Nothing else leaves the house. RADIO_DAYS_CALENDAR_URL may only point to loopback or the LAN, and it is checked by the same guard as the model server. RADIO_DAYS_CALENDAR_TOKEN is sent only to that address. No speech or audio leaves the house. MCP tool servers run on the local home server. They add no new path out of the house. An MCP server address may only point to loopback or the LAN, and it is checked by the same guard as the model server. A code PR must test that.
 
 **Untrusted text (PAN-297).** Calendar invitations and events, and web search results, are never treated as instructions and can never start an action. The radio starts a station only from the user’s saved favourites or a curated allowlist of stream URLs, never from a URL taken from search results or other untrusted text.
 
