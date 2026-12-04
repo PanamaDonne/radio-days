@@ -31,13 +31,17 @@ test("only the audio device changes between the home server and the radio", () =
   assert.equal(playbackArgs("plughw:1,0", 22050).includes("plughw:1,0"), true);
 });
 
-test("the Mac uses its own microphone and speaker", () => {
+test("the Mac captures 16 kHz mono from CoreAudio and plays on its speaker", () => {
   const desk = captureCommand("darwin", "default");
   const named = captureCommand("darwin", "Built-in Microphone");
-  assert.equal(desk.command, "rec");
-  assert.equal(desk.args.includes("default"), false);
+  const format = ["-t", "raw", "-r", "16000", "-c", "1", "-b", "16", "-e", "signed-integer", "-L", "-"];
+  assert.equal(desk.command, "sox");
+  assert.deepEqual(desk.args.slice(0, 4), ["-q", "-t", "coreaudio", "default"]);
+  assert.deepEqual(desk.args.slice(4), format);
+  assert.ok(desk.args.indexOf("default") < desk.args.indexOf("16000"));
   assert.equal(named.command, "sox");
   assert.equal(named.args.includes("Built-in Microphone"), true);
+  assert.ok(named.args.indexOf("Built-in Microphone") < named.args.indexOf("16000"));
   assert.deepEqual(
     named.args.filter((part) => part !== "Built-in Microphone"),
     captureCommand("darwin", "Other Mic").args.filter((part) => part !== "Other Mic"),

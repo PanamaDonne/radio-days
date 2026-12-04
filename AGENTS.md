@@ -20,7 +20,7 @@ A doc test for a number or limit must match with a boundary (e.g. /(?<![\d.])3 p
 
 Read secrets from the environment only. Do not put keys in config, code, traces, or the public repo. Never include raw API keys in logs, errors, or telemetry. Never include raw provider response bodies in error messages (only provider id and HTTP status). Scrub the API key from any error (message, stack, cause chain) before passing it on, and replace the key with `[REDACTED]`.
 Never echo an unknown key, an old key, or raw user input; write error messages as fixed text, and scrub both the raw secret and its trimmed form.
-The model server base URL may only point to loopback or the home LAN. An https cloud URL or a public IP is refused. A bearer token is sent only to that local server. Every outgoing address (model, MCP, webhook) may only be loopback or LAN and is tested the same way as the model server.
+The model server base URL may only point to loopback or the home LAN. An https cloud URL or a public IP is refused. A bearer token is sent only to that local server. Every outgoing address (model, MCP, webhook) may only be loopback or LAN and is tested the same way as the model server. RADIO_DAYS_WAKE_CUTOFF and RADIO_DAYS_WAKE_DEBUG stay on this machine and do not open a path out of the house.
 
 A test must fail for the defect it exists for. A test of a safety rule must fail when that rule is broken. A measurement that uses mocks is not reply latency.
 
@@ -28,7 +28,7 @@ Give every spawned child an explicit env without secrets.
 
 A test of a callback must use the same side effects as the production code.
 
-A test of behaviour in `radio-main.ts` must call the same function the radio calls. When the decision sits in the main loop, move it to a pure function and test that function, so the test and the radio share the code. Removing that call must fail a test.
+Tests must not read source files as text (no `readFile` on `.ts`, `.mjs` or `.py` files under `src`, `admin`, `scripts` or `radio-main.ts`); test behaviour by calling the code. The only exception is the existing local-only guard in `test/precheck.test.ts`, and no new strings may be added there.
 
 Gitleaks scans the full git history. A later commit does not remove an earlier match. Use `.gitleaksignore` with exact fingerprints only, never whole paths.
 

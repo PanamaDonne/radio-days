@@ -39,6 +39,8 @@ test("a bad argument is reported as that fixed line", () => {
   assert.equal(reportedFailure(new Error(EN.memoryFailed)), EN.memoryFailed);
   assert.equal(reportedFailure(new Error("postgres://radio:secret-db@8.8.8.8/radio_days")), EN.failed);
   assert.equal(reportedFailure(new Error(EN.unknownArg)), EN.unknownArg);
+  assert.equal(reportedFailure(new Error(EN.wakeCutoff)), EN.wakeCutoff);
+  assert.equal(reportedFailure(new Error("0.82")), EN.failed);
   assert.equal(reportedFailure(new Error(EN.audioMissing)), EN.audioMissing);
   assert.equal(reportedFailure(new Error(EN.serverUnreachable)), EN.serverUnreachable);
   assert.equal(reportedFailure(new Error("fake-key")), EN.failed);

@@ -22,6 +22,12 @@ export function envForLocalModels(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return copy;
 }
 
+export function envForCapture(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const copy = envForLocalModels(env);
+  delete copy.SOX_OPTS;
+  return copy;
+}
+
 export function envForSpeechWorker(env: NodeJS.ProcessEnv, overlay: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const copy = envForLocalModels(env);
   for (const key of SPEECH_WORKER_KEYS) {

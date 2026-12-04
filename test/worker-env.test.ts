@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
 import { closeRadio } from "../src/radio-main.ts";
 import { EN } from "../src/messages.ts";
-import { pythonBin } from "../src/worker-process.ts";
-import { envForLocalModels, envForSpeechWorker } from "../src/worker-env.ts";
+import { discardStderr, pythonBin } from "../src/worker-process.ts";
+import { envForCapture, envForLocalModels, envForSpeechWorker } from "../src/worker-env.ts";
 
 test("the local voice process does not receive the API key", () => {
   const child = envForLocalModels({
@@ -48,6 +49,19 @@ test("the local voice process does not receive the API key", () => {
   assert.equal(JSON.stringify(child).includes("calendar-token"), false);
   assert.equal(JSON.stringify(child).includes("8099"), false);
   assert.equal(JSON.stringify(child).includes("search-token"), false);
+});
+
+test("the microphone process does not receive SoX options or the API key", () => {
+  const child = envForCapture({
+    RADIO_DAYS_API_KEY: "fake-key",
+    SOX_OPTS: "-t wav",
+    PATH: "/usr/bin",
+  });
+  assert.equal(child.RADIO_DAYS_API_KEY, undefined);
+  assert.equal(child.SOX_OPTS, undefined);
+  assert.equal(child.PATH, "/usr/bin");
+  assert.equal(JSON.stringify(child).includes("fake-key"), false);
+  assert.equal(JSON.stringify(child).includes("-t wav"), false);
 });
 
 test("the speech worker receives the selected engine and voice and no speech key or address", () => {
@@ -104,6 +118,28 @@ test("every spawned child gets an environment without secrets", () => {
 test("the voice and wake workers prefer the local virtualenv", () => {
   assert.equal(pythonBin(() => false, "/work"), "python3");
   assert.equal(pythonBin(() => true, "/work"), "/work/.venv/bin/python3");
+});
+
+test("a child's error stream does not block its output", async () => {
+  const child = spawn(process.execPath, ["-e", "process.stderr.write('x'.repeat(200000)); process.stdout.write('ok\\n');"], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  discardStderr(child);
+  const text = await new Promise<string>((resolveDone, reject) => {
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error("blocked"));
+    }, 2_000);
+    let out = "";
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      out += chunk;
+      if (!out.includes("ok")) return;
+      clearTimeout(timer);
+      resolveDone(out);
+    });
+  });
+  assert.match(text, /ok/);
 });
 
 test("a closed microphone stops the voice worker and exits", () => {
