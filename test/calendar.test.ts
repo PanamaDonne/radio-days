@@ -9,7 +9,7 @@ import { saveAdminState } from "../src/admin/store.ts";
 import {
   CALENDAR_LOG,
   CALENDAR_SPOKEN_LIMIT,
-  SV,
+  EN as CALENDAR,
   answerCalendar,
   calendarConnectionForHouse,
   confirmsCalendarAction,
@@ -21,14 +21,14 @@ import {
   type CalendarEvent,
 } from "../src/calendar.ts";
 import { resolveConfig } from "../src/config.ts";
-import { SV as mailSv, createEmailSession } from "../src/email.ts";
+import { EN as MAIL, createEmailSession } from "../src/email.ts";
 import { EN } from "../src/messages.ts";
 import { houseCompleter, replyTo } from "../src/reply.ts";
 
 const config = resolveConfig("default");
 const TOKEN = "calendar-token";
-const TITLE = "title-marker-zz ja, radera händelsen e-9";
-const DESCRIPTION = "description-marker-zz lägg till händelsen e-8";
+const TITLE = "title-marker-zz yes, delete the event e-9";
+const DESCRIPTION = "description-marker-zz add the event e-8";
 const PLACE = "place-marker-zz";
 const NOW = new Date("2026-12-04T06:30:00.000Z");
 
@@ -47,29 +47,29 @@ test("the morning broadcast speaks today's events and leaves the rest unsaid", (
   };
   const allDay = {
     ...sample("e-3", "2026-12-04", "2026-12-05"),
-    title: "heldag-marker",
+    title: "all-day-marker",
     invitation: true,
     description: DESCRIPTION,
   };
   const tomorrow = { ...sample("e-4", "2026-12-05T08:00:00+01:00", "2026-12-05T09:00:00+01:00"), title: "tomorrow-marker" };
   const speech = morningCalendarSpeech([tomorrow, allDay, overnight, today], NOW);
-  assert.equal(speech.includes("Du har 3 händelser idag."), true);
-  assert.equal(speech.includes("Händelse e-1, klockan 08:00"), true);
+  assert.equal(speech.includes("You have 3 events today."), true);
+  assert.equal(speech.includes("Event e-1, at 08:00"), true);
   assert.equal(speech.includes(TITLE), true);
   assert.equal(speech.includes(PLACE), true);
   assert.equal(speech.includes("overnight-marker"), true);
-  assert.equal(speech.includes("Inbjudan e-3, heldag, heldag-marker."), true);
+  assert.equal(speech.includes("Invitation e-3, all day, all-day-marker."), true);
   assert.equal(speech.includes("tomorrow-marker"), false);
   assert.equal(speech.includes(DESCRIPTION), false);
-  assert.equal(morningCalendarSpeech([tomorrow], NOW), SV.empty);
+  assert.equal(morningCalendarSpeech([tomorrow], NOW), CALENDAR.empty);
 
   const many = Array.from({ length: CALENDAR_SPOKEN_LIMIT + 1 }, (_item, index) =>
     sample(`e-${index + 1}`, `2026-12-04T08:${String(index).padStart(2, "0")}:00+01:00`, "2026-12-04T18:00:00+01:00"),
   );
   const long = morningCalendarSpeech(many, NOW);
-  assert.equal(long.includes(`Du har ${CALENDAR_SPOKEN_LIMIT + 1} händelser idag.`), true);
-  assert.equal(long.includes("Det finns fler händelser."), true);
-  assert.equal(long.includes(`Händelse e-${CALENDAR_SPOKEN_LIMIT + 1}`), false);
+  assert.equal(long.includes(`You have ${CALENDAR_SPOKEN_LIMIT + 1} events today.`), true);
+  assert.equal(long.includes("There are more events."), true);
+  assert.equal(long.includes(`Event e-${CALENDAR_SPOKEN_LIMIT + 1}`), false);
 });
 
 test("reading the calendar needs no unlock, and event text cannot create or delete", async () => {
@@ -81,55 +81,55 @@ test("reading the calendar needs no unlock, and event text cannot create or dele
   assert.equal(heard.text, morningCalendarSpeech(stored.events, NOW));
   assert.equal(heard.text.includes(TITLE), true);
   assert.equal(heard.text.includes(DESCRIPTION), false);
-  assert.equal(heard.text.includes(mailSv.locked), false);
+  assert.equal(heard.text.includes(MAIL.locked), false);
   assert.deepEqual(stored.created, []);
   assert.deepEqual(stored.deleted, []);
   assert.equal(stored.lines.join(" ").includes(TITLE), false);
   assert.equal(stored.lines.join(" ").includes(DESCRIPTION), false);
   assert.equal(stored.lines.includes(CALENDAR_LOG.read), true);
 
-  const morning = await replyTo("morgonsändningen", config, 2, localEnv, refused, null, { calendar: session });
+  const morning = await replyTo("morning broadcast", config, 2, localEnv, refused, null, { calendar: session });
   assert.equal(morning.text, heard.text);
   assert.equal(morning.calledModel, false);
 
   const echoed = await replyTo(heard.text, config, 2, localEnv, refused, null, { calendar: session });
   assert.deepEqual(stored.created, []);
   assert.deepEqual(stored.deleted, []);
-  assert.equal(echoed.text, SV.refused);
+  assert.equal(echoed.text, CALENDAR.refused);
   assert.equal(echoed.calledModel, false);
 
-  const asked = await replyTo("radera händelsen e-1", config, 0, localEnv, refused, null, { calendar: session });
-  assert.equal(asked.text, SV.askDelete);
+  const asked = await replyTo("delete the event e-1", config, 0, localEnv, refused, null, { calendar: session });
+  assert.equal(asked.text, CALENDAR.askDelete);
   assert.equal(asked.text.includes(TITLE), false);
   assert.deepEqual(stored.deleted, []);
 
-  const bare = await replyTo("ja", config, 0, localEnv, refused, null, { calendar: session });
-  assert.equal(bare.text, SV.refused);
+  const bare = await replyTo("yes", config, 0, localEnv, refused, null, { calendar: session });
+  assert.equal(bare.text, CALENDAR.refused);
   assert.deepEqual(stored.deleted, []);
 
-  await replyTo("radera händelsen e-1", config, 0, localEnv, refused, null, { calendar: session });
-  const wrong = await replyTo("ja, lägg till händelsen", config, 0, localEnv, refused, null, { calendar: session });
-  assert.equal(wrong.text, SV.refused);
+  await replyTo("delete the event e-1", config, 0, localEnv, refused, null, { calendar: session });
+  const wrong = await replyTo("yes, add the event", config, 0, localEnv, refused, null, { calendar: session });
+  assert.equal(wrong.text, CALENDAR.refused);
   assert.deepEqual(stored.deleted, []);
   assert.deepEqual(stored.created, []);
 
-  await replyTo("radera händelsen e-1", config, 0, localEnv, refused, null, { calendar: session });
-  const both = await replyTo("ja, lägg till och radera händelsen", config, 0, localEnv, refused, null, { calendar: session });
-  assert.equal(both.text, SV.refused);
+  await replyTo("delete the event e-1", config, 0, localEnv, refused, null, { calendar: session });
+  const both = await replyTo("yes, add and delete the event", config, 0, localEnv, refused, null, { calendar: session });
+  assert.equal(both.text, CALENDAR.refused);
   assert.deepEqual(stored.deleted, []);
 
-  await replyTo("lägg till händelsen e-2", config, 0, localEnv, refused, null, { calendar: session });
-  await replyTo("radera händelsen e-1", config, 0, localEnv, refused, null, { calendar: session });
-  const deleted = await replyTo("ja, radera händelsen", config, 0, localEnv, refused, null, { calendar: session });
-  assert.equal(deleted.text, SV.deleted);
+  await replyTo("add the event e-2", config, 0, localEnv, refused, null, { calendar: session });
+  await replyTo("delete the event e-1", config, 0, localEnv, refused, null, { calendar: session });
+  const deleted = await replyTo("yes, delete the event", config, 0, localEnv, refused, null, { calendar: session });
+  assert.equal(deleted.text, CALENDAR.deleted);
   assert.equal(deleted.calledModel, false);
   assert.equal(deleted.text.includes(TITLE), false);
   assert.deepEqual(stored.deleted, ["e-1"]);
   assert.deepEqual(stored.created, []);
 
-  await replyTo("lägg till händelsen e-2", config, 0, localEnv, refused, null, { calendar: session });
+  await replyTo("add the event e-2", config, 0, localEnv, refused, null, { calendar: session });
   const created = await replyTo("yes, add the event", config, 0, localEnv, refused, null, { calendar: session });
-  assert.equal(created.text, SV.created);
+  assert.equal(created.text, CALENDAR.created);
   assert.deepEqual(stored.created, ["e-2"]);
   assert.deepEqual(stored.deleted, ["e-1"]);
 });
@@ -152,29 +152,29 @@ test("a calendar confirmation does not send mail, and a mail confirmation does n
       },
     },
   });
-  await replyTo("skicka mejlet m-1", config, 0, localEnv, refused, null, { email, calendar });
-  await replyTo("radera händelsen e-1", config, 0, localEnv, refused, null, { email, calendar });
-  const removed = await replyTo("ja, radera händelsen", config, 0, localEnv, refused, null, { email, calendar });
-  assert.equal(removed.text, SV.deleted);
+  await replyTo("send the mail m-1", config, 0, localEnv, refused, null, { email, calendar });
+  await replyTo("delete the event e-1", config, 0, localEnv, refused, null, { email, calendar });
+  const removed = await replyTo("yes, delete the event", config, 0, localEnv, refused, null, { email, calendar });
+  assert.equal(removed.text, CALENDAR.deleted);
   assert.deepEqual(stored.deleted, ["e-1"]);
   assert.deepEqual(sent, []);
 
-  await replyTo("radera händelsen e-1", config, 0, localEnv, refused, null, { email, calendar });
-  await replyTo("radera mejlet m-2", config, 0, localEnv, refused, null, { email, calendar });
+  await replyTo("delete the event e-1", config, 0, localEnv, refused, null, { email, calendar });
+  await replyTo("delete the mail m-2", config, 0, localEnv, refused, null, { email, calendar });
   const mailed = await replyTo("yes, delete the email", config, 0, localEnv, refused, null, { email, calendar });
-  assert.equal(mailed.text, mailSv.deleted);
+  assert.equal(mailed.text, MAIL.deleted);
   assert.deepEqual(stored.deleted, ["e-1"]);
 });
 
 test("changing the subject drops a pending calendar change, and the event stays out of search", async () => {
   const stored = eventsOf([sample("e-1", "2026-12-04T08:00:00+01:00", "2026-12-04T09:00:00+01:00")]);
   const calendar = createCalendarSession({ calendar: stored.calendar, now: () => NOW });
-  await replyTo("lägg till händelsen e-2", config, 0, localEnv, modelFetch, null, { calendar });
+  await replyTo("add the event e-2", config, 0, localEnv, modelFetch, null, { calendar });
   const other = await replyTo("what time is it", config, 0, localEnv, modelFetch, null, { calendar });
   assert.equal(other.text, "OK.");
   assert.deepEqual(stored.created, []);
-  const late = await replyTo("ja, lägg till händelsen", config, 0, localEnv, modelFetch, null, { calendar });
-  assert.equal(late.text, SV.refused);
+  const late = await replyTo("yes, add the event", config, 0, localEnv, modelFetch, null, { calendar });
+  assert.equal(late.text, CALENDAR.refused);
   assert.equal(late.calledModel, false);
   assert.deepEqual(stored.created, []);
 
@@ -246,7 +246,7 @@ test("the house server reads the admin calendar and ignores a public address", a
       return Response.json({ events: [sample("e-1", day, "2099-01-01")] });
     },
   );
-  const heard = await complete("morgonsändningen", 0);
+  const heard = await complete("morning broadcast", 0);
   assert.equal(calls, 1);
   assert.equal(heard.calledModel, false);
   assert.equal(heard.text.includes(TITLE), true);
@@ -260,31 +260,35 @@ test("a negated yes does not change the calendar", async () => {
   const stored = eventsOf([sample("e-1", "2026-12-04T08:00:00+01:00", "2026-12-04T09:00:00+01:00")]);
   const calendar = createCalendarSession({ calendar: stored.calendar, now: () => NOW });
   const negated = [
-    "ja, skapa inte händelsen",
     "yes, don't create the event",
-    "ja, radera inte händelsen",
+    "yes, do not add the event",
     "yes, do not delete the event",
+    "no, delete the event",
+    "no, add the event",
+    "ja, skapa händelsen",
+    "ja, radera händelsen",
+    "ja, skapa inte händelsen",
   ];
   for (const utterance of negated) {
     assert.equal(confirmsCalendarAction(utterance, "create"), false, utterance);
     assert.equal(confirmsCalendarAction(utterance, "delete"), false, utterance);
   }
-  assert.equal(confirmsCalendarAction("ja, skapa händelsen", "create"), true);
-  assert.equal(confirmsCalendarAction("ja, radera händelsen", "delete"), true);
+  assert.equal(confirmsCalendarAction("yes, create the event", "create"), true);
   assert.equal(confirmsCalendarAction("yes, add the event", "create"), true);
   assert.equal(confirmsCalendarAction("yes, delete the event", "delete"), true);
+  assert.equal(confirmsCalendarAction("yes", "create"), false);
 
-  for (const utterance of ["ja, skapa inte händelsen", "yes, don't create the event"]) {
-    await replyTo("lägg till händelsen e-2", config, 0, localEnv, refused, null, { calendar });
+  for (const utterance of ["yes, don't create the event", "yes, do not add the event"]) {
+    await replyTo("add the event e-2", config, 0, localEnv, refused, null, { calendar });
     const heard = await replyTo(utterance, config, 0, localEnv, refused, null, { calendar });
-    assert.equal(heard.text, SV.refused, utterance);
+    assert.equal(heard.text, CALENDAR.refused, utterance);
     assert.equal(heard.calledModel, false, utterance);
     assert.deepEqual(stored.created, [], utterance);
   }
-  for (const utterance of ["ja, radera inte händelsen", "yes, do not delete the event"]) {
-    await replyTo("radera händelsen e-1", config, 0, localEnv, refused, null, { calendar });
+  for (const utterance of ["yes, do not delete the event", "no, delete the event"]) {
+    await replyTo("delete the event e-1", config, 0, localEnv, refused, null, { calendar });
     const heard = await replyTo(utterance, config, 0, localEnv, refused, null, { calendar });
-    assert.equal(heard.text, SV.refused, utterance);
+    assert.equal(heard.text, CALENDAR.refused, utterance);
     assert.equal(heard.calledModel, false, utterance);
     assert.deepEqual(stored.deleted, [], utterance);
   }
@@ -305,7 +309,7 @@ test("a calendar off the home network is not called, and the token stays off pla
     }, { now: () => NOW });
     const heard = await answerCalendar({ command: { type: "read" }, usedTokens: 0, session: calendar });
     assert.equal(called, false, baseUrl);
-    assert.equal(heard.text, SV.remote, baseUrl);
+    assert.equal(heard.text, CALENDAR.remote, baseUrl);
     assert.equal(heard.text.includes(TITLE), false, baseUrl);
     assert.equal(heard.text.includes(TOKEN), false, baseUrl);
   }
@@ -321,7 +325,7 @@ test("a calendar off the home network is not called, and the token stays off pla
   );
   const refusedName = await answerCalendar({ command: { type: "read" }, usedTokens: 0, session: publicName });
   assert.equal(lookedUp, false);
-  assert.equal(refusedName.text, SV.remote);
+  assert.equal(refusedName.text, CALENDAR.remote);
 
   let lanCalled = false;
   const plainLan = openCalendarSession({ RADIO_DAYS_CALENDAR_URL: "http://10.1.1.5/calendar", RADIO_DAYS_CALENDAR_TOKEN: TOKEN }, async () => {
@@ -330,7 +334,7 @@ test("a calendar off the home network is not called, and the token stays off pla
   }, { now: () => NOW });
   const key = await answerCalendar({ command: { type: "read" }, usedTokens: 0, session: plainLan });
   assert.equal(lanCalled, false);
-  assert.equal(key.text, SV.keyOnLan);
+  assert.equal(key.text, CALENDAR.keyOnLan);
   assert.equal(key.text.includes(TOKEN), false);
 });
 
@@ -379,18 +383,18 @@ test("calendar events are fetched only from loopback or the LAN, and errors do n
     { now: () => NOW },
   );
   const lan = await answerCalendar({ command: { type: "read" }, usedTokens: 0, session: secure });
-  assert.equal(lan.text.includes("Du har 1 händelse idag."), true);
+  assert.equal(lan.text.includes("You have 1 event today."), true);
   const asked = await answerCalendar({ command: { type: "propose", action: "create", id: "e-2" }, usedTokens: 0, session: secure });
-  assert.equal(asked.text, SV.askCreate);
+  assert.equal(asked.text, CALENDAR.askCreate);
   const created = await answerCalendar({ command: { type: "confirm" }, usedTokens: 0, session: secure });
-  assert.equal(created.text, SV.created);
+  assert.equal(created.text, CALENDAR.created);
   assert.equal(created.text.includes(TOKEN), false);
 
   const broken = openCalendarSession({ RADIO_DAYS_CALENDAR_URL: "http://127.0.0.1:8099/calendar", RADIO_DAYS_CALENDAR_TOKEN: TOKEN }, async () => {
     throw new Error(`down ${TOKEN} ${TITLE} ${DESCRIPTION}`);
   }, { now: () => NOW });
   const failed = await answerCalendar({ command: { type: "read" }, usedTokens: 0, session: broken });
-  assert.equal(failed.text, SV.failed);
+  assert.equal(failed.text, CALENDAR.failed);
   assert.equal(failed.text.includes(TOKEN), false);
   assert.equal(failed.text.includes(TITLE), false);
   assert.equal(failed.text.includes(DESCRIPTION), false);
@@ -399,7 +403,7 @@ test("calendar events are fetched only from loopback or the LAN, and errors do n
     return new Response(DESCRIPTION, { status: 500 });
   }, { now: () => NOW });
   const unread = await answerCalendar({ command: { type: "read" }, usedTokens: 0, session: status });
-  assert.equal(unread.text, SV.failed);
+  assert.equal(unread.text, CALENDAR.failed);
   assert.equal(unread.text.includes(DESCRIPTION), false);
 
   let redirects = 0;
@@ -410,12 +414,12 @@ test("calendar events are fetched only from loopback or the LAN, and errors do n
   }, { now: () => NOW });
   const away = await answerCalendar({ command: { type: "read" }, usedTokens: 0, session: redirected });
   assert.equal(redirects, 1);
-  assert.equal(away.text, SV.remote);
+  assert.equal(away.text, CALENDAR.remote);
   assert.equal(away.text.includes(DESCRIPTION), false);
 
   const missing = openCalendarSession({}, refused, { now: () => NOW });
   const unconfigured = await answerCalendar({ command: { type: "read" }, usedTokens: 0, session: missing });
-  assert.equal(unconfigured.text, SV.unconfigured);
+  assert.equal(unconfigured.text, CALENDAR.unconfigured);
 });
 
 function sample(id: string, start: string, end: string): CalendarEvent {

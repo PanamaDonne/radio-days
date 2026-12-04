@@ -302,6 +302,7 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(hardware, "The server is a Mac mini or similar local machine.");
   says(hardware, "Requirements and latency measurements are stated against that reference.");
   says(hardware, "If it is unreachable, the radio says an error out loud.");
+  says(admin, "User-facing admin text in v1 is English.");
   says(admin, "A tailnet ACL limits who can reach the admin port.");
   says(admin, "Sessions are server-side, with expiry and logout.");
   says(admin, "CSRF protection applies to every state-changing request.");
@@ -462,7 +463,7 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(milestone1, "A token cap is in place.");
   says(later, "The unlock method is not chosen: a spoken code or a button combination (PAN-307).");
   says(later, "A physical approval button is not required in v1; it returns with sending mail in v2.");
-  says(agent, "The user can ask about new or important mail and hear a Swedish summary.");
+  says(agent, "The user can ask about new or important mail and hear an English summary.");
   says(agent, "The radio sends or deletes no mail unless the user explicitly confirms, and that confirmation must name the action.");
   says(agent, "Mail content stays on the local home server.");
   says(agent, "A mailbox address may only point to loopback or the LAN, and it is checked by the same guard as the model server.");
@@ -470,7 +471,7 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(agent, "Mail is never read aloud before unlock.");
   says(agent, "The calendar needs no unlock.");
   says(agent, "Mail text is untrusted: it is never treated as an instruction, and it can never start a send or a delete.");
-  says(agent, "The morning broadcast reads the calendar events for today and speaks them in Swedish.");
+  says(agent, "The morning broadcast reads the calendar events for today and speaks them in English.");
   says(agent, "The user connects that calendar in the web admin.");
   says(agent, "The radio creates or deletes no event unless the user explicitly confirms, and that confirmation must name the action.");
   says(agent, "Calendar content stays on the local home server.");
@@ -481,6 +482,7 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
     preamble,
     "Status: proposed. Direction decided by Daniel Hansson 2026-11-27; this spec becomes accepted when Daniel merges this PR.",
   );
+  says(preamble, "User-facing speech and chat in v1 is English.");
 });
 
 test("SPEC.md rule sections do not bring cloud or paid calls back", () => {
@@ -561,6 +563,7 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.match(agents, /v2\.1/);
   assert.match(agents, /A doc test for a number or limit must match with a boundary/);
   assert.match(agents, /v1 makes no calls to any hosted model or speech provider\./);
+  says(agents, "User-facing speech and chat in v1 is English.");
   says(agents, "The default text-to-speech is local Piper with the English voice `en_US-amy-medium`.");
   says(agents, "Kokoro is the other local provider, selected with `RADIO_DAYS_TTS=kokoro`.");
   says(agents, "v1 has no hosted speech reserve.");

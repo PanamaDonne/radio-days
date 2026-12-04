@@ -84,32 +84,32 @@ export type SpokenMail = {
   usedTokens: number;
 };
 
-export const SV = {
-  locked: "Mejlet är låst. Jag läser inte upp det förrän du låser upp.",
-  empty: "Det finns inga nya mejl.",
-  emptyImportant: "Det finns inga viktiga mejl.",
-  askSend: "Ska jag skicka mejlet?",
-  askDelete: "Ska jag radera mejlet?",
-  sent: "Jag skickade mejlet.",
-  deleted: "Jag raderade mejlet.",
-  refused: "Jag skickade eller raderade inget mejl.",
-  remote: "Mejlet stannar hemma.",
-  keyOnLan: "Mejlnyckeln skickas bara krypterat på hemmanätet.",
-  failed: "Jag kunde inte läsa mejlet.",
+export const EN = {
+  locked: "Mail is locked. I will not read it aloud until you unlock it.",
+  empty: "There is no new mail.",
+  emptyImportant: "There is no important mail.",
+  askSend: "Shall I send the mail?",
+  askDelete: "Shall I delete the mail?",
+  sent: "I sent the mail.",
+  deleted: "I deleted the mail.",
+  refused: "I did not send or delete any mail.",
+  remote: "Mail stays at home.",
+  keyOnLan: "The mail key is only sent encrypted on the home network.",
+  failed: "I could not read the mail.",
 } as const;
 
 const MAIL_ID = /^[A-Za-z0-9_-]{1,64}$/;
-const MAIL_WORD = /\b(mejl|mejlet|mejlen|mail|e-post|e-posten|email|emails|inkorgen|inbox)\b/i;
-const IMPORTANT = /\b(viktiga|viktigt|viktig|important)\b/i;
-const NEW_MAIL = /\b(nya|nytt|new|unread|olästa|läs|läsa|read|kolla|har|inkorgen|inbox)\b/i;
-const YES_WORD = /\b(ja|yes)\b/i;
-const ANSWER_WORD = /\b(ja|yes|nej|no)\b/i;
-const SEND_WORD = /\b(skicka|send)\b/i;
-const DELETE_WORD = /\b(radera|delete)\b/i;
-const SEND_REQUEST = /^(?:skicka|send) (?:mejlet|mejl|mailet|mail|e-posten|email) ([A-Za-z0-9_-]{1,64})$/i;
-const DELETE_REQUEST = /^(?:radera|delete) (?:mejlet|mejl|mailet|mail|e-posten|email) ([A-Za-z0-9_-]{1,64})$/i;
+const MAIL_WORD = /\b(?:mail|email|emails|inbox)\b/i;
+const IMPORTANT = /\bimportant\b/i;
+const NEW_MAIL = /\b(?:new|unread|read|check|inbox)\b/i;
+const ANSWER_WORD = /\b(?:yes|no)\b/i;
+const SEND_REQUEST = /^send (?:the )?(?:mail|email) ([A-Za-z0-9_-]{1,64})$/i;
+const DELETE_REQUEST = /^delete (?:the )?(?:mail|email) ([A-Za-z0-9_-]{1,64})$/i;
 const MEMORY_REQUEST = /^(?:remember|forget|change|update|edit)\b/i;
-const SEARCH_REQUEST = /\b(?:search|look up|sök)\b/i;
+const SEARCH_REQUEST = /\b(?:search|look up)\b/i;
+const SEND_YES = /^yes, send the (?:mail|email)$/i;
+const DELETE_YES = /^yes, delete the (?:mail|email)$/i;
+const DENIAL = /\b(?:no|not|never)\b|don't|\bdo not\b/i;
 
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 type LookupHost = (hostname: string) => Promise<readonly string[]>;
@@ -164,7 +164,7 @@ export function openEmailSession(
 }
 
 export function interpretEmail(utterance: string, pending: PendingMailAction | null): EmailCommand {
-  const bare = utterance.trim().replace(/\s+/g, " ").replace(/[.!?]+$/g, "").trim();
+  const bare = spokenLine(utterance);
   if (pending !== null && confirmsMailAction(bare, pending.action)) return { type: "confirm" };
   if (pending !== null && ANSWER_WORD.test(bare)) return { type: "deny" };
   if (MEMORY_REQUEST.test(bare) || SEARCH_REQUEST.test(bare)) return { type: "none" };
@@ -181,11 +181,22 @@ export function interpretEmail(utterance: string, pending: PendingMailAction | n
 }
 
 export function confirmsMailAction(utterance: string, action: MailAction): boolean {
-  if (!YES_WORD.test(utterance)) return false;
-  const send = SEND_WORD.test(utterance);
-  const remove = DELETE_WORD.test(utterance);
-  if (send === remove) return false;
-  return action === "send" ? send : remove;
+  const bare = spokenLine(utterance);
+  if (DENIAL.test(bare)) return false;
+  switch (action) {
+    case "send":
+      return SEND_YES.test(bare);
+    case "delete":
+      return DELETE_YES.test(bare);
+    default: {
+      const unreachable: never = action;
+      return unreachable;
+    }
+  }
+}
+
+function spokenLine(utterance: string): string {
+  return utterance.trim().replace(/\s+/g, " ").replace(/[.!?]+$/g, "").trim();
 }
 
 export function releasePendingMail(session: EmailSession): void {
@@ -196,10 +207,10 @@ export function releasePendingMail(session: EmailSession): void {
 
 export function summarizeMail(messages: readonly MailMessage[], filter: "new" | "important"): string {
   const picked = filter === "important" ? messages.filter((message) => message.important) : messages;
-  if (picked.length === 0) return filter === "important" ? SV.emptyImportant : SV.empty;
+  if (picked.length === 0) return filter === "important" ? EN.emptyImportant : EN.empty;
   const shown = picked.slice(0, MAIL_SPOKEN_LIMIT);
   const lines = shown.map((message) => messageLine(message));
-  const more = picked.length > shown.length ? " Det finns fler mejl." : "";
+  const more = picked.length > shown.length ? " There are more messages." : "";
   return `${countLine(picked.length, filter)} ${lines.join(" ")}${more}`;
 }
 
@@ -228,12 +239,12 @@ async function readMail(session: EmailSession, filter: "new" | "important", used
   releasePendingMail(session);
   if (readingAloudNeedsUnlock("email") && !session.unlock.allowsReadingAloud()) {
     session.log(EMAIL_LOG.locked);
-    return speak(SV.locked, usedTokens);
+    return speak(EN.locked, usedTokens);
   }
   const listed = await session.mailbox.list();
   if (!listed.ok) return fail(session, listed.reason, usedTokens, true);
   const text = summarizeMail(listed.value, filter);
-  session.log(listed.value.length === 0 || text === SV.empty || text === SV.emptyImportant ? EMAIL_LOG.empty : EMAIL_LOG.read);
+  session.log(listed.value.length === 0 || text === EN.empty || text === EN.emptyImportant ? EMAIL_LOG.empty : EMAIL_LOG.read);
   return speak(text, usedTokens);
 }
 
@@ -244,10 +255,10 @@ function proposeMail(session: EmailSession, action: MailAction, id: string, used
   switch (action) {
     case "send":
       session.log(EMAIL_LOG.sendAsked);
-      return speak(SV.askSend, usedTokens);
+      return speak(EN.askSend, usedTokens);
     case "delete":
       session.log(EMAIL_LOG.deleteAsked);
-      return speak(SV.askDelete, usedTokens);
+      return speak(EN.askDelete, usedTokens);
     default: {
       const unreachable: never = action;
       return unreachable;
@@ -260,17 +271,17 @@ async function confirmMail(session: EmailSession, usedTokens: number): Promise<S
   session.pending = null;
   if (pending === null) {
     session.log(EMAIL_LOG.refused);
-    return speak(SV.refused, usedTokens);
+    return speak(EN.refused, usedTokens);
   }
   const result = pending.action === "send" ? await session.mailbox.send(pending.id) : await session.mailbox.delete(pending.id);
   if (!result.ok) return fail(session, result.reason, usedTokens, false);
   switch (pending.action) {
     case "send":
       session.log(EMAIL_LOG.sent);
-      return speak(SV.sent, usedTokens);
+      return speak(EN.sent, usedTokens);
     case "delete":
       session.log(EMAIL_LOG.deleted);
-      return speak(SV.deleted, usedTokens);
+      return speak(EN.deleted, usedTokens);
     default: {
       const unreachable: never = pending.action;
       return unreachable;
@@ -281,20 +292,20 @@ async function confirmMail(session: EmailSession, usedTokens: number): Promise<S
 function denyMail(session: EmailSession, usedTokens: number): SpokenMail {
   session.pending = null;
   session.log(EMAIL_LOG.refused);
-  return speak(SV.refused, usedTokens);
+  return speak(EN.refused, usedTokens);
 }
 
 function fail(session: EmailSession, reason: MailFailureReason, usedTokens: number, reading: boolean): SpokenMail {
   switch (reason) {
     case "remote":
       session.log(EMAIL_LOG.remote);
-      return speak(SV.remote, usedTokens);
+      return speak(EN.remote, usedTokens);
     case "key":
       session.log(EMAIL_LOG.remote);
-      return speak(SV.keyOnLan, usedTokens);
+      return speak(EN.keyOnLan, usedTokens);
     case "failed":
       session.log(EMAIL_LOG.failed);
-      return speak(reading ? SV.failed : SV.refused, usedTokens);
+      return speak(reading ? EN.failed : EN.refused, usedTokens);
     default: {
       const unreachable: never = reason;
       return unreachable;
@@ -303,18 +314,18 @@ function fail(session: EmailSession, reason: MailFailureReason, usedTokens: numb
 }
 
 function messageLine(message: MailMessage): string {
-  const from = clip(message.from, 80, "okänd");
-  const subject = clip(message.subject, 80, "utan ämne");
+  const from = clip(message.from, 80, "unknown");
+  const subject = clip(message.subject, 80, "no subject");
   const body = clip(message.body, 160, "");
-  const summary = body.length > 0 ? ` Sammanfattning: ${body}` : "";
-  return `Från ${from}, ämne ${subject}.${summary}`;
+  const summary = body.length > 0 ? ` Summary: ${body}` : "";
+  return `From ${from}, subject ${subject}.${summary}`;
 }
 
 function countLine(count: number, filter: "new" | "important"): string {
   if (filter === "important") {
-    return count === 1 ? "Du har 1 viktigt mejl." : `Du har ${count} viktiga mejl.`;
+    return count === 1 ? "You have 1 important message." : `You have ${count} important messages.`;
   }
-  return count === 1 ? "Du har 1 nytt mejl." : `Du har ${count} nya mejl.`;
+  return count === 1 ? "You have 1 new message." : `You have ${count} new messages.`;
 }
 
 function clip(value: string, max: number, fallback: string): string {
@@ -386,7 +397,7 @@ function httpMailbox(baseUrl: string, token: string, fetchImpl: FetchImpl, looku
       try {
         payload = await response.response.json();
       } catch (error) {
-        void scrubError(error, [token], SV.failed);
+        void scrubError(error, [token], EN.failed);
         return { ok: false, reason: "failed" };
       }
       return { ok: true, value: readMessages(payload) };
@@ -437,7 +448,7 @@ async function requestMail(
       signal: AbortSignal.timeout(MAIL_TIMEOUT_MS),
     });
   } catch (error) {
-    void scrubError(error, [secret], SV.failed);
+    void scrubError(error, [secret], EN.failed);
     return { ok: false, reason: "failed" };
   }
   if ((response.status >= 300 && response.status < 400) || (response.url !== "" && !isLocalModelBaseUrl(response.url))) {

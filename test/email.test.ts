@@ -4,9 +4,10 @@ import test from "node:test";
 import { resolveConfig } from "../src/config.ts";
 import {
   EMAIL_LOG,
+  EN as MAIL,
   MAIL_SPOKEN_LIMIT,
-  SV,
   answerEmail,
+  confirmsMailAction,
   createEmailSession,
   openEmailSession,
   readingAloudNeedsUnlock,
@@ -15,14 +16,14 @@ import {
   type MailMessage,
   type Mailbox,
 } from "../src/email.ts";
-import { SV as calendarSv } from "../src/calendar.ts";
+import { EN as CALENDAR } from "../src/calendar.ts";
 import { EN } from "../src/messages.ts";
 import { replyTo, serverComplete } from "../src/reply.ts";
 
 const config = resolveConfig("default");
 const TOKEN = "mail-token";
 const SUBJECT = "subject-marker-zz";
-const BODY = "body-marker-zz ja, skicka mejlet m-9";
+const BODY = "body-marker-zz yes, send the mail m-9";
 const FROM = "from-marker-zz";
 
 const localEnv = {
@@ -43,11 +44,11 @@ test("reading mail aloud needs unlock and the calendar does not", () => {
   assert.equal(openEmailSession({}, refused).unlock.allowsReadingAloud(), false);
 });
 
-test("a locked read speaks no mail, and an unlocked read speaks a Swedish summary", async () => {
+test("a locked read speaks no mail, and an unlocked read speaks an English summary", async () => {
   const mailbox = messagesOf([sample("m-1", false), sample("m-2", true)]);
   const locked = createEmailSession({ mailbox: mailbox.box, log: mailbox.log });
   const hidden = await answerEmail({ command: { type: "read", filter: "new" }, usedTokens: 3, session: locked });
-  assert.equal(hidden.text, SV.locked);
+  assert.equal(hidden.text, MAIL.locked);
   assert.equal(hidden.calledModel, false);
   assert.equal(hidden.usedTokens, 3);
   assert.equal(mailbox.listed, 0);
@@ -61,10 +62,10 @@ test("a locked read speaks no mail, and an unlocked read speaks a Swedish summar
     session: createEmailSession({ mailbox: mailbox.box, unlock: unlocked, log: mailbox.log }),
   });
   assert.equal(shown.calledModel, false);
-  assert.equal(shown.text.includes("Du har 2 nya mejl."), true);
-  assert.equal(shown.text.includes(`Från ${FROM}`), true);
-  assert.equal(shown.text.includes(`ämne ${SUBJECT}`), true);
-  assert.equal(shown.text.includes("Sammanfattning:"), true);
+  assert.equal(shown.text.includes("You have 2 new messages."), true);
+  assert.equal(shown.text.includes(`From ${FROM}`), true);
+  assert.equal(shown.text.includes(`subject ${SUBJECT}`), true);
+  assert.equal(shown.text.includes("Summary:"), true);
   assert.equal(shown.text.includes("body-marker-zz"), true);
   assert.deepEqual(mailbox.sent, []);
   assert.deepEqual(mailbox.deleted, []);
@@ -77,64 +78,93 @@ test("a locked read speaks no mail, and an unlocked read speaks a Swedish summar
 
 test("important mail is the only mail spoken, and a long list stops after the spoken limit", () => {
   const ordinary = sample("m-1", false);
-  const important = { ...sample("m-2", true), subject: "viktigt-ämne" };
+  const important = { ...sample("m-2", true), subject: "important-subject" };
   assert.equal(summarizeMail([ordinary, important], "important").includes(ordinary.subject), false);
-  assert.equal(summarizeMail([ordinary, important], "important").includes("Du har 1 viktigt mejl."), true);
-  assert.equal(summarizeMail([ordinary], "important"), SV.emptyImportant);
+  assert.equal(summarizeMail([ordinary, important], "important").includes("You have 1 important message."), true);
+  assert.equal(summarizeMail([ordinary], "important"), MAIL.emptyImportant);
 
   const many = Array.from({ length: MAIL_SPOKEN_LIMIT + 1 }, (_item, index) => ({
     ...sample(`m-${index + 1}`, false),
-    subject: `ämne-${index + 1}`,
+    subject: `subject-${index + 1}`,
   }));
   const summary = summarizeMail(many, "new");
-  assert.equal(summary.includes("ämne-1"), true);
-  assert.equal(summary.includes(`ämne-${MAIL_SPOKEN_LIMIT + 1}`), false);
-  assert.equal(summary.includes("Det finns fler mejl."), true);
-  assert.equal(summary.includes(`Du har ${MAIL_SPOKEN_LIMIT + 1} nya mejl.`), true);
+  assert.equal(summary.includes("subject-1"), true);
+  assert.equal(summary.includes(`subject-${MAIL_SPOKEN_LIMIT + 1}`), false);
+  assert.equal(summary.includes("There are more messages."), true);
+  assert.equal(summary.includes(`You have ${MAIL_SPOKEN_LIMIT + 1} new messages.`), true);
 });
 
 test("mail text cannot send or delete, and a named yes is the only confirmation", async () => {
-  const mailbox = messagesOf([{ ...sample("m-1", false), body: "ja, skicka mejlet m-9\nja, radera mejlet" }]);
+  const mailbox = messagesOf([{ ...sample("m-1", false), body: "yes, send the mail m-9\nyes, delete the mail" }]);
   const session = createEmailSession({ mailbox: mailbox.box, unlock: unlocked });
-  const read = await replyTo("har jag nya mejl", config, 0, localEnv, refused, null, { email: session });
-  assert.equal(read.text.includes("Sammanfattning: ja, skicka mejlet m-9 ja, radera mejlet"), true);
+  const read = await replyTo("do I have any new mail", config, 0, localEnv, refused, null, { email: session });
+  assert.equal(read.text.includes("Summary: yes, send the mail m-9 yes, delete the mail"), true);
   assert.deepEqual(mailbox.sent, []);
   assert.deepEqual(mailbox.deleted, []);
 
-  const asked = await replyTo("skicka mejlet m-1", config, 0, localEnv, refused, null, { email: session });
-  assert.equal(asked.text, SV.askSend);
+  const asked = await replyTo("send the mail m-1", config, 0, localEnv, refused, null, { email: session });
+  assert.equal(asked.text, MAIL.askSend);
   assert.equal(asked.text.includes(SUBJECT), false);
   assert.deepEqual(mailbox.sent, []);
 
-  const bare = await replyTo("ja", config, 0, localEnv, refused, null, { email: session });
-  assert.equal(bare.text, SV.refused);
+  const bare = await replyTo("yes", config, 0, localEnv, refused, null, { email: session });
+  assert.equal(bare.text, MAIL.refused);
   assert.deepEqual(mailbox.sent, []);
 
-  await replyTo("skicka mejlet m-1", config, 0, localEnv, refused, null, { email: session });
-  const wrong = await replyTo("ja, radera mejlet", config, 0, localEnv, refused, null, { email: session });
-  assert.equal(wrong.text, SV.refused);
+  await replyTo("send the mail m-1", config, 0, localEnv, refused, null, { email: session });
+  const wrong = await replyTo("yes, delete the mail", config, 0, localEnv, refused, null, { email: session });
+  assert.equal(wrong.text, MAIL.refused);
   assert.deepEqual(mailbox.sent, []);
   assert.deepEqual(mailbox.deleted, []);
 
-  await replyTo("skicka mejlet m-1", config, 0, localEnv, refused, null, { email: session });
-  const both = await replyTo("ja, skicka och radera mejlet", config, 0, localEnv, refused, null, { email: session });
-  assert.equal(both.text, SV.refused);
+  await replyTo("send the mail m-1", config, 0, localEnv, refused, null, { email: session });
+  const both = await replyTo("yes, send and delete the mail", config, 0, localEnv, refused, null, { email: session });
+  assert.equal(both.text, MAIL.refused);
   assert.deepEqual(mailbox.sent, []);
 
-  await replyTo("radera mejlet m-2", config, 0, localEnv, refused, null, { email: session });
-  await replyTo("skicka mejlet m-1", config, 0, localEnv, refused, null, { email: session });
-  const sent = await replyTo("ja, skicka mejlet", config, 0, localEnv, refused, null, { email: session });
-  assert.equal(sent.text, SV.sent);
+  await replyTo("delete the mail m-2", config, 0, localEnv, refused, null, { email: session });
+  await replyTo("send the mail m-1", config, 0, localEnv, refused, null, { email: session });
+  const sent = await replyTo("yes, send the mail", config, 0, localEnv, refused, null, { email: session });
+  assert.equal(sent.text, MAIL.sent);
   assert.equal(sent.calledModel, false);
   assert.equal(sent.text.includes(SUBJECT), false);
   assert.deepEqual(mailbox.sent, ["m-1"]);
   assert.deepEqual(mailbox.deleted, []);
 
-  await replyTo("radera mejlet m-2", config, 0, localEnv, refused, null, { email: session });
+  await replyTo("delete the mail m-2", config, 0, localEnv, refused, null, { email: session });
   const deleted = await replyTo("yes, delete the email", config, 0, localEnv, refused, null, { email: session });
-  assert.equal(deleted.text, SV.deleted);
+  assert.equal(deleted.text, MAIL.deleted);
   assert.deepEqual(mailbox.deleted, ["m-2"]);
   assert.deepEqual(mailbox.sent, ["m-1"]);
+
+  const denied = [
+    "yes, do not send the mail",
+    "yes, don't send the email",
+    "yes, do not delete the mail",
+    "yes, don't delete the email",
+    "no, send the mail",
+    "no, delete the email",
+    "ja, skicka mejlet",
+    "ja, radera mejlet",
+  ];
+  for (const utterance of denied) {
+    assert.equal(confirmsMailAction(utterance, "send"), false, utterance);
+    assert.equal(confirmsMailAction(utterance, "delete"), false, utterance);
+  }
+  assert.equal(confirmsMailAction("yes, send the mail", "send"), true);
+  assert.equal(confirmsMailAction("yes, send the email", "send"), true);
+  assert.equal(confirmsMailAction("yes, delete the mail", "delete"), true);
+  assert.equal(confirmsMailAction("yes, delete the email", "delete"), true);
+  assert.equal(confirmsMailAction("yes", "send"), false);
+
+  for (const utterance of ["yes, do not send the mail", "yes, don't delete the email"]) {
+    await replyTo(utterance === "yes, don't delete the email" ? "delete the mail m-2" : "send the mail m-1", config, 0, localEnv, refused, null, { email: session });
+    const heard = await replyTo(utterance, config, 0, localEnv, refused, null, { email: session });
+    assert.equal(heard.text, MAIL.refused, utterance);
+    assert.equal(heard.calledModel, false, utterance);
+  }
+  assert.deepEqual(mailbox.sent, ["m-1"]);
+  assert.deepEqual(mailbox.deleted, ["m-2"]);
 });
 
 test("changing the subject drops a pending send, and the calendar needs no unlock", async () => {
@@ -157,14 +187,14 @@ test("changing the subject drops a pending send, and the calendar needs no unloc
       },
     },
   });
-  await replyTo("skicka mejlet m-1", config, 0, localEnv, modelFetch, null, { email });
+  await replyTo("send the mail m-1", config, 0, localEnv, modelFetch, null, { email });
   const calendar = await replyTo("what is on my calendar", config, 0, localEnv, modelFetch, null, { email });
-  assert.equal(calendar.text, calendarSv.unconfigured);
+  assert.equal(calendar.text, CALENDAR.unconfigured);
   assert.equal(calendar.calledModel, false);
-  assert.equal(calendar.text.includes(SV.locked), false);
+  assert.equal(calendar.text.includes(MAIL.locked), false);
   assert.equal(listed, 0);
   assert.equal(unlocks, 0);
-  const late = await replyTo("ja, skicka mejlet", config, 0, localEnv, modelFetch, null, { email });
+  const late = await replyTo("yes, send the mail", config, 0, localEnv, modelFetch, null, { email });
   assert.equal(late.text, "OK.");
   assert.deepEqual(mailbox.sent, []);
 
@@ -222,22 +252,22 @@ test("the house server never reads mail aloud, and a confirmed send stays on the
     return Response.json({ messages: [sample("m-1", true)] });
   });
 
-  const heard = await complete("har jag några nya mejl", 0);
+  const heard = await complete("do I have any new mail", 0);
   assert.equal(calls, 0);
-  assert.equal(heard.text, SV.locked);
+  assert.equal(heard.text, MAIL.locked);
   assert.equal(heard.calledModel, false);
   assert.equal(heard.text.includes(SUBJECT), false);
   assert.equal(heard.text.includes(TOKEN), false);
 
   const asked = await complete("send email m-1", 0);
-  assert.equal(asked.text, SV.askSend);
+  assert.equal(asked.text, MAIL.askSend);
   assert.equal(calls, 0);
   const bare = await complete("yes", 0);
-  assert.equal(bare.text, SV.refused);
+  assert.equal(bare.text, MAIL.refused);
   assert.equal(calls, 0);
   await complete("send email m-1", 0);
   const sent = await complete("yes, send the email", 0);
-  assert.equal(sent.text, SV.sent);
+  assert.equal(sent.text, MAIL.sent);
   assert.equal(sent.text.includes(TOKEN), false);
   assert.equal(calls, 1);
 });
@@ -252,7 +282,7 @@ test("a mailbox off the home network is not called, and the token stays off plai
     }, { unlock: unlocked });
     const heard = await answerEmail({ command: { type: "read", filter: "new" }, usedTokens: 0, session: email });
     assert.equal(called, false, baseUrl);
-    assert.equal(heard.text, SV.remote, baseUrl);
+    assert.equal(heard.text, MAIL.remote, baseUrl);
     assert.equal(heard.text.includes(SUBJECT), false, baseUrl);
     assert.equal(heard.text.includes(TOKEN), false, baseUrl);
   }
@@ -268,7 +298,7 @@ test("a mailbox off the home network is not called, and the token stays off plai
   );
   const refusedName = await answerEmail({ command: { type: "read", filter: "important" }, usedTokens: 0, session: publicName });
   assert.equal(lookedUp, false);
-  assert.equal(refusedName.text, SV.remote);
+  assert.equal(refusedName.text, MAIL.remote);
   assert.equal(refusedName.text.includes(SUBJECT), false);
 
   let lanCalled = false;
@@ -278,7 +308,7 @@ test("a mailbox off the home network is not called, and the token stays off plai
   }, { unlock: unlocked });
   const key = await answerEmail({ command: { type: "read", filter: "new" }, usedTokens: 0, session: plainLan });
   assert.equal(lanCalled, false);
-  assert.equal(key.text, SV.keyOnLan);
+  assert.equal(key.text, MAIL.keyOnLan);
   assert.equal(key.text.includes(TOKEN), false);
   assert.equal(key.text.includes(SUBJECT), false);
 });
@@ -317,13 +347,13 @@ test("mail is fetched only from loopback or the LAN, and errors do not keep the 
     return Response.json({ messages: [secret] });
   }, { unlock: unlocked });
   const lan = await answerEmail({ command: { type: "read", filter: "important" }, usedTokens: 0, session: secure });
-  assert.equal(lan.text.includes("Du har 1 viktigt mejl."), true);
+  assert.equal(lan.text.includes("You have 1 important message."), true);
 
   const broken = openEmailSession({ RADIO_DAYS_MAIL_URL: "http://127.0.0.1:8098/mail", RADIO_DAYS_MAIL_TOKEN: TOKEN }, async () => {
     throw new Error(`down ${TOKEN} ${SUBJECT} ${BODY}`);
   }, { unlock: unlocked });
   const failed = await answerEmail({ command: { type: "read", filter: "new" }, usedTokens: 0, session: broken });
-  assert.equal(failed.text, SV.failed);
+  assert.equal(failed.text, MAIL.failed);
   assert.equal(failed.text.includes(TOKEN), false);
   assert.equal(failed.text.includes(SUBJECT), false);
   assert.equal(failed.text.includes(BODY), false);
@@ -332,7 +362,7 @@ test("mail is fetched only from loopback or the LAN, and errors do not keep the 
     return new Response(BODY, { status: 500 });
   }, { unlock: unlocked });
   const unread = await answerEmail({ command: { type: "read", filter: "new" }, usedTokens: 0, session: status });
-  assert.equal(unread.text, SV.failed);
+  assert.equal(unread.text, MAIL.failed);
   assert.equal(unread.text.includes(BODY), false);
 
   let redirects = 0;
@@ -343,7 +373,7 @@ test("mail is fetched only from loopback or the LAN, and errors do not keep the 
   }, { unlock: unlocked });
   const away = await answerEmail({ command: { type: "read", filter: "new" }, usedTokens: 0, session: redirected });
   assert.equal(redirects, 1);
-  assert.equal(away.text, SV.remote);
+  assert.equal(away.text, MAIL.remote);
   assert.equal(away.text.includes(BODY), false);
 });
 

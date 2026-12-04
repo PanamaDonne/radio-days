@@ -82,33 +82,36 @@ export type SpokenCalendar = {
   usedTokens: number;
 };
 
-export const SV = {
-  empty: "Det finns inget i kalendern idag.",
-  askCreate: "Ska jag lägga till händelsen?",
-  askDelete: "Ska jag radera händelsen?",
-  created: "Jag lade till händelsen.",
-  deleted: "Jag raderade händelsen.",
-  refused: "Jag ändrade inte kalendern.",
-  remote: "Kalendern stannar hemma.",
-  keyOnLan: "Kalendernyckeln skickas bara krypterat på hemmanätet.",
-  failed: "Jag kunde inte läsa kalendern.",
-  unconfigured: "Kalendern är inte kopplad.",
+export const EN = {
+  empty: "There is nothing on the calendar today.",
+  askCreate: "Shall I add the event?",
+  askDelete: "Shall I delete the event?",
+  created: "I added the event.",
+  deleted: "I deleted the event.",
+  refused: "I did not change the calendar.",
+  remote: "The calendar stays at home.",
+  keyOnLan: "The calendar key is only sent encrypted on the home network.",
+  failed: "I could not read the calendar.",
+  unconfigured: "The calendar is not connected.",
 } as const;
 
 const EVENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const STOCKHOLM = "Europe/Stockholm";
-const CALENDAR_TOPIC = /\b(kalender|kalendern|calendar|schedule|händelsen|händelse|händelser|event|events)\b|morgonsändning|morning broadcast/i;
-const CALENDAR_READ = /\b(kalender|kalendern|calendar|schedule)\b|morgonsändning|morning broadcast/i;
-const YES_WORD = /\b(ja|yes)\b/i;
-const ANSWER_WORD = /\b(ja|yes|nej|no)\b/i;
-const ADD_WORD = /\b(skapa|boka|add|create)\b|\blägg till\b/i;
-const DELETE_WORD = /\b(radera|delete)\b|\bta bort\b/i;
-const CALENDAR_NOUN = /\b(händelsen|händelse|händelser|kalendern|kalender|event|events|calendar|schedule)\b/i;
-const CREATE_REQUEST = /^(?:lägg till|skapa|boka|add|create) (?:händelsen|händelse|event) ([A-Za-z0-9_-]{1,64})$/i;
-const DELETE_REQUEST = /^(?:radera|ta bort|delete) (?:händelsen|händelse|event) ([A-Za-z0-9_-]{1,64})$/i;
+const CALENDAR_TOPIC = /\b(?:calendar|schedule|event|events)\b|morning broadcast/i;
+const CALENDAR_READ = /\b(?:calendar|schedule)\b|morning broadcast/i;
+const YES_WORD = /\byes\b/i;
+const ANSWER_WORD = /\b(?:yes|no)\b/i;
+const ADD_WORD = /\b(?:add|create)\b/i;
+const DELETE_WORD = /\bdelete\b/i;
+const CALENDAR_NOUN = /\b(?:event|events|calendar|schedule)\b/i;
+const CREATE_REQUEST = /^(?:add|create) (?:the )?event ([A-Za-z0-9_-]{1,64})$/i;
+const DELETE_REQUEST = /^delete (?:the )?event ([A-Za-z0-9_-]{1,64})$/i;
 const MEMORY_REQUEST = /^(?:remember|forget|change|update|edit)\b/i;
-const SEARCH_REQUEST = /\b(?:search|look up|sök)\b/i;
+const SEARCH_REQUEST = /\b(?:search|look up)\b/i;
+const CREATE_YES = /^yes, (?:add|create) the event$/i;
+const DELETE_YES = /^yes, delete the event$/i;
+const DENIAL = /\b(?:no|not|never)\b|don't|\bdo not\b/i;
 
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 type LookupHost = (hostname: string) => Promise<readonly string[]>;
@@ -182,11 +185,9 @@ export function interpretCalendar(utterance: string, pending: PendingCalendarAct
   return { type: "none" };
 }
 
-const CREATE_YES = /^(?:ja, (?:lägg till|skapa|boka) händelsen|yes, (?:add|create) the event)$/i;
-const DELETE_YES = /^(?:ja, (?:radera|ta bort) händelsen|yes, delete the event)$/i;
-
 export function confirmsCalendarAction(utterance: string, action: CalendarAction): boolean {
   const bare = spokenLine(utterance);
+  if (DENIAL.test(bare)) return false;
   switch (action) {
     case "create":
       return CREATE_YES.test(bare);
@@ -219,10 +220,10 @@ export function morningCalendarSpeech(events: readonly CalendarEvent[], now: Dat
     .filter((event) => eventOnDay(event, day))
     .slice()
     .sort((left, right) => left.start.localeCompare(right.start) || left.id.localeCompare(right.id));
-  if (today.length === 0) return SV.empty;
+  if (today.length === 0) return EN.empty;
   const shown = today.slice(0, CALENDAR_SPOKEN_LIMIT);
   const lines = shown.map((event) => eventLine(event));
-  const more = today.length > shown.length ? " Det finns fler händelser." : "";
+  const more = today.length > shown.length ? " There are more events." : "";
   return `${countLine(today.length)} ${lines.join(" ")}${more}`;
 }
 
@@ -252,7 +253,7 @@ async function readToday(session: CalendarSession, usedTokens: number): Promise<
   const listed = await session.calendar.list();
   if (!listed.ok) return fail(session, listed.reason, usedTokens, true);
   const text = morningCalendarSpeech(listed.value, session.now());
-  session.log(text === SV.empty ? CALENDAR_LOG.empty : CALENDAR_LOG.read);
+  session.log(text === EN.empty ? CALENDAR_LOG.empty : CALENDAR_LOG.read);
   return speak(text, usedTokens);
 }
 
@@ -263,10 +264,10 @@ function proposeCalendar(session: CalendarSession, action: CalendarAction, id: s
   switch (action) {
     case "create":
       session.log(CALENDAR_LOG.createAsked);
-      return speak(SV.askCreate, usedTokens);
+      return speak(EN.askCreate, usedTokens);
     case "delete":
       session.log(CALENDAR_LOG.deleteAsked);
-      return speak(SV.askDelete, usedTokens);
+      return speak(EN.askDelete, usedTokens);
     default: {
       const unreachable: never = action;
       return unreachable;
@@ -279,17 +280,17 @@ async function confirmCalendar(session: CalendarSession, usedTokens: number): Pr
   session.pending = null;
   if (pending === null) {
     session.log(CALENDAR_LOG.refused);
-    return speak(SV.refused, usedTokens);
+    return speak(EN.refused, usedTokens);
   }
   const result = pending.action === "create" ? await session.calendar.create(pending.id) : await session.calendar.delete(pending.id);
   if (!result.ok) return fail(session, result.reason, usedTokens, false);
   switch (pending.action) {
     case "create":
       session.log(CALENDAR_LOG.created);
-      return speak(SV.created, usedTokens);
+      return speak(EN.created, usedTokens);
     case "delete":
       session.log(CALENDAR_LOG.deleted);
-      return speak(SV.deleted, usedTokens);
+      return speak(EN.deleted, usedTokens);
     default: {
       const unreachable: never = pending.action;
       return unreachable;
@@ -300,23 +301,23 @@ async function confirmCalendar(session: CalendarSession, usedTokens: number): Pr
 function denyCalendar(session: CalendarSession, usedTokens: number): SpokenCalendar {
   session.pending = null;
   session.log(CALENDAR_LOG.refused);
-  return speak(SV.refused, usedTokens);
+  return speak(EN.refused, usedTokens);
 }
 
 function fail(session: CalendarSession, reason: CalendarFailureReason, usedTokens: number, reading: boolean): SpokenCalendar {
   switch (reason) {
     case "remote":
       session.log(CALENDAR_LOG.remote);
-      return speak(SV.remote, usedTokens);
+      return speak(EN.remote, usedTokens);
     case "key":
       session.log(CALENDAR_LOG.remote);
-      return speak(SV.keyOnLan, usedTokens);
+      return speak(EN.keyOnLan, usedTokens);
     case "unconfigured":
       session.log(CALENDAR_LOG.unconfigured);
-      return speak(SV.unconfigured, usedTokens);
+      return speak(EN.unconfigured, usedTokens);
     case "failed":
       session.log(CALENDAR_LOG.failed);
-      return speak(reading ? SV.failed : SV.refused, usedTokens);
+      return speak(reading ? EN.failed : EN.refused, usedTokens);
     default: {
       const unreachable: never = reason;
       return unreachable;
@@ -325,22 +326,22 @@ function fail(session: CalendarSession, reason: CalendarFailureReason, usedToken
 }
 
 function eventLine(event: CalendarEvent): string {
-  const title = clip(event.title, 80, "namnlös");
+  const title = clip(event.title, 80, "untitled");
   const place = clip(event.location, 80, "");
-  const where = place.length > 0 ? ` Plats: ${place}.` : "";
-  const kind = event.invitation ? "Inbjudan" : "Händelse";
+  const where = place.length > 0 ? ` Place: ${place}.` : "";
+  const kind = event.invitation ? "Invitation" : "Event";
   return `${kind} ${event.id}, ${whenOf(event)}, ${title}.${where}`;
 }
 
 function whenOf(event: CalendarEvent): string {
-  if (DATE_ONLY.test(event.start.trim())) return "heldag";
+  if (DATE_ONLY.test(event.start.trim())) return "all day";
   const parsed = Date.parse(event.start);
-  if (Number.isNaN(parsed)) return "okänd tid";
-  return `klockan ${stockholmClock(new Date(parsed))}`;
+  if (Number.isNaN(parsed)) return "unknown time";
+  return `at ${stockholmClock(new Date(parsed))}`;
 }
 
 function countLine(count: number): string {
-  return count === 1 ? "Du har 1 händelse idag." : `Du har ${count} händelser idag.`;
+  return count === 1 ? "You have 1 event today." : `You have ${count} events today.`;
 }
 
 function eventOnDay(event: CalendarEvent, day: string): boolean {
@@ -477,7 +478,7 @@ function httpCalendar(baseUrl: string, token: string, fetchImpl: FetchImpl, look
       try {
         payload = await response.response.json();
       } catch (error) {
-        void scrubError(error, [token], SV.failed);
+        void scrubError(error, [token], EN.failed);
         return { ok: false, reason: "failed" };
       }
       return { ok: true, value: readEvents(payload) };
@@ -528,7 +529,7 @@ async function requestCalendar(
       signal: AbortSignal.timeout(CALENDAR_TIMEOUT_MS),
     });
   } catch (error) {
-    void scrubError(error, [secret], SV.failed);
+    void scrubError(error, [secret], EN.failed);
     return { ok: false, reason: "failed" };
   }
   if ((response.status >= 300 && response.status < 400) || (response.url !== "" && !isLocalModelBaseUrl(response.url))) {

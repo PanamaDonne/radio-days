@@ -11,7 +11,7 @@ Run `npm run check` before calling work done. It runs typecheck, lint, and tests
 
 ## Decisions
 
-Radio Days is a voice agent in an old cassette player: an ESP32-S3 thin client and a local home server. SPEC.md is the product spec (v2.1). English is the v1 language. Linear PAN-267 tracks it, and both must be kept in sync. The Laget Bots team engine is shut down. Do not restore it.
+Radio Days is a voice agent in an old cassette player: an ESP32-S3 thin client and a local home server. SPEC.md is the product spec (v2.1). User-facing speech and chat in v1 is English. Linear PAN-267 tracks it, and both must be kept in sync. The Laget Bots team engine is shut down. Do not restore it.
 
 The radio learns habits and may act on them on its own. A habit is a pattern it detects itself. A memory is something the user asks it to remember. Habit data stays on the local home server. Each conversation has a token cap. v1 runs only local models on the local home server. v1 makes no calls to any hosted model or speech provider. The default text-to-speech is local Piper with the English voice `en_US-amy-medium`. Kokoro is the other local provider, selected with `RADIO_DAYS_TTS=kokoro`. v1 has no hosted speech reserve. The provider interface swaps one local model for another. v1 is wake word, voice chat, memory, calendar, web search, a web admin, a multi-step planning loop, MCP tools, and spoken approval before a risky action. Spotify is later and needs written permission. Calendar content stays on the local home server. RADIO_DAYS_CALENDAR_URL may only point to loopback or the home LAN. RADIO_DAYS_CALENDAR_TOKEN is sent only to that address. RADIO_DAYS_SEARCH_URL may only point to loopback or the home LAN. RADIO_DAYS_SEARCH_TOKEN is sent only to that server.
 

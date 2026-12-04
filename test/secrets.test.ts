@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { EN } from "../src/messages.ts";
 import { scrubError, scrubSecrets } from "../src/secrets.ts";
 
 const KEY = "fake-key";
@@ -32,10 +33,10 @@ test("a provider failure becomes fixed text with the key and user text removed",
   const error = new Error(`top ${KEY} ${USER}`);
   error.cause = cause;
 
-  const scrubbed = scrubError(error, [` ${KEY} `], "Samtalet kunde inte genomföras.");
+  const scrubbed = scrubError(error, [` ${KEY} `], EN.failed);
   const dumped = dump(scrubbed);
 
-  assert.equal(scrubbed.message, "Samtalet kunde inte genomföras.");
+  assert.equal(scrubbed.message, EN.failed);
   assert.equal(dumped.includes(KEY), false);
   assert.equal(dumped.includes(USER), false);
   assert.equal(dump(cause).includes(KEY), true);

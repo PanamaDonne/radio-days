@@ -88,13 +88,13 @@ test("a local call sends the utterance and a bearer token only to that server", 
         authorization = headers.get("authorization") ?? undefined;
         redirect = init?.redirect;
         body = String(init?.body);
-        return okReply("Den är tre.", 40);
+        return okReply("It is three.", 40);
       },
     }),
   );
 
   assert.equal(result.calledModel, true);
-  assert.equal(result.text, "Den är tre.");
+  assert.equal(result.text, "It is three.");
   assert.equal(result.usedTokens, 40);
   assert.equal(url.startsWith("http://127.0.0.1:11434/"), true);
   assert.equal(authorization, `Bearer ${KEY}`);
