@@ -1,10 +1,13 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 
 import { stationUrlAllowed } from "./admin/state.ts";
+import { isHouseAddress, normalizeHost } from "./local-url.ts";
 import { EN } from "./messages.ts";
+import { scrubError } from "./secrets.ts";
 import { mentionsRadio, nameMatches } from "./tool-choice.ts";
 import { envForLocalModels } from "./worker-env.ts";
-import { scrubError } from "./secrets.ts";
 
 export const STREAM_TIMEOUT_MS = 8_000;
 
@@ -19,6 +22,8 @@ export const CURATED_STATIONS: readonly Station[] = [
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 type StationProcess = { kill: () => void; on: (event: "error", listener: () => void) => void };
 type StationSpawn = (command: string, args: readonly string[], env: NodeJS.ProcessEnv) => StationProcess;
+
+export type StationLookup = (hostname: string) => Promise<readonly string[]>;
 
 let current: StationProcess | null = null;
 
@@ -40,7 +45,10 @@ export function resolveStation(utterance: string, favourites: readonly Station[]
 }
 
 export function stationPlayCommand(url: string): { command: string; args: string[] } {
-  return { command: "mpv", args: ["--no-video", "--really-quiet", "--", url] };
+  return {
+    command: "mpv",
+    args: ["--no-config", "--no-video", "--really-quiet", "--ytdl=no", "--load-scripts=no", "--", url],
+  };
 }
 
 export function startStationPlayer(url: string, env: NodeJS.ProcessEnv, spawnImpl: StationSpawn = launchStation): boolean {
@@ -53,17 +61,42 @@ export function startStationPlayer(url: string, env: NodeJS.ProcessEnv, spawnImp
   return true;
 }
 
+export async function playStationFrame(
+  url: string,
+  env: NodeJS.ProcessEnv = process.env,
+  spawnImpl: StationSpawn = launchStation,
+  lookupHost: StationLookup = defaultLookup,
+): Promise<boolean> {
+  if (!(await stationResolvesPublic(url, lookupHost))) return false;
+  return startStationPlayer(url, env, spawnImpl);
+}
+
+export async function stationResolvesPublic(url: string, lookupHost: StationLookup = defaultLookup): Promise<boolean> {
+  if (!stationUrlAllowed(url)) return false;
+  const host = normalizeHost(new URL(url).hostname);
+  if (isIP(host) !== 0) return true;
+  let addresses: readonly string[];
+  try {
+    addresses = await lookupHost(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+  if (addresses.length === 0) return false;
+  return addresses.every((address) => !isHouseAddress(address));
+}
+
 export async function answerStation(input: {
   utterance: string;
   favourites: readonly Station[];
   usedTokens: number;
   fetchImpl: FetchImpl;
+  lookupHost?: StationLookup;
 }): Promise<{ text: string; calledModel: false; usedTokens: number; stationUrl?: string }> {
   const station = resolveStation(input.utterance, input.favourites);
   if (station === null || !allowedStationUrl(station.url, input.favourites)) {
     return { text: EN.stationMissing, calledModel: false, usedTokens: input.usedTokens };
   }
-  const opened = await openStream(station.url, input.fetchImpl);
+  const opened = await openStream(station.url, input.fetchImpl, input.lookupHost ?? defaultLookup);
   if (!opened.ok) return { text: EN.stationFailed, calledModel: false, usedTokens: input.usedTokens };
   return {
     text: playingLine(station.name, opened.metadata),
@@ -80,7 +113,12 @@ function playingLine(name: string, metadata: string): string {
   return `Playing ${title}. The stream says ${heard}.`;
 }
 
-async function openStream(url: string, fetchImpl: FetchImpl): Promise<{ ok: true; metadata: string } | { ok: false }> {
+async function openStream(
+  url: string,
+  fetchImpl: FetchImpl,
+  lookupHost: StationLookup,
+): Promise<{ ok: true; metadata: string } | { ok: false }> {
+  if (!(await stationResolvesPublic(url, lookupHost))) return { ok: false };
   let response: Response;
   try {
     response = await fetchImpl(url, {
@@ -93,11 +131,19 @@ async function openStream(url: string, fetchImpl: FetchImpl): Promise<{ ok: true
     void scrubError(error, [], EN.stationFailed);
     return { ok: false };
   }
-  const metadata = response.status >= 300 && response.status < 400 ? "" : (response.headers.get("icy-name") ?? "");
+  if ((response.status >= 300 && response.status < 400) || (response.url !== "" && !stationUrlAllowed(response.url))) {
+    await response.body?.cancel().catch(() => undefined);
+    return { ok: false };
+  }
+  const metadata = response.headers.get("icy-name") ?? "";
   await response.body?.cancel().catch(() => undefined);
-  if (response.status >= 300 && response.status < 400) return { ok: true, metadata: "" };
   if (!response.ok) return { ok: false };
   return { ok: true, metadata };
+}
+
+async function defaultLookup(hostname: string): Promise<readonly string[]> {
+  const records = await lookup(hostname, { all: true, verbatim: true });
+  return records.map((record) => record.address);
 }
 
 function longestMatch(utterance: string, stations: readonly Station[]): Station | null {

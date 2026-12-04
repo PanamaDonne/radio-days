@@ -1,4 +1,4 @@
-import { isLocalModelBaseUrl } from "../local-url.ts";
+import { isHouseAddress, isLocalModelBaseUrl } from "../local-url.ts";
 import { ADMIN } from "./errors.ts";
 
 export type MemoryItem = { id: string; text: string };
@@ -106,7 +106,8 @@ export function stationUrlAllowed(value: string): boolean {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return false;
   if (url.username.length > 0 || url.password.length > 0) return false;
-  return url.hostname.length > 0;
+  if (url.hostname.length === 0) return false;
+  return !isHouseAddress(url.hostname);
 }
 
 type Applied = { ok: true } | { ok: false; error: string };

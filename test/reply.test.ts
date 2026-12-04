@@ -135,6 +135,7 @@ test("replyTo chooses the radio for turn on P1 and does not treat a disabled rad
   await replyTo("turn on P1", config, 0, localEnv, modelFetch, null, {
     enabledTools: ["radio", "web-search"],
     searchQuery: count,
+    lookupHost: async () => ["203.0.113.10"],
   });
   assert.equal(queries, 0);
 
@@ -147,6 +148,7 @@ test("replyTo chooses the radio for turn on P1 and does not treat a disabled rad
   await replyTo("turn on P1", config, 0, localEnv, modelFetch, null, {
     enabledTools: ["web-search"],
     searchQuery: count,
+    lookupHost: async () => ["203.0.113.10"],
   });
   assert.equal(queries, 1);
 });

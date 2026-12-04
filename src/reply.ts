@@ -15,7 +15,7 @@ import { answerWithMemory, type MemorySession } from "./memory/voice.ts";
 import { guardSpokenTurn, speechLeavesHouse, type SpeechHop } from "./privacy-gate.ts";
 import { completeChat } from "./provider.ts";
 import { speechForTurn } from "./speech.ts";
-import { answerStation, type Station } from "./station.ts";
+import { answerStation, type Station, type StationLookup } from "./station.ts";
 import { answerWebSearch, openSearchSession, type SearchSession } from "./web-search.ts";
 
 export type ReplyGate = {
@@ -27,6 +27,7 @@ export type ReplyGate = {
   search?: SearchSession;
   stations?: readonly Station[];
   protectedText?: readonly string[];
+  lookupHost?: StationLookup;
 };
 
 type Spoken = { text: string; calledModel: boolean; usedTokens: number; stationUrl?: string };
@@ -80,7 +81,7 @@ export async function replyTo(
   });
   if (!guarded.ok) return { text: guarded.text, calledModel: false, usedTokens };
   if (guarded.tool === "radio") {
-    return answerStation({ utterance: command, favourites: stations, usedTokens, fetchImpl });
+    return answerStation({ utterance: command, favourites: stations, usedTokens, fetchImpl, lookupHost: gate.lookupHost });
   }
   if (guarded.tool === "web-search") {
     const stored = memory === null ? [] : await memory.store.list();
@@ -104,6 +105,7 @@ export function serverComplete(
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
   connection: CalendarConnection | null = null,
   extra: HouseExtras | (() => HouseExtras) = {},
+  lookupHost?: StationLookup,
 ): (command: string, usedTokens: number) => Promise<Spoken> {
   const email = openEmailSession(env, fetchImpl);
   const calendar = openCalendarSession(env, fetchImpl, { connection });
@@ -116,6 +118,7 @@ export function serverComplete(
       search: gate.search ?? search,
       stations: gate.stations,
       protectedText: gate.protectedText,
+      lookupHost,
     });
   };
 }
@@ -126,9 +129,16 @@ export function houseCompleter(
   memory: MemorySession | null,
   dataDir: string,
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
+  lookupHost?: StationLookup,
 ): (command: string, usedTokens: number) => Promise<Spoken> {
-  return serverComplete(config, env, memory, fetchImpl, calendarConnectionForHouse(dataDir, env), () =>
-    householdExtras(dataDir, env),
+  return serverComplete(
+    config,
+    env,
+    memory,
+    fetchImpl,
+    calendarConnectionForHouse(dataDir, env),
+    () => householdExtras(dataDir, env),
+    lookupHost,
   );
 }
 

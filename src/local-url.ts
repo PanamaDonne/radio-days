@@ -74,6 +74,19 @@ export function resolvedAddressesAreLoopback(addresses: readonly string[]): bool
   });
 }
 
+const LINK_LOCAL = new BlockList();
+LINK_LOCAL.addSubnet("169.254.0.0", 16, "ipv4");
+LINK_LOCAL.addSubnet("fe80::", 10, "ipv6");
+
+export function isHouseAddress(hostname: string): boolean {
+  const host = normalizeHost(hostname);
+  if (isLocalHost(host)) return true;
+  const version = isIP(host);
+  if (version === 4) return LINK_LOCAL.check(host, "ipv4");
+  if (version === 6) return LINK_LOCAL.check(host, "ipv6");
+  return false;
+}
+
 function isLocalHost(hostname: string): boolean {
   const host = normalizeHost(hostname);
   if (host.length === 0) return false;
