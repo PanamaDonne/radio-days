@@ -170,7 +170,7 @@ test("changing the subject drops a pending calendar change, and the event stays 
   const stored = eventsOf([sample("e-1", "2026-12-04T08:00:00+01:00", "2026-12-04T09:00:00+01:00")]);
   const calendar = createCalendarSession({ calendar: stored.calendar, now: () => NOW });
   await replyTo("add the event e-2", config, 0, localEnv, modelFetch, null, { calendar });
-  const other = await replyTo("what time is it", config, 0, localEnv, modelFetch, null, { calendar });
+  const other = await replyTo("Tell me a joke", config, 0, localEnv, modelFetch, null, { calendar });
   assert.equal(other.text, "OK.");
   assert.deepEqual(stored.created, []);
   const late = await replyTo("yes, add the event", config, 0, localEnv, modelFetch, null, { calendar });

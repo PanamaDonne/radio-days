@@ -13,7 +13,7 @@ test("replyTo calls only the local server named in the environment", async () =>
   let url = "";
   let authorization: string | null = "unset";
   let redirect: RequestRedirect | undefined;
-  const called = await replyTo("what time is it", config, 0, {
+  const called = await replyTo("Tell me a joke", config, 0, {
     RADIO_DAYS_PROVIDER_BASE_URL: "http://127.0.0.1:11434/v1",
     RADIO_DAYS_MODEL: "local-model",
     RADIO_DAYS_API_KEY: "fake-key",
@@ -42,7 +42,7 @@ test("replyTo does not call a public address, link-local, or a cloud URL", async
     "http://[fe80::1]/v1",
   ]) {
     let called = false;
-    const result = await replyTo("what time is it", config, 0, {
+    const result = await replyTo("Tell me a joke", config, 0, {
       RADIO_DAYS_PROVIDER_BASE_URL: baseUrl,
       RADIO_DAYS_MODEL: "local-model",
       RADIO_DAYS_API_KEY: "fake-key",
@@ -126,31 +126,51 @@ test("replyTo keeps a remembered fact out of web search, and refuses a query tha
   assert.equal(spoken.text.includes(secret), false);
 });
 
-test("replyTo chooses the radio for turn on P1 and does not treat a disabled radio as web search", async () => {
+test("replyTo searches for turn on P1 and does not treat a disabled radio as web search", async () => {
+  const urls: string[] = [];
+  const played = await replyTo("turn on P1", config, 0, {
+    ...localEnv,
+    RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080",
+  }, async (target) => {
+    urls.push(target);
+    if (target.includes("/search")) {
+      return Response.json({ results: [{ title: "P1", content: "Live.", url: "https://streams.example/p1" }] });
+    }
+    return new Response(null, { status: 200, headers: { "icy-name": "P1" } });
+  }, null, {
+    enabledTools: ["radio", "web-search"],
+    lookupHost: async () => ["203.0.113.10"],
+  });
+  assert.equal(played.stationUrl, "https://streams.example/p1");
+  assert.equal(new URL(urls[0] ?? "").searchParams.get("q"), "P1");
+
   let queries = 0;
   const count = () => {
     queries += 1;
     return "query";
   };
-  await replyTo("turn on P1", config, 0, localEnv, modelFetch, null, {
-    enabledTools: ["radio", "web-search"],
-    searchQuery: count,
-    lookupHost: async () => ["203.0.113.10"],
-  });
-  assert.equal(queries, 0);
-
   await replyTo("search for sourdough", config, 0, localEnv, modelFetch, null, {
     enabledTools: ["radio", "web-search"],
     searchQuery: count,
   });
   assert.equal(queries, 1);
 
-  await replyTo("turn on P1", config, 0, localEnv, modelFetch, null, {
+  urls.length = 0;
+  const model = await replyTo("turn on P1", config, 0, {
+    ...localEnv,
+    RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080",
+  }, async (target) => {
+    urls.push(target);
+    return Response.json({ choices: [{ message: { content: "OK." } }], usage: { total_tokens: 2 } });
+  }, null, {
     enabledTools: ["web-search"],
     searchQuery: count,
     lookupHost: async () => ["203.0.113.10"],
   });
   assert.equal(queries, 1);
+  assert.equal(model.calledModel, true);
+  assert.equal(model.stationUrl, undefined);
+  assert.equal(urls.some((url) => url.includes("/search")), false);
 });
 
 test("replyTo does not call the model when the speech provider is not local", async () => {
@@ -184,7 +204,7 @@ test("replyTo does not call the model when the speech provider is not local", as
 test("replyTo still calls the local chat model when Kokoro is on the home server", async () => {
   let url = "";
   const result = await replyTo(
-    "what time is it",
+    "Tell me a joke",
     config,
     0,
     {

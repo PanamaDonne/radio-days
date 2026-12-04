@@ -13,8 +13,9 @@ import { scrubError } from "./secrets.ts";
 
 export const SEARCH_TIMEOUT_MS = 15_000;
 const SPOKEN_HITS = 3;
+const KEPT_HITS = 8;
 
-export type SearchHit = { title: string; content: string };
+export type SearchHit = { title: string; content: string; url?: string };
 
 export type SearchFailure = "remote" | "key" | "failed";
 
@@ -36,6 +37,19 @@ export function outboundSearchQuery(utterance: string, protectedText: readonly s
   if (query.length === 0) return null;
   if (holdsProtected(query, protectedText)) return null;
   return query;
+}
+
+export function outboundAudioQuery(
+  utterance: string,
+  protectedText: readonly string[],
+): { ok: true; query: string } | { ok: false; reason: "empty" | "protected" } {
+  const withoutUrls = utterance.replace(/https?:\/\/\S+/gi, " ");
+  const bare = withoutUrls.trim().replace(/[.!?]+$/g, "").replace(/\s+/g, " ").trim();
+  const stripped = bare.replace(/^(?:please\s+)?(?:turn on|play|put on|start)(?:\s+|$)/i, "").trim();
+  const query = clip(stripped, 200);
+  if (query.length === 0) return { ok: false, reason: "empty" };
+  if (holdsProtected(query, protectedText)) return { ok: false, reason: "protected" };
+  return { ok: true, query };
 }
 
 export function speakHits(hits: readonly SearchHit[]): string {
@@ -74,11 +88,11 @@ export async function answerWebSearch(input: {
   const query = outboundSearchQuery(input.utterance, input.protectedText);
   if (query === null) return { text: EN.failed, calledModel: false, usedTokens: input.usedTokens };
   const found = await input.session.search(query);
-  if (!found.ok) return { text: failureText(found.reason), calledModel: false, usedTokens: input.usedTokens };
+  if (!found.ok) return { text: searchFailureText(found.reason), calledModel: false, usedTokens: input.usedTokens };
   return { text: speakHits(found.hits), calledModel: false, usedTokens: input.usedTokens };
 }
 
-function failureText(reason: SearchFailure): string {
+export function searchFailureText(reason: SearchFailure): string {
   switch (reason) {
     case "remote":
       return EN.webSearchRemote;
@@ -202,9 +216,12 @@ function readHits(payload: unknown): SearchHit[] {
     if (value === null) continue;
     const title = typeof value.title === "string" ? value.title : "";
     const content = typeof value.content === "string" ? value.content : "";
-    if (title.trim().length === 0 && content.trim().length === 0) continue;
-    hits.push({ title, content });
-    if (hits.length >= SPOKEN_HITS) break;
+    const url = typeof value.url === "string" ? value.url.trim() : "";
+    if (title.trim().length === 0 && content.trim().length === 0 && url.length === 0) continue;
+    const hit: SearchHit = { title, content };
+    if (url.length > 0) hit.url = url;
+    hits.push(hit);
+    if (hits.length >= KEPT_HITS) break;
   }
   return hits;
 }

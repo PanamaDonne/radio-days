@@ -5,7 +5,6 @@ export type MemoryItem = { id: string; text: string };
 export type HabitItem = { id: string; text: string };
 export type WatchItem = { id: string; text: string };
 export type ReminderItem = { id: string; text: string; urgent: boolean };
-export type StationItem = { id: string; name: string; url: string };
 
 export type AdminState = {
   pairingKeyHash: string | null;
@@ -18,7 +17,6 @@ export type AdminState = {
   autonomy: boolean;
   watches: WatchItem[];
   reminders: ReminderItem[];
-  stations: StationItem[];
   morningBroadcast: string | null;
   eveningBroadcast: string | null;
 };
@@ -33,7 +31,6 @@ export type PublicState = {
   autonomy: boolean;
   watches: WatchItem[];
   reminders: ReminderItem[];
-  stations: StationItem[];
   morningBroadcast: string | null;
   eveningBroadcast: string | null;
 };
@@ -53,7 +50,6 @@ export function emptyState(): AdminState {
     autonomy: false,
     watches: [],
     reminders: [],
-    stations: [],
     morningBroadcast: null,
     eveningBroadcast: null,
   };
@@ -70,7 +66,6 @@ export function publicState(state: AdminState): PublicState {
     autonomy: state.autonomy,
     watches: state.watches.map((item) => ({ id: item.id, text: item.text })),
     reminders: state.reminders.map((item) => ({ id: item.id, text: item.text, urgent: item.urgent })),
-    stations: state.stations.map((item) => ({ id: item.id, name: item.name, url: item.url })),
     morningBroadcast: state.morningBroadcast,
     eveningBroadcast: state.eveningBroadcast,
   };
@@ -158,10 +153,6 @@ function applyTo(
       return saveReminder(state, body, () => ids("rem"));
     case "delete-reminder":
       return deleteFrom(state.reminders, body);
-    case "save-station":
-      return saveStation(state, body, () => ids("station"));
-    case "delete-station":
-      return deleteFrom(state.stations, body);
     case "save-broadcast":
       return saveBroadcast(state, body);
     default:
@@ -183,7 +174,6 @@ export function stateFromJson(value: unknown): AdminState {
     autonomy: value.autonomy === true,
     watches: textItems(value.watches),
     reminders: reminderItems(value.reminders),
-    stations: stationItems(value.stations),
     morningBroadcast: clockOrNull(value.morningBroadcast),
     eveningBroadcast: clockOrNull(value.eveningBroadcast),
   };
@@ -246,24 +236,6 @@ function saveReminder(state: AdminState, body: Record<string, unknown>, id: () =
   }
   if (state.reminders.length >= MAX_ITEMS) return { ok: false, error: ADMIN.refused };
   state.reminders.push({ id: id(), text, urgent });
-  return { ok: true };
-}
-
-function saveStation(state: AdminState, body: Record<string, unknown>, id: () => string): Applied {
-  if (typeof body.name !== "string" || typeof body.url !== "string") return { ok: false, error: ADMIN.refused };
-  const name = body.name.trim();
-  const url = body.url.trim();
-  if (name.length === 0 || name.length > 200) return { ok: false, error: ADMIN.refused };
-  if (!stationUrlAllowed(url)) return { ok: false, error: ADMIN.station };
-  if (typeof body.id === "string") {
-    const found = state.stations.find((item) => item.id === body.id);
-    if (found === undefined) return { ok: false, error: ADMIN.refused };
-    found.name = name;
-    found.url = url;
-    return { ok: true };
-  }
-  if (state.stations.length >= MAX_ITEMS) return { ok: false, error: ADMIN.refused };
-  state.stations.push({ id: id(), name, url });
   return { ok: true };
 }
 
@@ -341,18 +313,6 @@ function reminderItems(value: unknown): ReminderItem[] {
   for (const entry of value) {
     if (!isRecord(entry) || typeof entry.id !== "string" || typeof entry.text !== "string") continue;
     items.push({ id: entry.id, text: entry.text, urgent: entry.urgent === true });
-  }
-  return items;
-}
-
-function stationItems(value: unknown): StationItem[] {
-  if (!Array.isArray(value)) return [];
-  const items: StationItem[] = [];
-  for (const entry of value) {
-    if (!isRecord(entry) || typeof entry.id !== "string" || typeof entry.name !== "string" || typeof entry.url !== "string") {
-      continue;
-    }
-    items.push({ id: entry.id, name: entry.name, url: entry.url });
   }
   return items;
 }

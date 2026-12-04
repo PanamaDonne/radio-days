@@ -11,11 +11,12 @@ import {
 import { answerEmail, interpretEmail, openEmailSession, releasePendingMail, type EmailSession } from "./email.ts";
 import { householdExtras } from "./household.ts";
 import { EN } from "./messages.ts";
-import { answerWithMemory, type MemorySession } from "./memory/voice.ts";
+import { answerWithMemory, interpretMemoryCommand, type MemorySession } from "./memory/voice.ts";
 import { guardSpokenTurn, speechLeavesHouse, type SpeechHop } from "./privacy-gate.ts";
 import { completeChat } from "./provider.ts";
 import { speechForTurn } from "./speech.ts";
-import { answerStation, type Station, type StationLookup } from "./station.ts";
+import { answerStation, type StationLookup } from "./station.ts";
+import { V1_TOOLS } from "./tool-choice.ts";
 import { answerWebSearch, openSearchSession, type SearchSession } from "./web-search.ts";
 
 export type ReplyGate = {
@@ -25,14 +26,13 @@ export type ReplyGate = {
   email?: EmailSession;
   calendar?: CalendarSession;
   search?: SearchSession;
-  stations?: readonly Station[];
   protectedText?: readonly string[];
   lookupHost?: StationLookup;
 };
 
 type Spoken = { text: string; calledModel: boolean; usedTokens: number; stationUrl?: string };
 
-type HouseExtras = Pick<ReplyGate, "stations" | "protectedText" | "search">;
+type HouseExtras = Pick<ReplyGate, "protectedText" | "search">;
 
 export async function replyTo(
   command: string,
@@ -70,18 +70,38 @@ export async function replyTo(
   }
   if (gate.email !== undefined) releasePendingMail(gate.email);
   if (gate.calendar !== undefined) releasePendingCalendar(gate.calendar);
-  const stations = gate.stations ?? [];
+  if (memory !== null && interpretMemoryCommand(command, memory.pendingHabit).type !== "chat") {
+    return answerWithMemory({
+      command,
+      usedTokens,
+      session: memory,
+      reply: (line, facts) => complete(line, config, usedTokens, env, fetchImpl, facts),
+    });
+  }
+  const enabled = gate.enabledTools ?? V1_TOOLS;
   const guarded = await guardSpokenTurn({
     command,
     enabledTools: gate.enabledTools,
-    stationNames: stations.map((station) => station.name),
     speech: speech.hop,
     searchQuery: gate.searchQuery,
     loadHousehold: async () => (memory === null ? [] : memory.store.list()),
   });
   if (!guarded.ok) return { text: guarded.text, calledModel: false, usedTokens };
   if (guarded.tool === "radio") {
-    return answerStation({ utterance: command, favourites: stations, usedTokens, fetchImpl, lookupHost: gate.lookupHost });
+    if (!enabled.some((tool) => tool === "web-search")) {
+      return { text: EN.webSearchFailed, calledModel: false, usedTokens };
+    }
+    const stored = memory === null ? [] : await memory.store.list();
+    const protectedText = [...stored.map((item) => item.text), ...(gate.protectedText ?? [])];
+    const search = gate.search ?? openSearchSession(env, fetchImpl);
+    return answerStation({
+      utterance: command,
+      protectedText,
+      session: search,
+      usedTokens,
+      fetchImpl,
+      lookupHost: gate.lookupHost,
+    });
   }
   if (guarded.tool === "web-search") {
     const stored = memory === null ? [] : await memory.store.list();
@@ -116,7 +136,6 @@ export function serverComplete(
       email,
       calendar,
       search: gate.search ?? search,
-      stations: gate.stations,
       protectedText: gate.protectedText,
       lookupHost,
     });

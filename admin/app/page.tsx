@@ -6,7 +6,6 @@ import { nextAdminView } from "../../src/admin/view.ts";
 
 type Memory = { id: string; text: string };
 type Reminder = { id: string; text: string; urgent: boolean };
-type Station = { id: string; name: string; url: string };
 
 type AdminView = {
   signedIn: boolean;
@@ -22,7 +21,6 @@ type AdminView = {
   autonomy?: boolean;
   watches?: Memory[];
   reminders?: Reminder[];
-  stations?: Station[];
   morningBroadcast?: string | null;
   eveningBroadcast?: string | null;
 };
@@ -41,8 +39,6 @@ export default function AdminPage() {
   const [watchText, setWatchText] = useState("");
   const [reminderText, setReminderText] = useState("");
   const [reminderUrgent, setReminderUrgent] = useState(false);
-  const [stationName, setStationName] = useState("");
-  const [stationUrl, setStationUrl] = useState("");
   const [morning, setMorning] = useState("07:00");
   const [evening, setEvening] = useState("21:00");
 
@@ -294,35 +290,6 @@ export default function AdminPage() {
           }}
         >
           Save reminder
-        </button>
-      </section>
-
-      <section>
-        <h2>Favourite stations</h2>
-        {(view.stations ?? []).map((item) => (
-          <div className="row" key={item.id}>
-            <p>
-              {item.name} — {item.url}
-            </p>
-            <button type="button" className="secondary" onClick={() => void send({ action: "delete-station", id: item.id })}>
-              Delete
-            </button>
-          </div>
-        ))}
-        <label htmlFor="station-name">Station name</label>
-        <input id="station-name" value={stationName} onChange={(event) => setStationName(event.target.value)} />
-        <label htmlFor="station-url">Stream URL</label>
-        <input id="station-url" type="url" value={stationUrl} onChange={(event) => setStationUrl(event.target.value)} />
-        <button
-          type="button"
-          onClick={() => {
-            void send({ action: "save-station", name: stationName, url: stationUrl }).then(() => {
-              setStationName("");
-              setStationUrl("");
-            });
-          }}
-        >
-          Save station
         </button>
       </section>
 
