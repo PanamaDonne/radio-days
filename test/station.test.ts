@@ -290,101 +290,80 @@ test("the radio plays a public station frame and refuses a house address", async
   );
 });
 
-test("a playlist from search is not played and its entries are not opened", async () => {
-  const lists = [
-    { url: "https://cdn.example/list.m3u", type: "audio/x-mpegurl", body: "http://127.0.0.1:9/secret\n" },
-    { url: "https://cdn.example/list.pls", type: "audio/x-scpls", body: "File1=http://127.0.0.1:9/secret\n" },
-    { url: "https://cdn.example/live.m3u8", type: "application/vnd.apple.mpegurl", body: "#EXTINF:1\nhttp://127.0.0.1:9/secret\n" },
-    { url: "https://cdn.example/live", type: "application/pls+xml", body: "<location>http://10.1.1.1/secret</location>" },
-  ];
-  for (const list of lists) {
-    const opened: string[] = [];
-    const heard = await answerStation({
-      utterance: "play Jazz",
-      protectedText: [],
-      session: found(list.url, "Jazz"),
-      usedTokens: 0,
-      fetchImpl: async (url) => {
-        opened.push(url);
-        return new Response(list.body, { status: 200, headers: { "content-type": list.type, "icy-name": "Jazz" } });
-      },
-      lookupHost: publicLookup,
-    });
-    assert.deepEqual(opened, [list.url], list.url);
-    assert.equal(heard.stationUrl, undefined, list.url);
-    assert.equal(heard.text, EN.stationFailed, list.url);
-    assert.equal(heard.calledModel, false, list.url);
-  }
-
-  const disguised = [
-    { url: "https://cdn.example/list.m3u/", type: "application/octet-stream", body: "http://127.0.0.1:9/secret\n" },
-    { url: "https://cdn.example/list.m3u%2F", type: "application/octet-stream", body: "http://0.0.0.0:9/secret\n" },
-    { url: "https://cdn.example/list.m3u.", type: "application/octet-stream", body: "http://10.1.1.1/secret\n" },
-    { url: "https://cdn.example/stream", type: "application/octet-stream", body: "#EXTM3U\nhttp://169.254.169.254/latest\n" },
-    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "[playlist]\nFile1=http://[::1]:9/secret\n" },
-    { url: "https://cdn.example/p1.mp3", type: "audio/mpeg", body: "#EXTM3U\nhttp://127.0.0.1:9/secret\n" },
-    { url: "https://cdn.example/list.m3u.mp3", type: "audio/mpeg", body: "#EXTM3U\nhttp://127.0.0.1:9/secret\n" },
-  ];
-  for (const list of disguised) {
-    const opened: string[] = [];
-    const heard = await answerStation({
-      utterance: "play Jazz",
-      protectedText: [],
-      session: found(list.url, "Jazz"),
-      usedTokens: 0,
-      fetchImpl: async (url) => {
-        opened.push(url);
-        return new Response(list.body, { status: 200, headers: { "content-type": list.type, "icy-name": "Jazz" } });
-      },
-      lookupHost: publicLookup,
-    });
-    assert.deepEqual(opened, [list.url], list.url);
-    assert.equal(heard.stationUrl, undefined, list.url);
-    assert.equal(heard.text, EN.stationFailed, list.url);
-  }
-
-  const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("#EXTM3U\nhttp://127.0.0.1:9/secret\n", "utf16le")]);
-  const hidden = [
-    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "# Jazz FM\nhttp://127.0.0.1:9/secret\n" },
-    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=128000\nhttp://127.0.0.1:9/secret\n" },
-    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "secret.mp3\nhttp://127.0.0.1:9/secret\n" },
-    { url: "https://cdn.example/stream", type: "application/octet-stream", body: "<playlist><location>http://127.0.0.1:9/secret</location></playlist>" },
-    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "<asx><entry><ref href=\"http://127.0.0.1:9/secret\" /></entry></asx>" },
-    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "<playlist xmlns=\"http://xspf.org/ns/0/\"><trackList><track><location>http://127.0.0.1:9/secret</location></track></trackList></playlist>" },
-    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "file:///etc/passwd\n" },
-    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "rtsp://127.0.0.1:9/secret\n" },
-    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "//127.0.0.1:9/secret\n" },
-    { url: "https://cdn.example/stream", type: "audio/mpeg", body: `${"A".repeat(4_096)}#EXTM3U\nhttp://127.0.0.1:9/secret\n` },
-    { url: "https://cdn.example/stream", type: "audio/mpeg", body: utf16 },
-  ];
-  for (const list of hidden) {
-    const opened: string[] = [];
-    const heard = await answerStation({
-      utterance: "play Jazz",
-      protectedText: [],
-      session: found(list.url, "Jazz"),
-      usedTokens: 0,
-      fetchImpl: async (url) => {
-        opened.push(url);
-        return new Response(list.body, { status: 200, headers: { "content-type": list.type, "icy-name": "Jazz" } });
-      },
-      lookupHost: publicLookup,
-    });
-    assert.deepEqual(opened, [list.url], list.body.toString().slice(0, 24));
-    assert.equal(heard.stationUrl, undefined, list.body.toString().slice(0, 24));
-    assert.equal(heard.text, EN.stationFailed, list.body.toString().slice(0, 24));
-  }
-
+test("a public playlist plays one checked stream and a house entry is not opened", async () => {
   const frame = Buffer.from([0xff, 0xfb, 0x90, 0x00]);
-  const mpeg = await answerStation({
+  const audio = (): Response => new Response(frame, { status: 200, headers: { "content-type": "audio/mpeg", "icy-name": "Jazz" } });
+  const cases = [
+    { name: "commented m3u", list: "https://cdn.example/list.m3u", body: `# Jazz FM\n${STREAM}\n`, played: STREAM },
+    { name: "hls", list: "https://cdn.example/live.m3u8", body: `#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=128000\n${JAZZ}\n`, played: JAZZ },
+    { name: "xml", list: "https://cdn.example/list.xml", body: `<playlist><location>${STREAM}</location></playlist>`, played: STREAM },
+    { name: "later entry", list: "https://cdn.example/later.m3u", body: `file:///etc/passwd\nrtsp://127.0.0.1:9/secret\nhttp://127.0.0.1:9/secret\n${STREAM}\n`, played: STREAM },
+  ];
+  for (const item of cases) {
+    const opened: string[] = [];
+    const heard = await answerStation({
+      utterance: "play Jazz",
+      protectedText: [],
+      session: found(item.list, "Jazz"),
+      usedTokens: 0,
+      fetchImpl: async (url) => {
+        opened.push(url);
+        if (url === item.list) return new Response(item.body, { status: 200, headers: { "content-type": "audio/mpeg" } });
+        if (url === item.played) return audio();
+        return new Response("no", { status: 404 });
+      },
+      lookupHost: publicLookup,
+    });
+    assert.deepEqual(opened, [item.list, item.played], item.name);
+    assert.equal(heard.stationUrl, item.played, item.name);
+    assert.equal(heard.text, "Playing Jazz. The stream says Jazz.", item.name);
+    assert.equal(heard.calledModel, false, item.name);
+  }
+
+  const blocked = [
+    { list: "https://cdn.example/list.m3u", body: "http://127.0.0.1:9/secret\n" },
+    { list: "https://cdn.example/list.pls", body: "File1=http://127.0.0.1:9/secret\n" },
+    { list: "https://cdn.example/live.m3u8", body: "#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=128000\nhttp://127.0.0.1:9/secret\n" },
+    { list: "https://cdn.example/list.xml", body: "<playlist><location>http://10.1.1.1/secret</location></playlist>" },
+    { list: "https://cdn.example/asx.xml", body: "<asx><entry><ref href=\"http://127.0.0.1:9/secret\" /></entry></asx>" },
+    { list: "https://cdn.example/local.m3u", body: "file:///etc/passwd\nrtsp://127.0.0.1:9/secret\n//127.0.0.1:9/secret\n" },
+  ];
+  for (const item of blocked) {
+    const opened: string[] = [];
+    const heard = await answerStation({
+      utterance: "play Jazz",
+      protectedText: [],
+      session: found(item.list, "Jazz"),
+      usedTokens: 0,
+      fetchImpl: async (url) => {
+        opened.push(url);
+        return new Response(item.body, { status: 200, headers: { "content-type": "application/octet-stream", "icy-name": "Jazz" } });
+      },
+      lookupHost: publicLookup,
+    });
+    assert.deepEqual(opened, [item.list], item.list);
+    assert.equal(heard.stationUrl, undefined, item.list);
+    assert.equal(heard.text, EN.stationFailed, item.list);
+  }
+
+  const nestedList = "https://cdn.example/outer.m3u";
+  const nested = "https://cdn.example/nested.m3u";
+  const opened: string[] = [];
+  const nestedHeard = await answerStation({
     utterance: "play Jazz",
     protectedText: [],
-    session: found("https://cdn.example/live", "Jazz"),
+    session: found(nestedList, "Jazz"),
     usedTokens: 0,
-    fetchImpl: async () => new Response(frame, { status: 200, headers: { "content-type": "audio/mpeg", "icy-name": "Jazz" } }),
+    fetchImpl: async (url) => {
+      opened.push(url);
+      if (url === nestedList) return new Response(`${nested}\n`, { status: 200, headers: { "content-type": "audio/mpeg" } });
+      if (url === nested) return new Response("http://127.0.0.1:9/secret\n", { status: 200, headers: { "content-type": "audio/mpeg" } });
+      return new Response(frame, { status: 200, headers: { "content-type": "audio/mpeg" } });
+    },
     lookupHost: publicLookup,
   });
-  assert.equal(mpeg.stationUrl, "https://cdn.example/live");
+  assert.deepEqual(opened, [nestedList, nested]);
+  assert.equal(nestedHeard.stationUrl, undefined);
 
   const direct = await answerStation({
     utterance: "play Jazz",
@@ -396,19 +375,6 @@ test("a playlist from search is not played and its entries are not opened", asyn
   });
   assert.equal(direct.stationUrl, "https://cdn.example/p1.mp3");
   assert.equal(direct.text, "Playing Jazz. The stream says Jazz.");
-
-  for (const url of ["https://cdn.example/list.m3u", "https://cdn.example/list.pls", "https://cdn.example/live.m3u8", "https://cdn.example/list.m3u/", "https://cdn.example/list.m3u%2F", "https://cdn.example/list.m3u.", "https://cdn.example/list.m3u.mp3", "https://cdn.example/LIST.M3U"]) {
-    assert.equal(
-      await playStationFrame(url, {}, () => {
-        throw new Error("spawned");
-      }, publicLookup),
-      false,
-      url,
-    );
-    assert.equal(startStationPlayer(url, {}, () => {
-      throw new Error("spawned");
-    }), false, url);
-  }
 });
 
 test("a house address or a redirect from search is not opened as a station", async () => {

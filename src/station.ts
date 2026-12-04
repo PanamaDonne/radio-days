@@ -29,7 +29,7 @@ export function stationPlayCommand(url: string): { command: string; args: string
 }
 
 export function startStationPlayer(url: string, env: NodeJS.ProcessEnv, spawnImpl: StationSpawn = launchStation): boolean {
-  if (!stationUrlAllowed(url) || playlistPath(url)) return false;
+  if (!stationUrlAllowed(url)) return false;
   const launch = stationPlayCommand(url);
   current?.kill();
   const child = spawnImpl(launch.command, launch.args, envForLocalModels(env));
@@ -44,7 +44,6 @@ export async function playStationFrame(
   spawnImpl: StationSpawn = launchStation,
   lookupHost: StationLookup = defaultLookup,
 ): Promise<boolean> {
-  if (playlistPath(url)) return false;
   if (!(await stationResolvesPublic(url, lookupHost))) return false;
   return startStationPlayer(url, env, spawnImpl);
 }
@@ -81,13 +80,13 @@ export async function answerStation(input: {
   if (found.hits.length === 0) return { text: EN.webSearchEmpty, calledModel: false, usedTokens: input.usedTokens };
   const lookupHost = input.lookupHost ?? defaultLookup;
   for (const candidate of playableCandidates(found.hits, input.utterance)) {
-    const opened = await openStream(candidate.url, input.fetchImpl, lookupHost);
+    const opened = await resolvePlayable(candidate.url, input.fetchImpl, lookupHost, false);
     if (!opened.ok) continue;
     return {
       text: playingLine(candidate.title, opened.metadata),
       calledModel: false,
       usedTokens: input.usedTokens,
-      stationUrl: candidate.url,
+      stationUrl: opened.url,
     };
   }
   return { text: EN.stationFailed, calledModel: false, usedTokens: input.usedTokens };
@@ -130,11 +129,33 @@ function urlsIn(text: string): string[] {
   return found;
 }
 
-async function openStream(
+async function resolvePlayable(
   url: string,
   fetchImpl: FetchImpl,
   lookupHost: StationLookup,
-): Promise<{ ok: true; metadata: string } | { ok: false }> {
+  nested: boolean,
+): Promise<{ ok: true; url: string; metadata: string } | { ok: false }> {
+  const probed = await probe(url, fetchImpl, lookupHost);
+  if (!probed.ok) return { ok: false };
+  const entries = streamEntries(probed.body);
+  if (entries.playlist) {
+    if (nested) return { ok: false };
+    for (const entry of entries.urls) {
+      if (entry === url || !(await stationResolvesPublic(entry, lookupHost))) continue;
+      const resolved = await resolvePlayable(entry, fetchImpl, lookupHost, true);
+      if (resolved.ok) return resolved;
+    }
+    return { ok: false };
+  }
+  if (!directPlayable(url, probed.response, probed.body)) return { ok: false };
+  return { ok: true, url, metadata: probed.metadata };
+}
+
+async function probe(
+  url: string,
+  fetchImpl: FetchImpl,
+  lookupHost: StationLookup,
+): Promise<{ ok: true; response: Response; body: Uint8Array; metadata: string } | { ok: false }> {
   if (!(await stationResolvesPublic(url, lookupHost))) return { ok: false };
   let response: Response;
   try {
@@ -152,17 +173,18 @@ async function openStream(
     await response.body?.cancel().catch(() => undefined);
     return { ok: false };
   }
-  const metadata = response.headers.get("icy-name") ?? "";
-  let prefix: Uint8Array;
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    return { ok: false };
+  }
+  let body: Uint8Array;
   try {
-    prefix = await peekBody(response, PLAYLIST_SNIFF_BYTES);
+    body = await peekBody(response, PLAYLIST_SNIFF_BYTES);
   } catch (error) {
     void scrubError(error, [], EN.stationFailed);
     return { ok: false };
   }
-  const playable = response.ok && responseIsPlayable(url, response, prefix);
-  if (!playable) return { ok: false };
-  return { ok: true, metadata };
+  return { ok: true, response, body, metadata: response.headers.get("icy-name") ?? "" };
 }
 
 async function peekBody(response: Response, max: number): Promise<Uint8Array> {
@@ -191,9 +213,51 @@ async function peekBody(response: Response, max: number): Promise<Uint8Array> {
   return merged;
 }
 
-function responseIsPlayable(url: string, response: Response, body: Uint8Array): boolean {
+function streamEntries(bytes: Uint8Array): { playlist: boolean; urls: string[] } {
+  if (bytes.byteLength === 0 || audioMagic(bytes)) return { playlist: false, urls: [] };
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  let playlist = false;
+  const add = (raw: string): void => {
+    playlist = true;
+    if (!/^https?:\/\//i.test(raw)) return;
+    const key = raw.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    urls.push(raw);
+  };
+  for (const text of playlistTexts(bytes)) {
+    for (const line of text.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (trimmed.length === 0 || trimmed.startsWith("#")) continue;
+      const raw = entryUrl(trimmed);
+      if (raw !== null) add(raw);
+    }
+    for (const raw of markupUrls(text)) add(raw);
+    if (/<(?:asx|playlist|location|tracklist|ref)\b|\[playlist\]/i.test(text)) playlist = true;
+  }
+  return { playlist, urls };
+}
+
+function entryUrl(line: string): string | null {
+  const assigned = /^file\d+=(.+)$/i.exec(line);
+  const value = (assigned?.[1] ?? line).trim();
+  if (/^(?:https?:|file:|rtsp:|rtsps:|mms:|mmsh:)/i.test(value) || value.startsWith("//")) return value;
+  return null;
+}
+
+function markupUrls(text: string): string[] {
+  const found: string[] = [];
+  const pattern = /(?:href\s*=\s*|<(?:location|ref)\b[^>]*>)\s*["']?(https?:\/\/[^"'<>\s]+)/gi;
+  for (const match of text.matchAll(pattern)) {
+    const raw = match[1]?.replace(/[),.;]+$/g, "") ?? "";
+    if (raw.length > 0) found.push(raw);
+  }
+  return found;
+}
+
+function directPlayable(url: string, response: Response, body: Uint8Array): boolean {
   const type = mediaType(response.headers.get("content-type"));
-  if (playlistPath(url) || playlistType(type) || playlistBody(body)) return false;
   if (type.startsWith("text/") || type === "application/xhtml+xml" || type === "application/json") return false;
   if (body.byteLength > 0 && !audioMagic(body)) return false;
   if (type.startsWith("audio/")) return true;
@@ -207,36 +271,14 @@ function mediaType(header: string | null): string {
   return header?.split(";")[0]?.trim().toLowerCase() ?? "";
 }
 
-function playlistType(type: string): boolean {
-  return type.includes("mpegurl") || type.includes("scpls") || type === "application/pls+xml";
-}
-
-function playlistBody(bytes: Uint8Array): boolean {
-  if (bytes.byteLength === 0) return false;
-  return playlistTexts(bytes).some(playlistText);
-}
-
 function playlistTexts(bytes: Uint8Array): string[] {
-  const texts = [new TextDecoder("utf-8", { fatal: false }).decode(bytes).replace(/^\uFEFF/, "")];
+  const texts = [new TextDecoder("utf-8", { fatal: false }).decode(bytes).replace(/^\uFEFF/, "").replaceAll("\u0000", "")];
   if (bytes.byteLength >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
     texts.push(new TextDecoder("utf-16le").decode(bytes));
   } else if (bytes.byteLength >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
     texts.push(new TextDecoder("utf-16be").decode(bytes));
   }
   return texts;
-}
-
-function playlistText(value: string): boolean {
-  const text = value.toLowerCase();
-  if (text.includes("#extm3u") || text.includes("#extinf") || text.includes("#ext-x-") || text.includes("[playlist]")) return true;
-  if (text.includes("mpegurl") || text.includes("scpls") || text.includes("pls+xml")) return true;
-  if (text.includes("<asx") || text.includes("<playlist") || text.includes("<location") || text.includes("<tracklist") || text.includes("xspf") || text.includes("<ref")) return true;
-  for (const line of text.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (/^file\d+=/.test(trimmed)) return true;
-    if (/^(?:https?:|file:|rtsp:|rtsps:|mms:|mmsh:)/.test(trimmed) || trimmed.startsWith("//")) return true;
-  }
-  return false;
 }
 
 function audioMagic(bytes: Uint8Array): boolean {
@@ -247,25 +289,6 @@ function audioMagic(bytes: Uint8Array): boolean {
   if (head.startsWith("ID3") || head.startsWith("OggS") || head.startsWith("fLaC") || head.startsWith("RIFF")) return true;
   const second = bytes[1] ?? 0;
   return bytes[0] === 0xff && (second & 0xe0) === 0xe0 && second !== 0xfe;
-}
-
-function playlistPath(url: string): boolean {
-  let pathname: string;
-  try {
-    pathname = new URL(url).pathname;
-  } catch {
-    return false;
-  }
-  const normalized = decodedPath(pathname).toLowerCase().replace(/\/+$/g, "").replace(/\.+$/g, "");
-  return normalized.includes(".m3u") || normalized.includes(".pls");
-}
-
-function decodedPath(pathname: string): string {
-  try {
-    return decodeURIComponent(pathname);
-  } catch {
-    return pathname;
-  }
 }
 
 function audioPath(url: string): boolean {
