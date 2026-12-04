@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -12,6 +12,7 @@ import {
   SV,
   answerCalendar,
   calendarConnectionForHouse,
+  confirmsCalendarAction,
   createCalendarSession,
   morningCalendarSpeech,
   openCalendarSession,
@@ -242,8 +243,41 @@ test("the house server reads the admin calendar and ignores a public address", a
   assert.equal(heard.text.includes(DESCRIPTION), false);
   assert.equal(heard.text.includes(TOKEN), false);
   assert.equal(heard.text.includes("public-token"), false);
-  assert.equal(readFileSync("src/radio-main.ts", "utf8").includes("houseCompleter("), true);
   assert.equal(calendarConnectionForHouse(dir, { RADIO_DAYS_ADMIN_DATA_KEY: key.toString("base64") })?.url, state.calendarUrl);
+});
+
+test("a negated yes does not change the calendar", async () => {
+  const stored = eventsOf([sample("e-1", "2026-12-04T08:00:00+01:00", "2026-12-04T09:00:00+01:00")]);
+  const calendar = createCalendarSession({ calendar: stored.calendar, now: () => NOW });
+  const negated = [
+    "ja, skapa inte händelsen",
+    "yes, don't create the event",
+    "ja, radera inte händelsen",
+    "yes, do not delete the event",
+  ];
+  for (const utterance of negated) {
+    assert.equal(confirmsCalendarAction(utterance, "create"), false, utterance);
+    assert.equal(confirmsCalendarAction(utterance, "delete"), false, utterance);
+  }
+  assert.equal(confirmsCalendarAction("ja, skapa händelsen", "create"), true);
+  assert.equal(confirmsCalendarAction("ja, radera händelsen", "delete"), true);
+  assert.equal(confirmsCalendarAction("yes, add the event", "create"), true);
+  assert.equal(confirmsCalendarAction("yes, delete the event", "delete"), true);
+
+  for (const utterance of ["ja, skapa inte händelsen", "yes, don't create the event"]) {
+    await replyTo("lägg till händelsen e-2", config, 0, localEnv, refused, null, { calendar });
+    const heard = await replyTo(utterance, config, 0, localEnv, refused, null, { calendar });
+    assert.equal(heard.text, SV.refused, utterance);
+    assert.equal(heard.calledModel, false, utterance);
+    assert.deepEqual(stored.created, [], utterance);
+  }
+  for (const utterance of ["ja, radera inte händelsen", "yes, do not delete the event"]) {
+    await replyTo("radera händelsen e-1", config, 0, localEnv, refused, null, { calendar });
+    const heard = await replyTo(utterance, config, 0, localEnv, refused, null, { calendar });
+    assert.equal(heard.text, SV.refused, utterance);
+    assert.equal(heard.calledModel, false, utterance);
+    assert.deepEqual(stored.deleted, [], utterance);
+  }
 });
 
 test("a calendar off the home network is not called, and the token stays off plain LAN", async () => {

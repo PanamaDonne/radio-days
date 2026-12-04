@@ -162,7 +162,7 @@ export function openCalendarSession(
 }
 
 export function interpretCalendar(utterance: string, pending: PendingCalendarAction | null): CalendarCommand {
-  const bare = utterance.trim().replace(/\s+/g, " ").replace(/[.!?]+$/g, "").trim();
+  const bare = spokenLine(utterance);
   if (MEMORY_REQUEST.test(bare) || SEARCH_REQUEST.test(bare)) return { type: "none" };
   if (!CALENDAR_TOPIC.test(bare)) {
     if (pending !== null && ANSWER_WORD.test(bare)) return { type: "deny" };
@@ -182,12 +182,25 @@ export function interpretCalendar(utterance: string, pending: PendingCalendarAct
   return { type: "none" };
 }
 
+const CREATE_YES = /^(?:ja, (?:lägg till|skapa|boka) händelsen|yes, (?:add|create) the event)$/i;
+const DELETE_YES = /^(?:ja, (?:radera|ta bort) händelsen|yes, delete the event)$/i;
+
 export function confirmsCalendarAction(utterance: string, action: CalendarAction): boolean {
-  if (!YES_WORD.test(utterance) || !CALENDAR_NOUN.test(utterance)) return false;
-  const add = ADD_WORD.test(utterance);
-  const remove = DELETE_WORD.test(utterance);
-  if (add === remove) return false;
-  return action === "create" ? add : remove;
+  const bare = spokenLine(utterance);
+  switch (action) {
+    case "create":
+      return CREATE_YES.test(bare);
+    case "delete":
+      return DELETE_YES.test(bare);
+    default: {
+      const unreachable: never = action;
+      return unreachable;
+    }
+  }
+}
+
+function spokenLine(utterance: string): string {
+  return utterance.trim().replace(/\s+/g, " ").replace(/[.!?]+$/g, "").trim();
 }
 
 export function releasePendingCalendar(session: CalendarSession): void {
