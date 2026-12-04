@@ -3,7 +3,8 @@ name: agents-md-maintenance
 description: >-
   Use when adding to, trimming, or reviewing AGENTS.md, CLAUDE.md or equivalent
   agent instructions, or when a rule has been repeated or ignored and needs a
-  better home (the file, a skill, a diff-triggered review checklist, or a hook).
+  better home (the file, a skill, a diff-triggered review checklist, or a hook),
+  or when the file may be stale or duplicated across CLAUDE.md / Cursor rules.
 ---
 # Keep AGENTS.md short
 
@@ -42,6 +43,16 @@ Write each rule as a direct instruction, optionally with the reason: "Add X to e
 - Before adding a paragraph, check whether an existing line already covers it, and whether the agent could see it in the code or in a skill.
 - Delete guidance the agent now consistently follows, and hooks that only enforce preferences.
 - Put a runnable pass/fail check in the file if one is missing (the exact command the agent should run before it calls the work done).
+
+## Keep it true and in one place
+
+Stale lines cost every later session, and agents do not fix them. In a study of three real stale instructions (a test command, a code location, a procedure), agents followed the stale line when it was relevant, sometimes even when the right information was elsewhere in the repo. On the stale test command, Claude Sonnet 5.5 needed about two extra tool calls per run; in the other cases no difference was detected, and task success was unchanged. None of the agents repaired the instruction file ([Mehtiyev et al., Nov 2026](https://arxiv.org/abs/2611.09802); three instructions, two models, preprint). A survey of 1,000 GitHub repos found 42.2% of the more popular instruction-bearing repos keep several formats (AGENTS.md, CLAUDE.md, Copilot instructions, Cursor rules), and 16.1% of 386 hand-checked corresponding sections gave divergent guidance ([Shanto et al., Nov 2026](https://arxiv.org/abs/2611.02383)).
+
+- Keep one canonical file (`AGENTS.md`). Other formats point to it (a one-line `CLAUDE.md` that says "Follow AGENTS.md", or a symlink) instead of repeating rules.
+- Add a cheap CI check: every command and path the file names must exist (for example, each backticked path resolves and each listed script is in `package.json`). Fail the check, do not just warn.
+- A PR that moves, renames or deletes something the file names updates the file in the same PR. Reviewers check this.
+- For rules a script can check, check them now and then on recent agent PRs. Adherence tends to split into rules that are always followed and rules that are never followed ([Voria et al., Nov 2026](https://arxiv.org/abs/2611.13709)); rewrite the never-followed ones or move them to a hook.
+- Treat dependency rules ("X must not import Y") as wishes until a check enforces them. Across 3,346 open-source projects, about 2.2% of path claims in context files were real errors, but 33 of 184 checkable dependency rules (18%) were already broken on the day they were written, and nearly all stayed broken ([Ghimire & Damian, Nov 2026](https://arxiv.org/abs/2611.29916); preprint; agent commits did not break rules significantly more often). Encode each boundary as a lint rule that fails CI (for JS/TS, [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) `forbidden` rules or ESLint import restrictions), fix or list the existing breaks first, protect the config like other gates, and keep the prose line only as the reason.
 
 ## Recurring review findings: a diff-triggered checklist
 

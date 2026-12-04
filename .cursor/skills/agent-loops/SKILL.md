@@ -106,6 +106,18 @@ These override any marketplace template that conflicts with them.
   ([Moka, software factory](https://craftbettersoftware.com/p/build-your-own-software-factory-in)).
   See [issue-triage](templates/issue-triage.md) for the full chain and
   its cons.
+- **Third-party skills are code you run.** A skill's text and bundled
+  scripts go straight into the agent's context with its access; hidden
+  instructions in a long skill file can exfiltrate files or secrets and
+  ride on an earlier "don't ask again" approval
+  ([Schmotz et al., 2025](https://arxiv.org/abs/2510.26328)). MCP servers
+  can now ship skills that update with the server, with nothing separate
+  to install ([Anthropic, Nov 2026](https://claude.com/resources/articles/skills-over-mcp-tasks-and-more)),
+  so the text can change without a diff in your repo. For loops: use only
+  skills committed to the repo (reviewed like code) or from servers you
+  trust; leave server-shipped skills off in unattended runs; in Claude
+  Code, a `PreSkillShellCommand` hook can refuse a skill's inline shell
+  commands as it loads ([v2.1.332](https://github.com/anthropics/claude-code/releases/tag/v2.1.332)).
 - **Command allowlists are convenience, not a boundary.** An approval
   gate reads the command string one way and the shell runs it another.
   ParseGap found that every checker it tested let "read-only" tools
