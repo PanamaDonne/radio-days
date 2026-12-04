@@ -5,3 +5,7 @@ export function configuredEnv(env: NodeJS.ProcessEnv, name: string): string | un
   if (trimmed.length === 0) return undefined;
   return trimmed;
 }
+
+export function adminBindHost(env: NodeJS.ProcessEnv): string {
+  return configuredEnv(env, "RADIO_DAYS_ADMIN_HOST") ?? "127.0.0.1";
+}

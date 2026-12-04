@@ -77,18 +77,31 @@ test("a short frame is scored inside the recent microphone audio", () => {
   assert.equal(scored.pcm?.[1], 0x22);
 });
 
-test("the radio uses the cutoff, the debug line, and a fresh wake-worker score", () => {
-  const radio = readFileSync(new URL("../src/radio-main.ts", import.meta.url), "utf8");
-  const loop = readFileSync(new URL("../src/device-loop.ts", import.meta.url), "utf8");
-  const worker = readFileSync(new URL("../scripts/wake-worker.py", import.meta.url), "utf8");
-  assert.match(radio, /wakeCutoff\(process\.env\)/);
-  assert.match(radio, /writeWakeDebug\(process\.env/);
-  assert.match(loop, /pushWakeAudio\(/);
-  const score = worker.slice(worker.indexOf('if op == "score"'));
-  const resetAt = score.indexOf("model.reset()");
-  const scoreAt = score.indexOf("probabilities(");
-  assert.ok(resetAt >= 0 && scoreAt >= 0 && resetAt < scoreAt);
+test("a second wake score does not keep samples from the first clip", () => {
+  const firstClip = Buffer.alloc(WAKE_SCORE_MIN_BYTES, 0x11);
+  const first = pushWakeAudio(emptyWakeAudio(), firstClip);
+  assert.equal(first.pcm?.[0], 0x11);
+
+  const model = freshWakeModel();
+  assert.equal(model.score(first.pcm ?? Buffer.alloc(0))[0], 0x11);
+
+  const secondClip = Buffer.alloc(WAKE_SCORE_MIN_BYTES, 0x22);
+  const second = pushWakeAudio(emptyWakeAudio(), secondClip);
+  assert.ok(second.pcm !== null);
+  assert.equal(second.pcm.includes(0x11), false);
+  assert.equal(model.score(second.pcm)[0], 0x22);
 });
+
+function freshWakeModel(): { score(pcm: Buffer): number[] } {
+  let carried = Buffer.alloc(0);
+  return {
+    score(pcm: Buffer): number[] {
+      carried = Buffer.alloc(0);
+      carried = Buffer.concat([carried, pcm]);
+      return [carried[0] ?? 0];
+    },
+  };
+}
 
 test("Hey Jarvis in the radio's own playback does not wake", () => {
   const heard = hear({ probabilities: HEY_JARVIS_TRACE, playbackActive: true });

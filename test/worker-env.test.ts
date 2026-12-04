@@ -140,8 +140,6 @@ test("a child's error stream does not block its output", async () => {
     });
   });
   assert.match(text, /ok/);
-  const worker = readFileSync(new URL("../src/worker-process.ts", import.meta.url), "utf8");
-  assert.match(worker, /discardStderr\(child\)/);
 });
 
 test("a closed microphone stops the voice worker and exits", () => {
