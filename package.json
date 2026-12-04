@@ -17,6 +17,7 @@
     "server": "node --env-file=.env --experimental-strip-types src/radio-main.ts --server",
     "radio": "node --env-file=.env --experimental-strip-types src/radio-main.ts",
     "latency-report": "node --experimental-strip-types src/precheck-cli.ts",
+    "eval": "node --env-file=.env --experimental-strip-types src/quality-eval-cli.ts",
     "admin": "node --env-file=.env --experimental-strip-types src/admin/main.ts"
   },
   "devDependencies": {

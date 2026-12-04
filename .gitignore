@@ -9,6 +9,7 @@ admin/.next/
 coverage/
 models/
 data/
+eval-results/
 .venv/
 __pycache__/
 *.pyc
