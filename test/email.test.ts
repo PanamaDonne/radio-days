@@ -168,11 +168,22 @@ test("changing the subject drops a pending send, and the calendar needs no unloc
   assert.equal(late.text, "OK.");
   assert.deepEqual(mailbox.sent, []);
 
-  const searched = await replyTo("search for sourdough", config, 0, localEnv, async (_url, init) => {
+  const searched = await replyTo("search for sourdough", config, 0, {
+    ...localEnv,
+    RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080",
+  }, async (url, init) => {
+    assert.equal(new URL(url).searchParams.get("q"), "sourdough");
+    assert.equal(url.includes(SUBJECT), false);
+    assert.equal(url.includes(BODY), false);
     assert.equal(String(init?.body ?? "").includes(SUBJECT), false);
-    return Response.json({ choices: [{ message: { content: "Bread." } }], usage: { total_tokens: 4 } });
-  }, null, { email });
-  assert.equal(searched.text, "Bread.");
+    assert.equal(String(init?.body ?? "").includes(BODY), false);
+    return Response.json({ results: [{ title: "Sourdough", content: "A starter." }] });
+  }, null, { email, protectedText: [SUBJECT, BODY] });
+  assert.equal(searched.calledModel, false);
+  assert.equal(searched.stationUrl, undefined);
+  assert.equal(searched.text.includes("Sourdough"), true);
+  assert.equal(searched.text.includes(SUBJECT), false);
+  assert.equal(searched.text.includes(BODY), false);
   assert.equal(listed, 0);
 });
 

@@ -20,6 +20,7 @@ test("the local voice process does not receive the API key", () => {
     RADIO_DAYS_TTS_BASE_URL: "https://speech.example/v1",
     RADIO_DAYS_CALENDAR_TOKEN: "calendar-token",
     RADIO_DAYS_CALENDAR_URL: "http://127.0.0.1:8099/calendar",
+    RADIO_DAYS_SEARCH_TOKEN: "search-token",
     RADIO_DAYS_TTS: "kokoro",
     PATH: "/usr/bin",
   });
@@ -34,6 +35,7 @@ test("the local voice process does not receive the API key", () => {
   assert.equal(child.RADIO_DAYS_TTS_BASE_URL, undefined);
   assert.equal(child.RADIO_DAYS_CALENDAR_TOKEN, undefined);
   assert.equal(child.RADIO_DAYS_CALENDAR_URL, undefined);
+  assert.equal(child.RADIO_DAYS_SEARCH_TOKEN, undefined);
   assert.equal(child.RADIO_DAYS_TTS, "kokoro");
   assert.equal(child.PATH, "/usr/bin");
   assert.equal(JSON.stringify(child).includes("fake-key"), false);
@@ -45,6 +47,7 @@ test("the local voice process does not receive the API key", () => {
   assert.equal(JSON.stringify(child).includes("speech.example"), false);
   assert.equal(JSON.stringify(child).includes("calendar-token"), false);
   assert.equal(JSON.stringify(child).includes("8099"), false);
+  assert.equal(JSON.stringify(child).includes("search-token"), false);
 });
 
 test("the speech worker receives the selected engine and voice and no speech key or address", () => {

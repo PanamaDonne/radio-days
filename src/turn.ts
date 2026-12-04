@@ -6,6 +6,7 @@ export type Reply = {
   text: string;
   calledModel: boolean;
   usedTokens?: number;
+  stationUrl?: string;
 };
 
 export type HeardInput = {
@@ -25,6 +26,7 @@ export type HeardResult = {
   reply: string | null;
   latencyMs: number | null;
   usedTokens: number | null;
+  stationUrl?: string;
   lamp: Lamp;
 };
 
@@ -114,6 +116,7 @@ export async function handleHeard(input: HeardInput): Promise<HeardResult> {
       reply: completed.text,
       latencyMs: spoken.firstByteAt - input.speechEndedAt,
       usedTokens: completed.usedTokens ?? null,
+      stationUrl: completed.stationUrl,
       lamp: input.lamp,
     };
   } catch {

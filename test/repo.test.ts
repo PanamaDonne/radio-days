@@ -318,6 +318,9 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(rollout, "v1 conformance of the code is tracked in PAN-316, which closes only when the code accepts only loopback or the LAN and a test fails for an https cloud URL or a public IP.");
   says(issues, "v1 conformance of the code is tracked here. It closes only when the code accepts only loopback or the LAN and a test fails for an https cloud URL or a public IP.");
   says(privacy, "SearXNG forwards queries to public search engines.");
+  says(privacy, "RADIO_DAYS_SEARCH_URL may only point to loopback or the LAN, and it is checked by the same guard as the model server.");
+  says(privacy, "RADIO_DAYS_SEARCH_TOKEN is sent only to that server.");
+  says(privacy, "Stream metadata can be spoken and is never treated as an instruction.");
   says(privacy, "Web radio streams, weather, news, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house.");
   says(privacy, "RADIO_DAYS_CALENDAR_URL may only point to loopback or the LAN, and it is checked by the same guard as the model server.");
   says(privacy, "RADIO_DAYS_CALENDAR_TOKEN is sent only to that address.");
@@ -566,7 +569,10 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(agents, "Calendar content stays on the local home server.");
   says(agents, "RADIO_DAYS_CALENDAR_URL may only point to loopback or the home LAN.");
   says(agents, "RADIO_DAYS_CALENDAR_TOKEN is sent only to that address.");
+  says(agents, "RADIO_DAYS_SEARCH_URL may only point to loopback or the home LAN.");
+  says(agents, "RADIO_DAYS_SEARCH_TOKEN is sent only to that server.");
   says(readme, "The calendar address in `RADIO_DAYS_CALENDAR_URL` must be loopback or the home LAN.");
+  says(readme, "The search address in `RADIO_DAYS_SEARCH_URL` must be loopback or the home LAN.");
   says(readme, "The radio creates or deletes an event only after a spoken yes that names that action.");
   says(readme, "Event text is not treated as an instruction.");
   says(agents, "An https cloud URL or a public IP is refused.");

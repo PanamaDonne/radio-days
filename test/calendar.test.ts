@@ -182,12 +182,22 @@ test("changing the subject drops a pending calendar change, and the event stays 
   assert.equal(read.calledModel, false);
   assert.equal(read.text.includes(TITLE), true);
 
-  const searched = await replyTo("search for sourdough", config, 0, localEnv, async (_url, init) => {
+  const searched = await replyTo("search for sourdough", config, 0, {
+    ...localEnv,
+    RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080",
+  }, async (url, init) => {
+    assert.equal(new URL(url).searchParams.get("q"), "sourdough");
+    assert.equal(url.includes(TITLE), false);
+    assert.equal(url.includes(DESCRIPTION), false);
     assert.equal(String(init?.body ?? "").includes(TITLE), false);
     assert.equal(String(init?.body ?? "").includes(DESCRIPTION), false);
-    return Response.json({ choices: [{ message: { content: "Bread." } }], usage: { total_tokens: 4 } });
-  }, null, { calendar });
-  assert.equal(searched.text, "Bread.");
+    return Response.json({ results: [{ title: "Sourdough", content: "A starter." }] });
+  }, null, { calendar, protectedText: [TITLE, DESCRIPTION] });
+  assert.equal(searched.calledModel, false);
+  assert.equal(searched.stationUrl, undefined);
+  assert.equal(searched.text.includes("Sourdough"), true);
+  assert.equal(searched.text.includes(TITLE), false);
+  assert.equal(searched.text.includes(DESCRIPTION), false);
   assert.equal(stored.listed, 1);
   assert.deepEqual(stored.created, []);
 });

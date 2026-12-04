@@ -13,6 +13,7 @@ import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseSer
 import { openServerMemory } from "./memory/open.ts";
 import { EN } from "./messages.ts";
 import { houseCompleter } from "./reply.ts";
+import { playStationFrame } from "./station.ts";
 import { openHouseVoice, type VoiceReply } from "./voice-client.ts";
 import { startWake } from "./wake-client.ts";
 import { envForLocalModels } from "./worker-env.ts";
@@ -108,6 +109,9 @@ async function runDevice(audioDevice: string | null): Promise<void> {
       score: (pcm) => wake.score(pcm),
       suspend: () => wake.suspend(),
       play: (audio) => playPcm(config.audioDevice, audio),
+      onStation: async (url) => {
+        await playStationFrame(url, process.env);
+      },
       send: (frame) => {
         socket.send(JSON.stringify(frame));
       },

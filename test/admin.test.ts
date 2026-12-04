@@ -318,6 +318,33 @@ test("memory, habits, watches, reminders, stations, and quiet hours follow the a
   assert.deepEqual(asRecord(gone.body).stations, []);
 });
 
+test("a station on the house network cannot be saved", async () => {
+  const rt = runtime({ lookupStation: async () => ["192.168.1.20", "203.0.113.10"] });
+  const signed = await signIn(rt);
+  const named = await post(rt, signed, { action: "save-station", name: "Jazz", url: "https://jazz.example/stream" });
+  assert.equal(named.status, 400);
+  assert.equal(asRecord(named.body).error, ADMIN.station);
+  assert.deepEqual((await read(rt, signed)).stations, []);
+  for (const url of [
+    "http://127.0.0.1/admin",
+    "http://10.1.1.1/admin",
+    "http://192.168.1.1/admin",
+    "http://169.254.169.254/latest",
+    "http://[::1]/admin",
+    "http://[fe80::1]/admin",
+    "http://radio.local/stream",
+    "http://0.0.0.0/",
+    "http://0/",
+    "http://[::ffff:0:0]/",
+    "http://[::]/",
+    "http://[::7f00:1]/",
+  ]) {
+    const refused = await post(rt, signed, { action: "save-station", name: "Jazz", url });
+    assert.equal(refused.status, 400, url);
+    assert.equal(asRecord(refused.body).error, ADMIN.station, url);
+  }
+});
+
 test("the admin does not persist without a data key", async () => {
   const dir = mkdtempSync(join(tmpdir(), "radio-days-admin-nokey-"));
   const rt = runtime({ dir, key: null });
@@ -567,6 +594,7 @@ function runtime(options?: {
   serve?: () => Promise<unknown>;
   funnel?: boolean;
   hosts?: string;
+  lookupStation?: (hostname: string) => Promise<readonly string[]>;
 }): AdminRuntime {
   const key = options?.key === undefined ? DATA_KEY : options.key;
   const env: NodeJS.ProcessEnv = {
@@ -588,6 +616,7 @@ function runtime(options?: {
       (async () => ({
         Web: { "radio.example.ts.net:443": { Handlers: { "/": { Proxy: "http://127.0.0.1:4317" } } } },
       })),
+    lookupStation: options?.lookupStation ?? (async () => ["203.0.113.10"]),
   });
 }
 

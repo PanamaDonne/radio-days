@@ -4,6 +4,7 @@ import type { IncomingMessage } from "node:http";
 import { WebSocketServer, WebSocket as HouseSocket } from "ws";
 
 import { presentedKeyMatches } from "./admin/crypto.ts";
+import { stationUrlAllowed } from "./admin/state.ts";
 import { answerUtterance } from "./answer.ts";
 import { isSilence } from "./audio.ts";
 import { AsyncQueue } from "./async-queue.ts";
@@ -114,6 +115,9 @@ export function decodeServerFrame(raw: string): ServerFrame | null {
   ) {
     return { type: "speech", pcmBase64: parsed.pcmBase64, sampleRateHz: parsed.sampleRateHz };
   }
+  if (type === "station" && "url" in parsed && typeof parsed.url === "string" && stationUrlAllowed(parsed.url)) {
+    return { type: "station", url: parsed.url };
+  }
   return null;
 }
 
@@ -183,6 +187,9 @@ export async function acceptHouseSession(input: {
         pcmBase64: answered.speech.pcm.toString("base64"),
         sampleRateHz: answered.speech.sampleRateHz,
       });
+      if (answered.stationUrl !== undefined && stationUrlAllowed(answered.stationUrl)) {
+        input.send({ type: "station", url: answered.stationUrl });
+      }
       input.send({ type: "done", latencyMs: answered.latencyMs });
       if (answered.latencyMs !== null) input.onLatency?.(answered.latencyMs);
       return;

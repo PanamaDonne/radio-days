@@ -9,11 +9,14 @@ import {
   type CalendarSession,
 } from "./calendar.ts";
 import { answerEmail, interpretEmail, openEmailSession, releasePendingMail, type EmailSession } from "./email.ts";
+import { householdExtras } from "./household.ts";
 import { EN } from "./messages.ts";
 import { answerWithMemory, type MemorySession } from "./memory/voice.ts";
 import { guardSpokenTurn, speechLeavesHouse, type SpeechHop } from "./privacy-gate.ts";
 import { completeChat } from "./provider.ts";
 import { speechForTurn } from "./speech.ts";
+import { answerStation, type Station, type StationLookup } from "./station.ts";
+import { answerWebSearch, openSearchSession, type SearchSession } from "./web-search.ts";
 
 export type ReplyGate = {
   enabledTools?: readonly string[];
@@ -21,7 +24,15 @@ export type ReplyGate = {
   searchQuery?: (utterance: string, memories: readonly string[]) => string;
   email?: EmailSession;
   calendar?: CalendarSession;
+  search?: SearchSession;
+  stations?: readonly Station[];
+  protectedText?: readonly string[];
+  lookupHost?: StationLookup;
 };
+
+type Spoken = { text: string; calledModel: boolean; usedTokens: number; stationUrl?: string };
+
+type HouseExtras = Pick<ReplyGate, "stations" | "protectedText" | "search">;
 
 export async function replyTo(
   command: string,
@@ -31,7 +42,7 @@ export async function replyTo(
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
   memory: MemorySession | null = null,
   gate: ReplyGate = {},
-): Promise<{ text: string; calledModel: boolean; usedTokens: number }> {
+): Promise<Spoken> {
   const speech = speechForTurn(env, gate.speech);
   if (!speech.ok) return { text: speech.text, calledModel: false, usedTokens };
   if (speechLeavesHouse(speech.hop)) return { text: EN.speechRemote, calledModel: false, usedTokens };
@@ -59,14 +70,25 @@ export async function replyTo(
   }
   if (gate.email !== undefined) releasePendingMail(gate.email);
   if (gate.calendar !== undefined) releasePendingCalendar(gate.calendar);
+  const stations = gate.stations ?? [];
   const guarded = await guardSpokenTurn({
     command,
     enabledTools: gate.enabledTools,
+    stationNames: stations.map((station) => station.name),
     speech: speech.hop,
     searchQuery: gate.searchQuery,
     loadHousehold: async () => (memory === null ? [] : memory.store.list()),
   });
   if (!guarded.ok) return { text: guarded.text, calledModel: false, usedTokens };
+  if (guarded.tool === "radio") {
+    return answerStation({ utterance: command, favourites: stations, usedTokens, fetchImpl, lookupHost: gate.lookupHost });
+  }
+  if (guarded.tool === "web-search") {
+    const stored = memory === null ? [] : await memory.store.list();
+    const protectedText = [...stored.map((item) => item.text), ...(gate.protectedText ?? [])];
+    const search = gate.search ?? openSearchSession(env, fetchImpl);
+    return answerWebSearch({ utterance: command, protectedText, session: search, usedTokens });
+  }
   if (memory === null) return complete(command, config, usedTokens, env, fetchImpl, []);
   return answerWithMemory({
     command,
@@ -82,10 +104,23 @@ export function serverComplete(
   memory: MemorySession | null,
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
   connection: CalendarConnection | null = null,
-): (command: string, usedTokens: number) => Promise<{ text: string; calledModel: boolean; usedTokens: number }> {
+  extra: HouseExtras | (() => HouseExtras) = {},
+  lookupHost?: StationLookup,
+): (command: string, usedTokens: number) => Promise<Spoken> {
   const email = openEmailSession(env, fetchImpl);
   const calendar = openCalendarSession(env, fetchImpl, { connection });
-  return (command, usedTokens) => replyTo(command, config, usedTokens, env, fetchImpl, memory, { email, calendar });
+  const search = openSearchSession(env, fetchImpl);
+  return (command, usedTokens) => {
+    const gate = typeof extra === "function" ? extra() : extra;
+    return replyTo(command, config, usedTokens, env, fetchImpl, memory, {
+      email,
+      calendar,
+      search: gate.search ?? search,
+      stations: gate.stations,
+      protectedText: gate.protectedText,
+      lookupHost,
+    });
+  };
 }
 
 export function houseCompleter(
@@ -94,8 +129,17 @@ export function houseCompleter(
   memory: MemorySession | null,
   dataDir: string,
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
-): (command: string, usedTokens: number) => Promise<{ text: string; calledModel: boolean; usedTokens: number }> {
-  return serverComplete(config, env, memory, fetchImpl, calendarConnectionForHouse(dataDir, env));
+  lookupHost?: StationLookup,
+): (command: string, usedTokens: number) => Promise<Spoken> {
+  return serverComplete(
+    config,
+    env,
+    memory,
+    fetchImpl,
+    calendarConnectionForHouse(dataDir, env),
+    () => householdExtras(dataDir, env),
+    lookupHost,
+  );
 }
 
 async function complete(
@@ -105,7 +149,7 @@ async function complete(
   env: NodeJS.ProcessEnv,
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response>,
   recalledFacts: readonly string[],
-): Promise<{ text: string; calledModel: boolean; usedTokens: number }> {
+): Promise<Spoken> {
   const result = await completeChat({
     apiKey: env.RADIO_DAYS_API_KEY ?? "",
     baseUrl: env.RADIO_DAYS_PROVIDER_BASE_URL ?? "",

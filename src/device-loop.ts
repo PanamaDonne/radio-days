@@ -105,6 +105,7 @@ export type DeviceFrame =
 
 export type ServerFrame =
   | { type: "speech"; pcmBase64: string; sampleRateHz: number }
+  | { type: "station"; url: string }
   | { type: "done"; latencyMs: number | null }
   | { type: "listening" }
   | { type: "error"; code: "failed" };
@@ -116,6 +117,7 @@ export async function runDeviceLoop(input: {
   suspend: () => Promise<void> | void;
   now?: () => number;
   play: (audio: { pcm: Buffer; sampleRateHz: number }) => Promise<number>;
+  onStation?: (url: string) => Promise<void> | void;
   send: (frame: DeviceFrame) => void;
   close: () => void;
   onLatency?: (latencyMs: number) => void;
@@ -177,6 +179,10 @@ export async function runDeviceLoop(input: {
         } finally {
           playback.active = false;
         }
+        continue;
+      }
+      if (reply.type === "station") {
+        await input.onStation?.(reply.url);
         continue;
       }
       if (reply.type === "listening") {

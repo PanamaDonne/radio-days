@@ -74,6 +74,37 @@ export function resolvedAddressesAreLoopback(addresses: readonly string[]): bool
   });
 }
 
+const LINK_LOCAL = new BlockList();
+LINK_LOCAL.addSubnet("169.254.0.0", 16, "ipv4");
+LINK_LOCAL.addSubnet("fe80::", 10, "ipv6");
+
+const UNSPECIFIED = new BlockList();
+UNSPECIFIED.addAddress("0.0.0.0", "ipv4");
+UNSPECIFIED.addAddress("::", "ipv6");
+
+export function isHouseAddress(hostname: string): boolean {
+  const host = normalizeHost(hostname);
+  if (isLocalHost(host)) return true;
+  const version = isIP(host);
+  if (version === 4) return LINK_LOCAL.check(host, "ipv4") || UNSPECIFIED.check(host, "ipv4");
+  if (version === 6) {
+    if (LINK_LOCAL.check(host, "ipv6") || UNSPECIFIED.check(host, "ipv6")) return true;
+    const embedded = compatibleV4(host);
+    return embedded !== null && isHouseAddress(embedded);
+  }
+  return false;
+}
+
+function compatibleV4(host: string): string | null {
+  const dotted = /^::(\d{1,3}(?:\.\d{1,3}){3})$/.exec(host);
+  if (dotted?.[1] !== undefined && isIP(dotted[1]) === 4) return dotted[1];
+  const hex = /^::(?!ffff:)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+  if (hex?.[1] === undefined || hex[2] === undefined) return null;
+  const high = Number.parseInt(hex[1], 16);
+  const low = Number.parseInt(hex[2], 16);
+  return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
+}
+
 function isLocalHost(hostname: string): boolean {
   const host = normalizeHost(hostname);
   if (host.length === 0) return false;

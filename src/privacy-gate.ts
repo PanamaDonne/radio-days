@@ -48,13 +48,14 @@ export function searchQueryLeaks(utterance: string, query: string, protectedText
 export async function guardSpokenTurn(input: {
   command: string;
   enabledTools?: readonly string[];
+  stationNames?: readonly string[];
   speech?: SpeechHop;
   loadHousehold?: () => Promise<readonly HouseholdText[]>;
   searchQuery?: (utterance: string, memories: readonly string[]) => string;
 }): Promise<{ ok: true; tool: ToolName | null } | { ok: false; text: string }> {
   if (speechLeavesHouse(input.speech ?? speechHop())) return { ok: false, text: EN.speechRemote };
   const enabled = input.enabledTools ?? V1_TOOLS;
-  const tool = chooseTool(input.command, enabled);
+  const tool = chooseTool(input.command, enabled, input.stationNames ?? []);
   if (tool !== "web-search") return { ok: true, tool };
   const items = input.loadHousehold === undefined ? [] : await input.loadHousehold();
   const memories = items.filter((item) => item.kind === "memory").map((item) => item.text);
