@@ -1,13 +1,13 @@
-# Review-logg
+# Review log
 
-Vera loggar varje fynd från sina granskningar här, en rad per fynd.
+Vera logs each finding from her reviews here, one row per finding.
 
-På första granskningen av en PR kör hon upp till tre pass. Pass 2 och 3 körs i nya sessioner och får tidigare fynd: "Vi har redan hittat X, Y, Z. Hitta något annat." Omgranskning av en ny SHA görs med ett pass.
+On the first review of a PR she runs up to three passes. Passes 2 and 3 run in new sessions and receive prior findings: "We have already found X, Y, Z. Find something else." Re-review of a new SHA uses one pass.
 
-Vera fyller i alla kolumner utom Utfall. Daniel eller Lazek sätter Utfall vid merge: äkta = fixat, brus = avfärdat, dubblett = fanns redan.
+Vera fills in all columns except Outcome. Daniel or Lazek sets Outcome at merge: real = fixed, noise = dismissed, duplicate = already existed.
 
-Efter cirka två veckor räknar vi äkta fynd per pass och kostnad per äkta fynd, och bestämmer om pass 3 (eller 2) ska behållas, bara köras på riskfyllda PR:er (pengar, auth, borttagning av data, migrationer) eller slopas.
+After roughly two weeks we count real findings per pass and cost per real finding, and decide whether pass 3 (or 2) should be kept, run only on risky PRs (money, auth, data deletion, migrations), or dropped.
 
-| Datum | PR | SHA | Fynd (kort) | Pass | Modell | Tokens/kostnad | Utfall |
-|-------|----|-----|-------------|------|--------|----------------|--------|
+| Date | PR | SHA | Finding (short) | Pass | Model | Tokens/cost | Outcome |
+|------|----|-----|-----------------|------|-------|-------------|---------|
 | … | … | … | … | … | … | … | … |
