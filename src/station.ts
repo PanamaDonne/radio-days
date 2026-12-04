@@ -11,6 +11,7 @@ import { envForLocalModels } from "./worker-env.ts";
 
 export const STREAM_TIMEOUT_MS = 8_000;
 const MAX_CANDIDATES = 3;
+const PLAYLIST_SNIFF_BYTES = 4_096;
 
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 type StationProcess = { kill: () => void; on: (event: "error", listener: () => void) => void };
@@ -152,15 +153,47 @@ async function openStream(
     return { ok: false };
   }
   const metadata = response.headers.get("icy-name") ?? "";
-  const playable = response.ok && responseIsPlayable(url, response);
-  await response.body?.cancel().catch(() => undefined);
+  let prefix: Uint8Array;
+  try {
+    prefix = await peekBody(response, PLAYLIST_SNIFF_BYTES);
+  } catch (error) {
+    void scrubError(error, [], EN.stationFailed);
+    return { ok: false };
+  }
+  const playable = response.ok && responseIsPlayable(url, response, prefix);
   if (!playable) return { ok: false };
   return { ok: true, metadata };
 }
 
-function responseIsPlayable(url: string, response: Response): boolean {
+async function peekBody(response: Response, max: number): Promise<Uint8Array> {
+  const reader = response.body?.getReader();
+  if (reader === undefined) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (total < max) {
+      const step = await reader.read();
+      if (step.done) break;
+      chunks.push(step.value);
+      total += step.value.byteLength;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  const merged = new Uint8Array(Math.min(total, max));
+  let offset = 0;
+  for (const chunk of chunks) {
+    const take = Math.min(chunk.byteLength, merged.byteLength - offset);
+    if (take <= 0) break;
+    merged.set(chunk.subarray(0, take), offset);
+    offset += take;
+  }
+  return merged;
+}
+
+function responseIsPlayable(url: string, response: Response, body: Uint8Array): boolean {
   const type = mediaType(response.headers.get("content-type"));
-  if (playlistPath(url) || playlistType(type)) return false;
+  if (playlistPath(url) || playlistType(type) || playlistBody(body)) return false;
   if (type.startsWith("text/") || type === "application/xhtml+xml" || type === "application/json") return false;
   if (type.startsWith("audio/")) return true;
   if (type === "application/ogg" || type === "application/octet-stream") return true;
@@ -177,11 +210,32 @@ function playlistType(type: string): boolean {
   return type.includes("mpegurl") || type.includes("scpls") || type === "application/pls+xml";
 }
 
+function playlistBody(bytes: Uint8Array): boolean {
+  if (bytes.byteLength === 0) return false;
+  const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes).replace(/^\uFEFF/, "").trim().toLowerCase();
+  if (text.includes("#extm3u") || text.includes("#extinf") || text.includes("[playlist]")) return true;
+  const head = text.slice(0, 200);
+  if (head.includes("mpegurl") || head.includes("scpls") || head.includes("pls+xml")) return true;
+  const first = text.split(/\r?\n/, 1)[0]?.trim() ?? "";
+  return /^https?:\/\//.test(first) || /^file\d+=/.test(first);
+}
+
 function playlistPath(url: string): boolean {
+  let pathname: string;
   try {
-    return /\.(?:m3u8?|pls)$/i.test(new URL(url).pathname);
+    pathname = new URL(url).pathname;
   } catch {
     return false;
+  }
+  const normalized = decodedPath(pathname).toLowerCase().replace(/\/+$/g, "").replace(/\.+$/g, "");
+  return normalized.includes(".m3u") || normalized.includes(".pls");
+}
+
+function decodedPath(pathname: string): string {
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    return pathname;
   }
 }
 

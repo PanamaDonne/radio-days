@@ -315,7 +315,45 @@ test("a playlist from search is not played and its entries are not opened", asyn
     assert.equal(heard.calledModel, false, list.url);
   }
 
-  for (const url of ["https://cdn.example/list.m3u", "https://cdn.example/list.pls", "https://cdn.example/live.m3u8"]) {
+  const disguised = [
+    { url: "https://cdn.example/list.m3u/", type: "application/octet-stream", body: "http://127.0.0.1:9/secret\n" },
+    { url: "https://cdn.example/list.m3u%2F", type: "application/octet-stream", body: "http://0.0.0.0:9/secret\n" },
+    { url: "https://cdn.example/list.m3u.", type: "application/octet-stream", body: "http://10.1.1.1/secret\n" },
+    { url: "https://cdn.example/stream", type: "application/octet-stream", body: "#EXTM3U\nhttp://169.254.169.254/latest\n" },
+    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "[playlist]\nFile1=http://[::1]:9/secret\n" },
+    { url: "https://cdn.example/p1.mp3", type: "audio/mpeg", body: "#EXTM3U\nhttp://127.0.0.1:9/secret\n" },
+    { url: "https://cdn.example/list.m3u.mp3", type: "audio/mpeg", body: "#EXTM3U\nhttp://127.0.0.1:9/secret\n" },
+  ];
+  for (const list of disguised) {
+    const opened: string[] = [];
+    const heard = await answerStation({
+      utterance: "play Jazz",
+      protectedText: [],
+      session: found(list.url, "Jazz"),
+      usedTokens: 0,
+      fetchImpl: async (url) => {
+        opened.push(url);
+        return new Response(list.body, { status: 200, headers: { "content-type": list.type, "icy-name": "Jazz" } });
+      },
+      lookupHost: publicLookup,
+    });
+    assert.deepEqual(opened, [list.url], list.url);
+    assert.equal(heard.stationUrl, undefined, list.url);
+    assert.equal(heard.text, EN.stationFailed, list.url);
+  }
+
+  const direct = await answerStation({
+    utterance: "play Jazz",
+    protectedText: [],
+    session: found("https://cdn.example/p1.mp3", "Jazz"),
+    usedTokens: 0,
+    fetchImpl: async () => new Response("ID3direct-audio", { status: 200, headers: { "content-type": "audio/mpeg", "icy-name": "Jazz" } }),
+    lookupHost: publicLookup,
+  });
+  assert.equal(direct.stationUrl, "https://cdn.example/p1.mp3");
+  assert.equal(direct.text, "Playing Jazz. The stream says Jazz.");
+
+  for (const url of ["https://cdn.example/list.m3u", "https://cdn.example/list.pls", "https://cdn.example/live.m3u8", "https://cdn.example/list.m3u/", "https://cdn.example/list.m3u%2F", "https://cdn.example/list.m3u.", "https://cdn.example/list.m3u.mp3", "https://cdn.example/LIST.M3U"]) {
     assert.equal(
       await playStationFrame(url, {}, () => {
         throw new Error("spawned");
