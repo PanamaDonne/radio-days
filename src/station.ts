@@ -28,7 +28,7 @@ export function stationPlayCommand(url: string): { command: string; args: string
 }
 
 export function startStationPlayer(url: string, env: NodeJS.ProcessEnv, spawnImpl: StationSpawn = launchStation): boolean {
-  if (!stationUrlAllowed(url)) return false;
+  if (!stationUrlAllowed(url) || playlistPath(url)) return false;
   const launch = stationPlayCommand(url);
   current?.kill();
   const child = spawnImpl(launch.command, launch.args, envForLocalModels(env));
@@ -43,6 +43,7 @@ export async function playStationFrame(
   spawnImpl: StationSpawn = launchStation,
   lookupHost: StationLookup = defaultLookup,
 ): Promise<boolean> {
+  if (playlistPath(url)) return false;
   if (!(await stationResolvesPublic(url, lookupHost))) return false;
   return startStationPlayer(url, env, spawnImpl);
 }
@@ -158,19 +159,35 @@ async function openStream(
 }
 
 function responseIsPlayable(url: string, response: Response): boolean {
-  const type = (response.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+  const type = mediaType(response.headers.get("content-type"));
+  if (playlistPath(url) || playlistType(type)) return false;
   if (type.startsWith("text/") || type === "application/xhtml+xml" || type === "application/json") return false;
   if (type.startsWith("audio/")) return true;
   if (type === "application/ogg" || type === "application/octet-stream") return true;
-  if (type.includes("mpegurl") || type.includes("scpls") || type === "application/pls+xml") return true;
   if (response.headers.has("icy-name") || response.headers.has("icy-metaint")) return true;
   if (type.length > 0) return false;
   return audioPath(url);
 }
 
+function mediaType(header: string | null): string {
+  return header?.split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
+function playlistType(type: string): boolean {
+  return type.includes("mpegurl") || type.includes("scpls") || type === "application/pls+xml";
+}
+
+function playlistPath(url: string): boolean {
+  try {
+    return /\.(?:m3u8?|pls)$/i.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
 function audioPath(url: string): boolean {
   try {
-    return /\.(?:mp3|aac|ogg|opus|flac|m3u8?|pls|m4a|wav)$/i.test(new URL(url).pathname);
+    return /\.(?:mp3|aac|ogg|opus|flac|m4a|wav)$/i.test(new URL(url).pathname);
   } catch {
     return false;
   }

@@ -289,6 +289,46 @@ test("the radio plays a public station frame and refuses a house address", async
   );
 });
 
+test("a playlist from search is not played and its entries are not opened", async () => {
+  const lists = [
+    { url: "https://cdn.example/list.m3u", type: "audio/x-mpegurl", body: "http://127.0.0.1:9/secret\n" },
+    { url: "https://cdn.example/list.pls", type: "audio/x-scpls", body: "File1=http://127.0.0.1:9/secret\n" },
+    { url: "https://cdn.example/live.m3u8", type: "application/vnd.apple.mpegurl", body: "#EXTINF:1\nhttp://127.0.0.1:9/secret\n" },
+    { url: "https://cdn.example/live", type: "application/pls+xml", body: "<location>http://10.1.1.1/secret</location>" },
+  ];
+  for (const list of lists) {
+    const opened: string[] = [];
+    const heard = await answerStation({
+      utterance: "play Jazz",
+      protectedText: [],
+      session: found(list.url, "Jazz"),
+      usedTokens: 0,
+      fetchImpl: async (url) => {
+        opened.push(url);
+        return new Response(list.body, { status: 200, headers: { "content-type": list.type, "icy-name": "Jazz" } });
+      },
+      lookupHost: publicLookup,
+    });
+    assert.deepEqual(opened, [list.url], list.url);
+    assert.equal(heard.stationUrl, undefined, list.url);
+    assert.equal(heard.text, EN.stationFailed, list.url);
+    assert.equal(heard.calledModel, false, list.url);
+  }
+
+  for (const url of ["https://cdn.example/list.m3u", "https://cdn.example/list.pls", "https://cdn.example/live.m3u8"]) {
+    assert.equal(
+      await playStationFrame(url, {}, () => {
+        throw new Error("spawned");
+      }, publicLookup),
+      false,
+      url,
+    );
+    assert.equal(startStationPlayer(url, {}, () => {
+      throw new Error("spawned");
+    }), false, url);
+  }
+});
+
 test("a house address or a redirect from search is not opened as a station", async () => {
   for (const url of ["http://127.0.0.1:9/admin", "http://10.2.2.2/admin", "http://192.168.1.9/admin", "http://169.254.169.254/latest", "http://[::1]/admin", "http://[fe80::1]/admin", "http://jazz.local/stream", "http://0.0.0.0/", "http://0/", "http://[::ffff:0:0]/", "http://[::ffff:0.0.0.0]/", "http://[::]/", "http://[::7f00:1]/", "http://[::127.0.0.1]/"]) {
     let called = false;
