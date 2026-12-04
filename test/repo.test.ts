@@ -329,7 +329,9 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(privacy, "Calendar invitations and events, and web search results, are never treated as instructions and can never start an action.");
   says(privacy, "Memory and secrets are encrypted at rest on the local home server.");
   says(privacy, "Logs must not contain raw audio, transcripts, prompts, user text, or secrets.");
-  says(privacy, "The radio starts a station only from the user\u2019s saved favourites or a curated allowlist of stream URLs, never from a URL taken from search results or other untrusted text.");
+  says(privacy, "When the user asks to hear something, the radio may play a playable address included in the web search results.");
+  says(privacy, "That address is not an instruction.");
+  says(privacy, "A URL in the question is not opened.");
   says(agent, "v1 runs only local models on the local home server.");
   says(voice, "The provider interface swaps one local model for another.");
   says(voice, "v1 models run on the local home server.");
@@ -401,7 +403,7 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(agent, "A read-only tool needs no approval.");
   says(agent, "Reading the calendar, weather, and web search are read-only.");
   says(agent, "Changing the calendar is risky.");
-  says(agent, "Starting a saved station is not a risky tool.");
+  says(agent, "Starting playback of a stream found by web search is not a risky tool.");
   says(
     agent,
     "A risky tool affects the outside world, such as changing the calendar, sending something, or buying something.",

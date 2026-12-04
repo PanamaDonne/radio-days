@@ -13,7 +13,7 @@ import { createAdminRuntime, handleAdmin, type AdminRuntime } from "../src/admin
 import { createAdminAppServer, handleDelete, handleGet, handlePost, listenAdmin, setAdminRuntime } from "../src/admin/http.ts";
 import { serveProxiesAdmin } from "../src/admin/identity.ts";
 import { SESSION_TTL_MS } from "../src/admin/session.ts";
-import { emptyState } from "../src/admin/state.ts";
+import { emptyState, publicState, stateFromJson } from "../src/admin/state.ts";
 import { housePairingForServer, loadAdminState, saveAdminState } from "../src/admin/store.ts";
 import { envForTailscale } from "../src/admin/tailscale.ts";
 import { admitHouseClient, startHouseServer } from "../src/house-server.ts";
@@ -262,7 +262,7 @@ test("the calendar connection stays on the home network and out of the response"
   assert.equal(asRecord(cloud.body).error, ADMIN.cloud);
 });
 
-test("memory, habits, watches, reminders, stations, and quiet hours follow the admin rules", async () => {
+test("memory, habits, watches, reminders, and quiet hours follow the admin rules", async () => {
   const rt = runtime();
   const signed = await signIn(rt);
   const created = await post(rt, signed, { action: "save-memory", text: "likes tea" });
@@ -306,43 +306,24 @@ test("memory, habits, watches, reminders, stations, and quiet hours follow the a
   assert.equal(asRecord(allowed.body).morningBroadcast, "07:00");
   assert.equal(asRecord(allowed.body).eveningBroadcast, "21:59");
 
-  const badStation = await post(rt, signed, { action: "save-station", name: "P1", url: "http://user:pass@example.com/stream" });
-  assert.equal(badStation.status, 400);
-  assert.equal(asRecord(badStation.body).error, ADMIN.station);
-  const ftp = await post(rt, signed, { action: "save-station", name: "P1", url: "ftp://example.com/stream" });
-  assert.equal(ftp.status, 400);
-  const station = await post(rt, signed, { action: "save-station", name: "P1", url: "https://example.com/stream" });
-  assert.equal(asRecord(station.body).stations?.[0]?.url, "https://example.com/stream");
-  const stationId = asRecord(station.body).stations?.[0]?.id ?? "";
-  const gone = await post(rt, signed, { action: "delete-station", id: stationId });
-  assert.deepEqual(asRecord(gone.body).stations, []);
+  const savedStation = await post(rt, signed, { action: "save-station", name: "P1", url: "https://example.com/stream" });
+  assert.equal(savedStation.status, 400);
+  assert.equal(asRecord(savedStation.body).error, ADMIN.refused);
+  const deletedStation = await post(rt, signed, { action: "delete-station", id: "station-1" });
+  assert.equal(deletedStation.status, 400);
+  assert.equal(asRecord(deletedStation.body).error, ADMIN.refused);
+  assert.equal("stations" in (await read(rt, signed)), false);
 });
 
-test("a station on the house network cannot be saved", async () => {
-  const rt = runtime({ lookupStation: async () => ["192.168.1.20", "203.0.113.10"] });
-  const signed = await signIn(rt);
-  const named = await post(rt, signed, { action: "save-station", name: "Jazz", url: "https://jazz.example/stream" });
-  assert.equal(named.status, 400);
-  assert.equal(asRecord(named.body).error, ADMIN.station);
-  assert.deepEqual((await read(rt, signed)).stations, []);
-  for (const url of [
-    "http://127.0.0.1/admin",
-    "http://10.1.1.1/admin",
-    "http://192.168.1.1/admin",
-    "http://169.254.169.254/latest",
-    "http://[::1]/admin",
-    "http://[fe80::1]/admin",
-    "http://radio.local/stream",
-    "http://0.0.0.0/",
-    "http://0/",
-    "http://[::ffff:0:0]/",
-    "http://[::]/",
-    "http://[::7f00:1]/",
-  ]) {
-    const refused = await post(rt, signed, { action: "save-station", name: "Jazz", url });
-    assert.equal(refused.status, 400, url);
-    assert.equal(asRecord(refused.body).error, ADMIN.station, url);
-  }
+test("a saved favourite list is not loaded", () => {
+  const state = stateFromJson({
+    stations: [{ id: "station-1", name: "Jazz", url: "https://streams.example/jazz" }],
+    memories: [{ id: "mem-1", text: "likes tea" }],
+  });
+  assert.equal("stations" in state, false);
+  assert.equal(state.memories[0]?.text, "likes tea");
+  assert.equal(JSON.stringify(publicState(state)).includes("streams.example"), false);
+  assert.equal(JSON.stringify(publicState(state)).includes("Jazz"), false);
 });
 
 test("the admin does not persist without a data key", async () => {
@@ -594,7 +575,6 @@ function runtime(options?: {
   serve?: () => Promise<unknown>;
   funnel?: boolean;
   hosts?: string;
-  lookupStation?: (hostname: string) => Promise<readonly string[]>;
 }): AdminRuntime {
   const key = options?.key === undefined ? DATA_KEY : options.key;
   const env: NodeJS.ProcessEnv = {
@@ -616,7 +596,6 @@ function runtime(options?: {
       (async () => ({
         Web: { "radio.example.ts.net:443": { Handlers: { "/": { Proxy: "http://127.0.0.1:4317" } } } },
       })),
-    lookupStation: options?.lookupStation ?? (async () => ["203.0.113.10"]),
   });
 }
 
@@ -690,7 +669,6 @@ type View = {
   habits?: { id: string; text: string }[];
   watches?: { id: string; text: string }[];
   reminders?: { id: string; text: string; urgent: boolean }[];
-  stations?: { id: string; name: string; url: string }[];
 };
 
 function asRecord(body: unknown): View {

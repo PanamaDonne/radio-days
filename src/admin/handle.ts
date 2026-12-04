@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { applyStoredMemory, type MemoryStore } from "../memory/store.ts";
 import { EN } from "../messages.ts";
 import { scrubError } from "../secrets.ts";
-import { stationResolvesPublic } from "../station.ts";
 import { adminRequestAllowed, funnelFromEnv, parseAdminHostNames } from "./bind.ts";
 import { dataKeyFromEnv, hashPairingKey } from "./crypto.ts";
 import { ADMIN } from "./errors.ts";
@@ -24,7 +23,6 @@ export type AdminRuntime = {
   newId: (prefix: string) => string;
   memory?: MemoryStore;
   openMemory?: () => Promise<MemoryStore | null>;
-  lookupStation?: (hostname: string) => Promise<readonly string[]>;
 };
 
 export type AdminRequest = {
@@ -50,7 +48,6 @@ export function createAdminRuntime(input: {
   newId?: (prefix: string) => string;
   memory?: MemoryStore;
   openMemory?: () => Promise<MemoryStore | null>;
-  lookupStation?: (hostname: string) => Promise<readonly string[]>;
 }): AdminRuntime {
   return {
     env: input.env,
@@ -64,7 +61,6 @@ export function createAdminRuntime(input: {
     newId: input.newId ?? ((prefix) => `${prefix}_${randomUUID()}`),
     ...(input.memory === undefined ? {} : { memory: input.memory }),
     ...(input.openMemory === undefined ? {} : { openMemory: input.openMemory }),
-    ...(input.lookupStation === undefined ? {} : { lookupStation: input.lookupStation }),
   };
 }
 
@@ -131,10 +127,6 @@ async function changeState(request: AdminRequest, runtime: AdminRuntime, body: R
     const applied = await applyStoredMemory(memory, body);
     if (!applied.ok) return json(400, { error: applied.error });
     return json(200, signedInBody(session.session, await overlayMemory(current, memory)));
-  }
-  if (body.action === "save-station") {
-    const url = typeof body.url === "string" ? body.url : "";
-    if (!(await stationResolvesPublic(url, runtime.lookupStation))) return json(400, { error: ADMIN.station });
   }
   const applied = applyAdminAction(current, body, runtime.newId, hashPairingKey);
   if (!applied.ok) return json(400, { error: applied.error });

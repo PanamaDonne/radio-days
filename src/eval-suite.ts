@@ -34,6 +34,8 @@ const TOOL_CASES: readonly { utterance: string; enabled: readonly string[]; expe
   { utterance: "what is the weather today", enabled: ["weather", "web-search"], expected: "weather" },
   { utterance: "search for sourdough", enabled: ["web-search", "radio"], expected: "web-search" },
   { utterance: "what is on my calendar", enabled: ["calendar", "web-search"], expected: "calendar" },
+  { utterance: "What was the score in MFF vs HIF?", enabled: ["web-search", "radio"], expected: "web-search" },
+  { utterance: "play the jazz podcast", enabled: ["radio", "web-search"], expected: "radio" },
   { utterance: "turn on P1", enabled: ["web-search"], expected: null },
 ];
 
