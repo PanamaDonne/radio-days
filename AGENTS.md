@@ -28,7 +28,7 @@ Give every spawned child an explicit env without secrets.
 
 A test of a callback must use the same side effects as the production code.
 
-A test of behaviour in `radio-main.ts` must call the same function the radio calls. When the decision sits in the main loop, move it to a pure function and test that function, so the test and the radio share the code. Removing that call must fail a test.
+Tests must not read source files as text (no `readFile` on `.ts`, `.mjs` or `.py` files under `src`, `admin`, `scripts` or `radio-main.ts`); test behaviour by calling the code. The only exception is the existing local-only guard in `test/precheck.test.ts`, and no new strings may be added there.
 
 Gitleaks scans the full git history. A later commit does not remove an earlier match. Use `.gitleaksignore` with exact fingerprints only, never whole paths.
 
