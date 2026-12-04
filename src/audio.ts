@@ -44,13 +44,14 @@ export function playbackArgs(device: string, sampleRate: number): string[] {
 
 export type AudioCommand = { command: string; args: string[] };
 
-const RAW_RATE = ["-r", "16000", "-c", "1", "-b", "16", "-e", "signed-integer", "-L", "-t", "raw"];
+const RAW_OUTPUT = ["-t", "raw", "-r", "16000", "-c", "1", "-b", "16", "-e", "signed-integer", "-L", "-"];
 
 export function captureCommand(platform: NodeJS.Platform, device: string): AudioCommand {
   assertDevice(device);
   if (platform === "darwin") {
-    if (device === "default") return { command: "rec", args: ["-q", ...RAW_RATE, "-"] };
-    return { command: "sox", args: ["-q", "-t", "coreaudio", device, ...RAW_RATE, "-"] };
+    // The format belongs to the output file. CoreAudio keeps the microphone's
+    // own rate, and SoX resamples that to 16 kHz mono little-endian.
+    return { command: "sox", args: ["-q", "-t", "coreaudio", device, ...RAW_OUTPUT] };
   }
   return { command: "arecord", args: captureArgs(device) };
 }

@@ -11,6 +11,7 @@ export const EN = {
   unknownArg: "Unknown argument.",
   wakeMissed: "The wake word was not heard.",
   wakeMissing: "The wake word model is missing.",
+  wakeCutoff: "The wake word cutoff is invalid.",
   serverUnreachable: "The home server is not reachable.",
   serverRemote: "The home server must be on the local network.",
   memoryRemote: "The memory database must be on the local home server.",

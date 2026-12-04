@@ -1,6 +1,6 @@
 import { isSilence } from "./audio.ts";
 import { BYTES_PER_SECOND, decideListen, LISTEN_TIMEOUT_MS, SILENCE_RMS } from "./listen.ts";
-import { hear } from "./wake.ts";
+import { emptyWakeAudio, hear, PROBABILITY_CUTOFF, pushWakeAudio, type WakeAudio } from "./wake.ts";
 
 const PREROLL_BYTES = BYTES_PER_SECOND;
 
@@ -31,11 +31,13 @@ export function stepDevice(
     now: number;
     playbackActive: boolean;
     followUp: boolean;
+    cutoff?: number;
   },
 ): { state: DeviceState; woke: boolean; effect: DeviceEffect } {
   if (input.playbackActive) {
     return { state, woke: false, effect: { kind: "idle" } };
   }
+  const cutoff = input.cutoff ?? PROBABILITY_CUTOFF;
   if (state.phase !== "idle" && state.armedAt !== null && input.now - state.armedAt >= LISTEN_TIMEOUT_MS) {
     return { state: emptyDeviceState(), woke: false, effect: { kind: "cancel" } };
   }
@@ -45,7 +47,7 @@ export function stepDevice(
   let pending = state.pending;
   let sent = state.sent;
   let woke = false;
-  if (phase === "idle" && hear({ probabilities: input.probabilities, playbackActive: false }).woke) {
+  if (phase === "idle" && hear({ probabilities: input.probabilities, playbackActive: false, cutoff }).woke) {
     phase = "collecting";
     armedAt = input.now;
     woke = true;
@@ -115,6 +117,8 @@ export async function runDeviceLoop(input: {
   replies: AsyncIterable<ServerFrame>;
   score: (pcm: Buffer) => readonly number[] | Promise<readonly number[]>;
   suspend: () => Promise<void> | void;
+  cutoff?: number;
+  onScore?: (probabilities: readonly number[]) => void;
   now?: () => number;
   play: (audio: { pcm: Buffer; sampleRateHz: number }) => Promise<number>;
   onStation?: (url: string) => Promise<void> | void;
@@ -123,10 +127,12 @@ export async function runDeviceLoop(input: {
   onLatency?: (latencyMs: number) => void;
 }): Promise<void> {
   const now = input.now ?? Date.now;
+  const cutoff = input.cutoff ?? PROBABILITY_CUTOFF;
   const playback = { active: false };
   const follow = { up: false };
   const stopped = { mic: false };
   let state = emptyDeviceState();
+  let wakeAudio: WakeAudio = emptyWakeAudio();
   let speechEndedAt = 0;
 
   const finish = (): void => {
@@ -135,18 +141,31 @@ export async function runDeviceLoop(input: {
 
   const mic = (async (): Promise<void> => {
     for await (const frame of input.frames) {
-      if (playback.active) continue;
-      const probabilities = await input.score(frame);
-      if (playback.active) continue;
+      if (playback.active) {
+        wakeAudio = emptyWakeAudio();
+        continue;
+      }
+      const pushed = pushWakeAudio(wakeAudio, frame);
+      wakeAudio = pushed.state;
+      const probabilities = pushed.pcm === null ? [] : await input.score(pushed.pcm);
+      if (pushed.pcm !== null) input.onScore?.(probabilities);
+      if (playback.active) {
+        wakeAudio = emptyWakeAudio();
+        continue;
+      }
       const stepped = stepDevice(state, {
         frame,
         probabilities,
         now: now(),
         playbackActive: false,
         followUp: follow.up,
+        cutoff,
       });
       state = stepped.state;
-      if (stepped.woke) await input.suspend();
+      if (stepped.woke) {
+        await input.suspend();
+        wakeAudio = emptyWakeAudio();
+      }
       if (stepped.effect.kind === "forward") {
         input.send({ type: "audio", pcmBase64: stepped.effect.pcm.toString("base64") });
       } else if (stepped.effect.kind === "end") {
@@ -169,6 +188,7 @@ export async function runDeviceLoop(input: {
     for await (const reply of input.replies) {
       if (reply.type === "speech") {
         playback.active = true;
+        wakeAudio = emptyWakeAudio();
         await input.suspend();
         try {
           const firstByteAt = await input.play({

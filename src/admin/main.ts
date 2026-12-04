@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import { pathToFileURL, type UrlWithParsedQuery } from "node:url";
 
+import { configuredEnv } from "../env.ts";
 import { funnelFromEnv } from "./bind.ts";
 import { ADMIN } from "./errors.ts";
 import { createAdminAppServer, createProductionRuntime, listenAdmin, readAdminPort, setAdminRuntime } from "./http.ts";
@@ -32,7 +33,7 @@ function nextFactory(loaded: unknown): ((options: { dev: boolean; dir: string; h
 }
 
 async function main(): Promise<void> {
-  const host = process.env.RADIO_DAYS_ADMIN_HOST ?? "127.0.0.1";
+  const host = configuredEnv(process.env, "RADIO_DAYS_ADMIN_HOST") ?? "127.0.0.1";
   const funnel = funnelFromEnv(process.env);
   let port: number;
   try {

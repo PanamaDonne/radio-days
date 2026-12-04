@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { AsyncQueue } from "./async-queue.ts";
 import { captureCommand, playbackCommand, watchMicrophone, whenPlayerExits } from "./audio.ts";
 import { HOUSE_PORT, DEFAULT_HOUSE_URL, loadConfigFile, resolveConfig, type RadioConfig } from "./config.ts";
+import { configuredEnv } from "./env.ts";
 import { parseRadioArgs, reportedFailure } from "./cli.ts";
 import { runDeviceLoop, type ServerFrame } from "./device-loop.ts";
 import { housePairingForServer } from "./admin/store.ts";
@@ -16,7 +17,9 @@ import { houseCompleter } from "./reply.ts";
 import { playStationFrame } from "./station.ts";
 import { openHouseVoice, type VoiceReply } from "./voice-client.ts";
 import { startWake } from "./wake-client.ts";
-import { envForLocalModels } from "./worker-env.ts";
+import { wakeCutoff, writeWakeDebug } from "./wake.ts";
+import { discardStderr } from "./worker-process.ts";
+import { envForCapture, envForLocalModels } from "./worker-env.ts";
 
 export function closeRadio(stop: () => void): { line: string; exitCode: 1 } {
   stop();
@@ -34,7 +37,7 @@ async function main(): Promise<void> {
 
 async function runServer(): Promise<void> {
   const config = loadRuntimeConfig(null);
-  const host = process.env.RADIO_DAYS_BIND_HOST ?? "127.0.0.1";
+  const host = houseBindHost(process.env);
   const port = readPort(process.env.RADIO_DAYS_PORT);
   const opened = await openHouseVoice(process.env);
   if (!opened.ok) {
@@ -70,7 +73,8 @@ async function runServer(): Promise<void> {
 
 async function runDevice(audioDevice: string | null): Promise<void> {
   const config = loadRuntimeConfig(audioDevice);
-  const url = process.env.RADIO_DAYS_SERVER_URL ?? DEFAULT_HOUSE_URL;
+  const url = radioServerUrl(process.env);
+  const cutoff = wakeCutoff(process.env);
   const wake = await startWake();
   let socket: Awaited<ReturnType<typeof connectLocalHouse>>;
   try {
@@ -83,8 +87,9 @@ async function runDevice(audioDevice: string | null): Promise<void> {
   const capture = captureCommand(process.platform, config.audioDevice);
   const mic = spawn(capture.command, capture.args, {
     stdio: ["ignore", "pipe", "pipe"],
-    env: envForLocalModels(process.env),
+    env: envForCapture(process.env),
   });
+  discardStderr(mic);
   let microphoneClosed = false;
   const endMicrophone = (): void => {
     if (microphoneClosed) return;
@@ -108,6 +113,12 @@ async function runDevice(audioDevice: string | null): Promise<void> {
       replies,
       score: (pcm) => wake.score(pcm),
       suspend: () => wake.suspend(),
+      cutoff,
+      onScore: (probabilities) => {
+        writeWakeDebug(process.env, probabilities, (line) => {
+          process.stderr.write(`${line}\n`);
+        });
+      },
       play: (audio) => playPcm(config.audioDevice, audio),
       onStation: async (url) => {
         await playStationFrame(url, process.env);
@@ -138,6 +149,14 @@ function loadRuntimeConfig(audioDevice: string | null): RadioConfig {
   const file = existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>) : {};
   const loaded = loadConfigFile(file);
   return audioDevice === null ? loaded : resolveConfig(audioDevice);
+}
+
+export function houseBindHost(env: NodeJS.ProcessEnv): string {
+  return configuredEnv(env, "RADIO_DAYS_BIND_HOST") ?? "127.0.0.1";
+}
+
+export function radioServerUrl(env: NodeJS.ProcessEnv): string {
+  return configuredEnv(env, "RADIO_DAYS_SERVER_URL") ?? DEFAULT_HOUSE_URL;
 }
 
 function readPort(value: string | undefined): number {

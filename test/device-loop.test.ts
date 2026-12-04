@@ -4,6 +4,7 @@ import test from "node:test";
 import { AsyncQueue } from "../src/async-queue.ts";
 import { emptyDeviceState, runDeviceLoop, stepDevice, type ServerFrame } from "../src/device-loop.ts";
 import { BYTES_PER_SECOND } from "../src/listen.ts";
+import { WAKE_SCORE_STRIDE_BYTES } from "../src/wake.ts";
 
 function tone(bytes: number): Buffer {
   const pcm = Buffer.alloc(bytes);
@@ -142,6 +143,55 @@ test("playback audio is not scored and does not wake the radio", async () => {
   assert.ok(scored.length >= 1);
 });
 
+test("a wake phrase split across short frames is scored as one clip", async () => {
+  const replies = new AsyncQueue<ServerFrame>();
+  const scored: number[] = [];
+  const frames: Buffer[] = [];
+  for (let index = 0; index < 21; index += 1) {
+    const frame = Buffer.alloc(WAKE_SCORE_STRIDE_BYTES);
+    if (index === 0) {
+      frame[0] = 0x7e;
+      frame[1] = 0x01;
+    }
+    if (index === 20) {
+      frame[0] = 0x7e;
+      frame[1] = 0x02;
+    }
+    frames.push(frame);
+  }
+  await withTimeout(
+    runDeviceLoop({
+      frames: (async function* generate() {
+        for (const frame of frames) yield frame;
+      })(),
+      replies,
+      score: (pcm) => {
+        scored.push(pcm.length);
+        return hasPair(pcm, 0x7e, 0x01) && hasPair(pcm, 0x7e, 0x02) ? [0.82] : [0.01];
+      },
+      suspend: () => undefined,
+      cutoff: 0.5,
+      play: async () => 0,
+      send: (frame) => {
+        if (frame.type === "audio") replies.close();
+      },
+      close: () => {
+        replies.close();
+      },
+    }),
+  );
+  assert.ok(scored.length >= 1);
+  assert.ok(scored.every((length) => length > WAKE_SCORE_STRIDE_BYTES));
+  assert.ok(scored.some((length) => length >= BYTES_PER_SECOND));
+});
+
+test("0.82 wakes only when the cutoff is lowered", async () => {
+  const quiet = await runScore([0.82]);
+  assert.equal(quiet.includes("audio"), false);
+  const heard = await runScore([0.82], 0.5);
+  assert.equal(heard.includes("audio"), true);
+});
+
 test("the wake frame keeps the previous second and later frames are not sent twice", () => {
   const first = tone(BYTES_PER_SECOND);
   const idle = stepDevice(emptyDeviceState(), {
@@ -193,6 +243,38 @@ test("a follow-up does not start on silence", () => {
   assert.equal(ended.effect.kind, "idle");
   assert.equal(ended.state.phase, "hold");
 });
+
+function hasPair(pcm: Buffer, first: number, second: number): boolean {
+  for (let index = 0; index < pcm.length - 1; index += 1) {
+    if (pcm[index] === first && pcm[index + 1] === second) return true;
+  }
+  return false;
+}
+
+async function runScore(probabilities: number[], cutoff?: number): Promise<string[]> {
+  const replies = new AsyncQueue<ServerFrame>();
+  const sent: string[] = [];
+  await withTimeout(
+    runDeviceLoop({
+      frames: (async function* generate() {
+        yield tone(BYTES_PER_SECOND * 2);
+      })(),
+      replies,
+      score: () => probabilities,
+      suspend: () => undefined,
+      cutoff,
+      play: async () => 0,
+      send: (frame) => {
+        sent.push(frame.type);
+        if (frame.type === "audio") replies.close();
+      },
+      close: () => {
+        replies.close();
+      },
+    }),
+  );
+  return sent;
+}
 
 function withTimeout<T>(promise: Promise<T>): Promise<T> {
   return new Promise((resolveDone, reject) => {

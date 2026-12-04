@@ -36,13 +36,18 @@ export class LineQueue {
   }
 }
 
+export function discardStderr(child: ChildProcess): void {
+  child.stderr?.resume();
+}
+
 export function spawnWorker(
   script: string,
   overlay: NodeJS.ProcessEnv = {},
 ): { child: ChildProcess; lines: LineQueue } {
-  const child = spawn(pythonBin(), [script], {
+  const child = spawn(pythonBin(), ["-u", script], {
     stdio: ["pipe", "pipe", "pipe"],
     env: envForSpeechWorker(process.env, overlay),
   });
+  discardStderr(child);
   return { child, lines: new LineQueue(child) };
 }

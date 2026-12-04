@@ -60,6 +60,12 @@ def main():
             continue
         if op == "score":
             pcm = base64.b64decode(request.get("pcmBase64", ""))
+            if len(pcm) % 2 == 1:
+                pcm = pcm[:-1]
+            # Score this buffer on its own, as an offline clip is scored.
+            # A short live frame is not a whole wake phrase.
+            model.reset()
+            features.reset()
             emit({"op": "probabilities", "values": probabilities(model, features, pcm)})
             continue
         emit({"op": "error", "code": "bad-request"})
