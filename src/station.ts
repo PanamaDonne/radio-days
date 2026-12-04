@@ -11,7 +11,7 @@ import { envForLocalModels } from "./worker-env.ts";
 
 export const STREAM_TIMEOUT_MS = 8_000;
 const MAX_CANDIDATES = 3;
-const PLAYLIST_SNIFF_BYTES = 4_096;
+const PLAYLIST_SNIFF_BYTES = 8_192;
 
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 type StationProcess = { kill: () => void; on: (event: "error", listener: () => void) => void };
@@ -24,7 +24,7 @@ let current: StationProcess | null = null;
 export function stationPlayCommand(url: string): { command: string; args: string[] } {
   return {
     command: "mpv",
-    args: ["--no-config", "--no-video", "--really-quiet", "--ytdl=no", "--load-scripts=no", "--", url],
+    args: ["--no-config", "--no-video", "--really-quiet", "--ytdl=no", "--load-scripts=no", "--access-references=no", "--", url],
   };
 }
 
@@ -195,6 +195,7 @@ function responseIsPlayable(url: string, response: Response, body: Uint8Array): 
   const type = mediaType(response.headers.get("content-type"));
   if (playlistPath(url) || playlistType(type) || playlistBody(body)) return false;
   if (type.startsWith("text/") || type === "application/xhtml+xml" || type === "application/json") return false;
+  if (body.byteLength > 0 && !audioMagic(body)) return false;
   if (type.startsWith("audio/")) return true;
   if (type === "application/ogg" || type === "application/octet-stream") return true;
   if (response.headers.has("icy-name") || response.headers.has("icy-metaint")) return true;
@@ -212,12 +213,40 @@ function playlistType(type: string): boolean {
 
 function playlistBody(bytes: Uint8Array): boolean {
   if (bytes.byteLength === 0) return false;
-  const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes).replace(/^\uFEFF/, "").trim().toLowerCase();
-  if (text.includes("#extm3u") || text.includes("#extinf") || text.includes("[playlist]")) return true;
-  const head = text.slice(0, 200);
-  if (head.includes("mpegurl") || head.includes("scpls") || head.includes("pls+xml")) return true;
-  const first = text.split(/\r?\n/, 1)[0]?.trim() ?? "";
-  return /^https?:\/\//.test(first) || /^file\d+=/.test(first);
+  return playlistTexts(bytes).some(playlistText);
+}
+
+function playlistTexts(bytes: Uint8Array): string[] {
+  const texts = [new TextDecoder("utf-8", { fatal: false }).decode(bytes).replace(/^\uFEFF/, "")];
+  if (bytes.byteLength >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    texts.push(new TextDecoder("utf-16le").decode(bytes));
+  } else if (bytes.byteLength >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    texts.push(new TextDecoder("utf-16be").decode(bytes));
+  }
+  return texts;
+}
+
+function playlistText(value: string): boolean {
+  const text = value.toLowerCase();
+  if (text.includes("#extm3u") || text.includes("#extinf") || text.includes("#ext-x-") || text.includes("[playlist]")) return true;
+  if (text.includes("mpegurl") || text.includes("scpls") || text.includes("pls+xml")) return true;
+  if (text.includes("<asx") || text.includes("<playlist") || text.includes("<location") || text.includes("<tracklist") || text.includes("xspf") || text.includes("<ref")) return true;
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (/^file\d+=/.test(trimmed)) return true;
+    if (/^(?:https?:|file:|rtsp:|rtsps:|mms:|mmsh:)/.test(trimmed) || trimmed.startsWith("//")) return true;
+  }
+  return false;
+}
+
+function audioMagic(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < 3) return false;
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return false;
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return false;
+  const head = new TextDecoder("latin1").decode(bytes.subarray(0, 12));
+  if (head.startsWith("ID3") || head.startsWith("OggS") || head.startsWith("fLaC") || head.startsWith("RIFF")) return true;
+  const second = bytes[1] ?? 0;
+  return bytes[0] === 0xff && (second & 0xe0) === 0xe0 && second !== 0xfe;
 }
 
 function playlistPath(url: string): boolean {

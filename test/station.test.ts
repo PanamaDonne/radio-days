@@ -234,6 +234,7 @@ test("the station player uses the found URL and the child env has no search toke
   assert.equal(command.args.includes("--no-config"), true);
   assert.equal(command.args.includes("--ytdl=no"), true);
   assert.equal(command.args.includes("--load-scripts=no"), true);
+  assert.equal(command.args.includes("--access-references=no"), true);
   assert.equal(command.args[command.args.length - 1], STREAM);
   const seen: { args: readonly string[]; env: NodeJS.ProcessEnv }[] = [];
   const started = startStationPlayer(STREAM, { RADIO_DAYS_SEARCH_TOKEN: "search-token", PATH: "/usr/bin" }, (cmd, args, env) => {
@@ -341,6 +342,49 @@ test("a playlist from search is not played and its entries are not opened", asyn
     assert.equal(heard.stationUrl, undefined, list.url);
     assert.equal(heard.text, EN.stationFailed, list.url);
   }
+
+  const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("#EXTM3U\nhttp://127.0.0.1:9/secret\n", "utf16le")]);
+  const hidden = [
+    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "# Jazz FM\nhttp://127.0.0.1:9/secret\n" },
+    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=128000\nhttp://127.0.0.1:9/secret\n" },
+    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "secret.mp3\nhttp://127.0.0.1:9/secret\n" },
+    { url: "https://cdn.example/stream", type: "application/octet-stream", body: "<playlist><location>http://127.0.0.1:9/secret</location></playlist>" },
+    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "<asx><entry><ref href=\"http://127.0.0.1:9/secret\" /></entry></asx>" },
+    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "<playlist xmlns=\"http://xspf.org/ns/0/\"><trackList><track><location>http://127.0.0.1:9/secret</location></track></trackList></playlist>" },
+    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "file:///etc/passwd\n" },
+    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "rtsp://127.0.0.1:9/secret\n" },
+    { url: "https://cdn.example/stream", type: "audio/mpeg", body: "//127.0.0.1:9/secret\n" },
+    { url: "https://cdn.example/stream", type: "audio/mpeg", body: `${"A".repeat(4_096)}#EXTM3U\nhttp://127.0.0.1:9/secret\n` },
+    { url: "https://cdn.example/stream", type: "audio/mpeg", body: utf16 },
+  ];
+  for (const list of hidden) {
+    const opened: string[] = [];
+    const heard = await answerStation({
+      utterance: "play Jazz",
+      protectedText: [],
+      session: found(list.url, "Jazz"),
+      usedTokens: 0,
+      fetchImpl: async (url) => {
+        opened.push(url);
+        return new Response(list.body, { status: 200, headers: { "content-type": list.type, "icy-name": "Jazz" } });
+      },
+      lookupHost: publicLookup,
+    });
+    assert.deepEqual(opened, [list.url], list.body.toString().slice(0, 24));
+    assert.equal(heard.stationUrl, undefined, list.body.toString().slice(0, 24));
+    assert.equal(heard.text, EN.stationFailed, list.body.toString().slice(0, 24));
+  }
+
+  const frame = Buffer.from([0xff, 0xfb, 0x90, 0x00]);
+  const mpeg = await answerStation({
+    utterance: "play Jazz",
+    protectedText: [],
+    session: found("https://cdn.example/live", "Jazz"),
+    usedTokens: 0,
+    fetchImpl: async () => new Response(frame, { status: 200, headers: { "content-type": "audio/mpeg", "icy-name": "Jazz" } }),
+    lookupHost: publicLookup,
+  });
+  assert.equal(mpeg.stationUrl, "https://cdn.example/live");
 
   const direct = await answerStation({
     utterance: "play Jazz",
