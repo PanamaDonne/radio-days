@@ -169,7 +169,13 @@ async function probe(
     void scrubError(error, [], EN.stationFailed);
     return { ok: false };
   }
-  if ((response.status >= 300 && response.status < 400) || (response.url !== "" && !stationUrlAllowed(response.url))) {
+  if (response.status >= 300 && response.status < 400) {
+    const location = absoluteRedirect(url, response.headers.get("location"));
+    if (location !== null) await stationResolvesPublic(location, lookupHost);
+    await response.body?.cancel().catch(() => undefined);
+    return { ok: false };
+  }
+  if (response.url !== "" && !(await stationResolvesPublic(response.url, lookupHost))) {
     await response.body?.cancel().catch(() => undefined);
     return { ok: false };
   }
@@ -237,6 +243,15 @@ function streamEntries(bytes: Uint8Array): { playlist: boolean; urls: string[] }
     if (/<(?:asx|playlist|location|tracklist|ref)\b|\[playlist\]/i.test(text)) playlist = true;
   }
   return { playlist, urls };
+}
+
+function absoluteRedirect(base: string, location: string | null): string | null {
+  if (location === null || location.trim().length === 0) return null;
+  try {
+    return new URL(location, base).href;
+  } catch {
+    return null;
+  }
 }
 
 function entryUrl(line: string): string | null {

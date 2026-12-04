@@ -365,6 +365,32 @@ test("a public playlist plays one checked stream and a house entry is not opened
   assert.deepEqual(opened, [nestedList, nested]);
   assert.equal(nestedHeard.stationUrl, undefined);
 
+  const hop = "https://cdn.example/hop";
+  const redirectList = "https://cdn.example/redirect.m3u";
+  const redirectOpened: string[] = [];
+  const lookedUp: string[] = [];
+  const redirected = await answerStation({
+    utterance: "play Jazz",
+    protectedText: [],
+    session: found(redirectList, "Jazz"),
+    usedTokens: 0,
+    fetchImpl: async (url, init) => {
+      redirectOpened.push(url);
+      assert.equal(init?.redirect, "manual");
+      if (url === redirectList) return new Response(`${hop}\n`, { status: 200, headers: { "content-type": "audio/mpeg" } });
+      return new Response(null, { status: 302, headers: { location: "https://house.example/secret" } });
+    },
+    lookupHost: async (host) => {
+      lookedUp.push(host);
+      if (host === "house.example") return ["10.1.1.1"];
+      return ["203.0.113.10"];
+    },
+  });
+  assert.deepEqual(redirectOpened, [redirectList, hop]);
+  assert.equal(lookedUp.includes("house.example"), true);
+  assert.equal(redirected.stationUrl, undefined);
+  assert.equal(redirected.text, EN.stationFailed);
+
   const direct = await answerStation({
     utterance: "play Jazz",
     protectedText: [],
