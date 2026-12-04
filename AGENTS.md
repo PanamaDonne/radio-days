@@ -44,4 +44,6 @@ When writing files to a target directory, do not follow existing symlinks and ve
 
 Handoffs go through artifacts, not free chat: PO writes the issue with goal and exit check -> dev writes the PR -> Vera reviews the PR on the exact head SHA -> Lazek tests that SHA after Vera approves it -> Daniel merges. Vera is a Grok bot, woken when a pull request opens or gets a push. Lazek is a Grok bot, started after her approved verdict on that SHA from PanamaDonne through the Cursor app. Key decisions go in the issue or PR, not only in chat. Only one agent writes to a branch at a time.
 
+Vera labels each review finding with [pass 1], [pass 2], or [pass 3] and adds one row per finding in review-log.md, because we are measuring whether the extra passes find real defects or only noise.
+
 When Vera or Lazek posts a comment that asks for a change, fix that change on the same branch before calling the work done. An approved verdict, or a risk note with no requested change, is not a fix.
