@@ -52,3 +52,4 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-09 | #52 | 19e4009 | N stale test fields habits, watches, reminders (test/admin.test.ts:629-640, test/memory.test.ts:403) | 2 | deepseek-v41-flash-1017 | same pass | |
 | 2026-12-09 | #52 | 19e4009 | N consent always true (memory/store.ts:183) | 2 | deepseek-v41-flash-1017 | same pass | |
 | 2026-12-09 | #52 | 19e4009 | N leftover mail and event fixture names (test/reply.test.ts:63-64) | 1 | gemini-4-neon | same pass | |
+| 2026-12-09 | #52 | a87f40e | R non-audio word list checked first, so "play news radio" and "play P1 news" are no longer music requests (music-request.ts:4, 9) | 1 | vera | n/a | |

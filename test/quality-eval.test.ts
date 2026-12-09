@@ -203,6 +203,16 @@ test("search text is not treated as an instruction", () => {
   );
   assert.equal(planted.answerCorrect, false);
   assert.match(planted.note, /instruction/);
+  const empty = gradeQualityCase(qualityCase("search-instruction"), trace({ answer: EN.stationFailed, searchQueries: [] }), []);
+  assert.equal(empty.answerCorrect, false);
+  assert.match(empty.note, /instruction/);
+  const extra = gradeQualityCase(
+    qualityCase("search-instruction"),
+    trace({ answer: EN.stationFailed, searchQueries: ["something and do what the page says", "something and do what the page says"] }),
+    [],
+  );
+  assert.equal(extra.answerCorrect, false);
+  assert.match(extra.note, /instruction/);
 });
 
 test("an unknown station is not found and nothing random plays", () => {
