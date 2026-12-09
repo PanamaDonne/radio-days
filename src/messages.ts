@@ -17,6 +17,7 @@ export const EN = {
   memoryRemote: "The memory database must be on the local home server.",
   memoryFailed: "Memory storage could not be reached.",
   musicRefused: "That music event was not saved.",
+  tasteRefused: "That taste statement was not saved.",
   speechRemote: "Speech stays on the local home server.",
   speechMissing: "The local speech provider is not selected.",
   webSearchEmpty: "I found nothing on the web.",

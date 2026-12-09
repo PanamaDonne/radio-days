@@ -365,6 +365,9 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(agent, "Memory has two layers: an event log and a taste profile.");
   says(agent, "The event log records each play, skip, request, and tip, with the time and what it was about, and whether the user asked for it or it came from a tip.");
   says(agent, "The event log and the taste profile stay on the local home server.");
+  says(agent, "A claim can be about an artist the user likes, similar artists, artists on the same record label, or a similar era or genre.");
+  says(agent, "A record-label claim names a small indie label.");
+  says(agent, "A major label is not used for that claim.");
   says(agent, "Raw audio and transcripts are not stored by Radio Days, on the local home server or in the repo.");
   says(agent, "A song that played to the end counts as liked.");
   says(agent, "A skipped song does not count as liked.");

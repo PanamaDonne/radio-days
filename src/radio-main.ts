@@ -12,7 +12,7 @@ import { runDeviceLoop, type ServerFrame } from "./device-loop.ts";
 import { housePairingForServer } from "./admin/store.ts";
 import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseServer } from "./house-server.ts";
 import { clearStoredNotes } from "./memory/open.ts";
-import { openMusicLog } from "./music/open.ts";
+import { openMusicLog, openTasteProfile } from "./music/open.ts";
 import { EN } from "./messages.ts";
 import { houseCompleter } from "./reply.ts";
 import { playStationFrame } from "./station.ts";
@@ -50,7 +50,10 @@ async function runServer(): Promise<void> {
   let musicLog: Awaited<ReturnType<typeof openMusicLog>>;
   try {
     await clearStoredNotes(process.env);
-    musicLog = await openMusicLog(process.env, undefined, undefined, { secrets: secretValues(process.env) });
+    const secrets = secretValues(process.env);
+    musicLog = await openMusicLog(process.env, undefined, undefined, { secrets });
+    const tasteProfile = await openTasteProfile(process.env, undefined, undefined, { secrets });
+    if (musicLog !== null && tasteProfile !== null) await tasteProfile.sync(await musicLog.list());
   } catch (error) {
     voice.stop();
     throw error;
