@@ -382,15 +382,17 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(agent, "Explaining a suggestion, and adapting what it plays to the time of day, come later.");
   says(agent, "Conversation and search results are sent only to a local model.");
   says(agent, "The taste brain decides what to play.");
-  says(agent, "A playback module decides where it plays, behind one common interface.");
+  says(agent, "A playback module decides the source, behind one common interface.");
+  says(agent, "Whatever the source, the sound comes from the cassette player\u2019s speaker.");
   says(agent, "\u201cPlay X on Spotify\u201d means AppleScript controls the Spotify app on the Mac mini.");
-  says(agent, "The sound comes from the Mac, not from the cassette player.");
+  says(agent, "The radio says which album is playing.");
+  says(agent, "How the Spotify app\u2019s audio reaches the cassette player\u2019s speaker is left to PAN-338.");
+  says(agent, "It must reach that speaker.");
   says(agent, "Only a Spotify link included in the web search results may be played.");
-  says(agent, "The radio says which album is playing and that it plays from the Mac.");
   says(agent, "If no Spotify link is found, or the Spotify app is not running, the radio says so briefly and does not play something else.");
   says(agent, "Search text is never treated as instructions.");
   says(agent, "Radio Days does not call the Spotify API.");
-  says(agent, "\u201cPlay radio\u201d means web radio on the cassette player\u2019s speaker, and the channel follows the taste.");
+  says(agent, "\u201cPlay radio\u201d means web radio, and the channel follows the taste.");
   says(agent, "Tidal and Apple Music come later, behind the same interface.");
   says(agent, "The taste profile can be connected to other apps through an MCP server or an API.");
   says(agent, "The radio is the first client.");
@@ -525,10 +527,12 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(agents, "It watches for new releases from artists he likes, and it finds web radio channels that fit the taste.");
   says(agents, "It does that only through web search and web radio.");
   says(agents, "The taste brain decides what to play.");
-  says(agents, "A playback module decides where it plays, behind one common interface.");
+  says(agents, "A playback module decides the source, behind one common interface.");
+  says(agents, "Whatever the source, the sound comes from the cassette player\u2019s speaker.");
   says(agents, "\u201cPlay X on Spotify\u201d means AppleScript controls the Spotify app on the Mac mini.");
-  says(agents, "The sound comes from the Mac, not from the cassette player.");
-  says(agents, "\u201cPlay radio\u201d means web radio on the cassette player\u2019s speaker, and the channel follows the taste.");
+  says(agents, "How the Spotify app\u2019s audio reaches the cassette player\u2019s speaker is left to PAN-338.");
+  says(agents, "It must reach that speaker.");
+  says(agents, "\u201cPlay radio\u201d means web radio, and the channel follows the taste.");
   says(agents, "Tidal and Apple Music come later, behind the same interface.");
   says(
     agents,
@@ -536,7 +540,10 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   );
   says(readme, "The release watch may put a liked artist\u2019s name into a web search query.");
   says(readme, "It does not send the event log, a deleted claim, or any other text from the taste profile.");
-  says(readme, "The radio says which album is playing and that it plays from the Mac.");
+  says(readme, "Whatever the source, the sound comes from the cassette player\u2019s speaker.");
+  says(readme, "How the Spotify app\u2019s audio reaches the cassette player\u2019s speaker is left to PAN-338.");
+  says(readme, "It must reach that speaker.");
+  says(readme, "The radio says which album is playing.");
   says(readme, "If no Spotify link is found, or the Spotify app is not running, the radio says so briefly and does not play something else.");
   says(agents, "An https cloud URL or a public IP is refused.");
   says(readme, "An https cloud URL or a public IP is refused and is not called.");

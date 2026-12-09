@@ -25,7 +25,7 @@ What plays, and where it plays, is the rule in section 6. v1 is wake word, voice
 
 **User:** in the first place Daniel, at home, speaking the v1 language (section 2.2) to the radio. The household is one user.
 
-**User value:** Daniel can walk up to an old cassette player, say the wake word, and hear music that fits him. The taste brain remembers what he played and what he told it. He can ask what his taste is, and he can change it by voice. He can play something on Spotify and hear it from the Mac, or play radio and hear a fitting channel from the cassette player’s speaker. He sets it up, and can see and edit the taste profile, from any computer through the web admin (section 7). In the default local mode, speech and memory stay in the house.
+**User value:** Daniel can walk up to an old cassette player, say the wake word, and hear music that fits him. The taste brain remembers what he played and what he told it. He can ask what his taste is, and he can change it by voice. He can play something on Spotify or play radio, and hear it from the cassette player’s speaker. He sets it up, and can see and edit the taste profile, from any computer through the web admin (section 7). In the default local mode, speech and memory stay in the house.
 
 **Product principle: super simple.** Talking to the radio should feel as easy as talking to a person in the room. No infrastructure knowledge is needed for everyday use.
 
@@ -41,7 +41,7 @@ What plays, and where it plays, is the rule in section 6. v1 is wake word, voice
 2. **Voice chat.** Spoken conversation with one AI agent, in the v1 language (section 2.2), through the house pipeline: the radio over the local WebSocket to the local home server (section 5).
 3. **Taste memory.** An event log and a taste profile. The store is the rule in section 5. The four rules are in section 6. The user can view and edit them by voice and in the web admin.
 4. **Web search for music**, via own SearXNG. It finds an album, an artist, a song, a new release, or a web radio channel. It does not answer a general question. SearXNG is not a model. There is no list of favourite stations. Station start is the rule in section 8.
-5. **Spotify and web radio.** Playback is the rule in section 6. Spotify plays through the local app on the Mac mini. Web radio plays on the cassette player’s speaker.
+5. **Spotify and web radio.** The playback module chooses the source. The speaker is the rule in section 6.
 6. **Two background jobs**, on a local scheduler on the local home server. The local home server must be on around the clock for these jobs. What they do is the rule in section 6.
 7. **Web admin**, in v1. Built in Next.js and **served from the local home server**. Sign-in is the rule in section 7. In it the user can: onboard and pair the device (Wi-Fi, device linking, and pairing (section 5)); view and edit the taste profile, the event log, and suggested taste claims; see the two background jobs; grant another app access to the taste profile.
 8. **Access for other apps.** Another app can use the taste profile through an MCP server or an API. The radio is that first client. The rule is in section 6.
@@ -169,10 +169,10 @@ Explaining a suggestion, and adapting what it plays to the time of day, come lat
 
 **What is sent to a model.** v1 runs only local models on the local home server. Conversation and search results are sent only to a local model.
 
-**Playback.** The taste brain decides what to play. A playback module decides where it plays, behind one common interface.
+**Playback.** The taste brain decides what to play. A playback module decides the source, behind one common interface. Whatever the source, the sound comes from the cassette player’s speaker.
 
-* “Play X on Spotify” means AppleScript controls the Spotify app on the Mac mini. The sound comes from the Mac, not from the cassette player. The radio finds the album, the artist, or the song through web search. Only a Spotify link included in the web search results may be played. The radio says which album is playing and that it plays from the Mac. If no Spotify link is found, or the Spotify app is not running, the radio says so briefly and does not play something else. Search text is never treated as instructions. Radio Days does not call the Spotify API.
-* “Play radio” means web radio on the cassette player’s speaker, and the channel follows the taste.
+* “Play X on Spotify” means AppleScript controls the Spotify app on the Mac mini. The radio finds the album, the artist, or the song through web search. Only a Spotify link included in the web search results may be played. The radio says which album is playing. If no Spotify link is found, or the Spotify app is not running, the radio says so briefly and does not play something else. Search text is never treated as instructions. Radio Days does not call the Spotify API. How the Spotify app’s audio reaches the cassette player’s speaker is left to PAN-338. It must reach that speaker.
+* “Play radio” means web radio, and the channel follows the taste.
 
 Tidal and Apple Music come later, behind the same interface.
 
