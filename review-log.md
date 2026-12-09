@@ -23,3 +23,5 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-09 | #50 | 448d3cc | N4 SQL CHECK vs originFits (log.ts:53-54) | 1 | gemini-4-neon | unknown | |
 | 2026-12-09 | #50 | dfdb1af | B2 partly: RADIO_DAYS_MAIL_TOKEN not in secretValues (worker-env.ts:1-13) | 2 | Vera | n/a | |
 | 2026-12-09 | #50 | dfdb1af | N: secretValues added twice (open.ts:14, radio-main.ts:54) | 2 | Vera | n/a | |
+| 2026-12-09 | #50 | 11e4040 | LICENSE copyright holder changed to "the user" (LICENSE:3) | 3 | Vera | n/a | |
+| 2026-12-09 | #50 | 479d2e9 | LICENSE:3 restored to "Daniel Hansson", but owner decided "PanamaDonne" (LICENSE:3) | 4 | Vera | n/a | |
