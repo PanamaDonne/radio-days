@@ -17,6 +17,7 @@ export type TasteStatement = {
   text: string;
   source: TasteSource;
   dimension: TasteDimension;
+  label: string | null;
 };
 
 export type TasteWriteResult = { ok: true; statement: TasteStatement } | { ok: false; error: string };
@@ -39,10 +40,36 @@ const MAX_LABEL = 80;
 const MAX_STATEMENTS = 100;
 const LIKE_PREFIX = "Du gillar ";
 const ADD_REQUIRED = ["text", "dimension"] as const;
+const ADD_OPTIONAL = ["label"] as const;
 const EDIT_REQUIRED = ["id", "text"] as const;
-const EDIT_OPTIONAL = ["dimension"] as const;
+const EDIT_OPTIONAL = ["dimension", "label"] as const;
 const REMOVE_KEYS = ["id"] as const;
-const SEALED_KEYS = ["text", "source", "dimension", "basis", "dismissed"] as const;
+const SEALED_KEYS = ["text", "source", "dimension", "label", "basis", "dismissed"] as const;
+// A same-label claim is only useful when the roster is small. These groups and their large imprints are refused.
+const MAJOR_LABELS = [
+  "def jam",
+  "universal",
+  "sony",
+  "warner",
+  "emi",
+  "bmg",
+  "columbia",
+  "atlantic",
+  "rca",
+  "capitol",
+  "interscope",
+  "island",
+  "polydor",
+  "virgin",
+  "elektra",
+  "geffen",
+  "parlophone",
+  "motown",
+  "arista",
+  "epic",
+  "mercury",
+  "decca",
+] as const;
 
 type StoredClaim = {
   seq: number;
@@ -50,6 +77,7 @@ type StoredClaim = {
   text: string;
   source: TasteSource;
   dimension: TasteDimension;
+  label: string | null;
   basis: string | null;
   dismissed: boolean;
 };
@@ -192,20 +220,22 @@ export function createPostgresTasteProfile(query: SqlQuery, key: Buffer, options
 }
 
 function applyAdd(book: Book, input: unknown, secrets: readonly string[], nextId: () => string): Applied<TasteWriteResult> {
-  if (!isRecord(input) || !keysFit(input, ADD_REQUIRED)) return rejectWrite(book);
+  if (!isRecord(input) || !keysFit(input, ADD_REQUIRED, ADD_OPTIONAL)) return rejectWrite(book);
   const dimension = readDimension(input.dimension);
   const text = cleanStatement(input.text, secrets);
   if (dimension === null || text === null) return rejectWrite(book);
+  const label = recordLabel(dimension, text, input, null, secrets);
+  if (label === undefined) return rejectWrite(book);
   const folded = fold(text);
   if (book.claims.some((claim) => !claim.dismissed && fold(claim.text) === folded)) return rejectWrite(book);
   const tombstone = book.claims.find((claim) => claim.dismissed && fold(claim.text) === folded);
   if (tombstone !== undefined) {
     if (activeCount(book.claims) >= MAX_STATEMENTS) return rejectWrite(book);
-    const revived: StoredClaim = { ...tombstone, text, source: "user", dimension, dismissed: false };
+    const revived: StoredClaim = { ...tombstone, text, source: "user", dimension, label, dismissed: false };
     return { book: { ...book, claims: replace(book.claims, revived) }, result: { ok: true, statement: copyStatement(revived) } };
   }
   if (activeCount(book.claims) >= MAX_STATEMENTS) return rejectWrite(book);
-  const claim: StoredClaim = { seq: book.seq + 1, id: nextId(), text, source: "user", dimension, basis: null, dismissed: false };
+  const claim: StoredClaim = { seq: book.seq + 1, id: nextId(), text, source: "user", dimension, label, basis: null, dismissed: false };
   return {
     book: { seq: claim.seq, claims: [...book.claims, claim] },
     result: { ok: true, statement: copyStatement(claim) },
@@ -220,10 +250,12 @@ function applyEdit(book: Book, input: unknown, secrets: readonly string[]): Appl
   if (current === undefined) return rejectWrite(book);
   const dimension = input.dimension === undefined ? current.dimension : readDimension(input.dimension);
   if (dimension === null) return rejectWrite(book);
+  const label = recordLabel(dimension, text, input, current.label, secrets);
+  if (label === undefined) return rejectWrite(book);
   const folded = fold(text);
   const duplicate = book.claims.some((claim) => claim.id !== current.id && !claim.dismissed && fold(claim.text) === folded);
   if (duplicate) return rejectWrite(book);
-  const next: StoredClaim = { ...current, text, source: "user", dimension };
+  const next: StoredClaim = { ...current, text, source: "user", dimension, label };
   return { book: { ...book, claims: replace(book.claims, next) }, result: { ok: true, statement: copyStatement(next) } };
 }
 
@@ -257,7 +289,7 @@ function applySync(book: Book, events: readonly MusicEvent[], secrets: readonly 
     if (taken(claims, item.text)) continue;
     if (activeCount(claims) >= MAX_STATEMENTS) continue;
     seq += 1;
-    claims.push({ seq, id: nextId(), text: item.text, source: "log", dimension: item.dimension, basis: item.basis, dismissed: false });
+    claims.push({ seq, id: nextId(), text: item.text, source: "log", dimension: item.dimension, label: null, basis: item.basis, dismissed: false });
   }
   return { claims, seq };
 }
@@ -364,7 +396,7 @@ function visible(claims: readonly StoredClaim[]): TasteStatement[] {
 }
 
 function copyStatement(claim: StoredClaim): TasteStatement {
-  return { id: claim.id, text: claim.text, source: claim.source, dimension: claim.dimension };
+  return { id: claim.id, text: claim.text, source: claim.source, dimension: claim.dimension, label: claim.label };
 }
 
 function replace(claims: readonly StoredClaim[], next: StoredClaim): StoredClaim[] {
@@ -380,17 +412,25 @@ function changed(left: StoredClaim, right: StoredClaim): boolean {
     left.text !== right.text ||
     left.source !== right.source ||
     left.dimension !== right.dimension ||
+    left.label !== right.label ||
     left.basis !== right.basis ||
     left.dismissed !== right.dismissed
   );
 }
 
 function hiddenText(claim: StoredClaim): string[] {
-  return [claim.text, claim.basis ?? ""].filter((value) => value.length > 0);
+  return [claim.text, claim.label ?? "", claim.basis ?? ""].filter((value) => value.length > 0);
 }
 
 function sealClaim(claim: StoredClaim, key: Buffer): string {
-  const payload = { text: claim.text, source: claim.source, dimension: claim.dimension, basis: claim.basis, dismissed: claim.dismissed };
+  const payload = {
+    text: claim.text,
+    source: claim.source,
+    dimension: claim.dimension,
+    label: claim.label,
+    basis: claim.basis,
+    dismissed: claim.dismissed,
+  };
   return sealBytes(Buffer.from(JSON.stringify(payload), "utf8"), key).toString("base64");
 }
 
@@ -408,7 +448,7 @@ function unsealClaim(
   sealed: string,
   key: Buffer,
   secrets: readonly string[],
-): Pick<StoredClaim, "text" | "source" | "dimension" | "basis" | "dismissed"> | null {
+): Pick<StoredClaim, "text" | "source" | "dimension" | "label" | "basis" | "dismissed"> | null {
   let text: string;
   try {
     text = openBytes(Buffer.from(sealed, "base64"), key).toString("utf8");
@@ -426,8 +466,10 @@ function unsealClaim(
   const dimension = readDimension(parsed.dimension);
   const statement = cleanStatement(parsed.text, secrets);
   const basis = readBasis(parsed.basis);
-  if (source === null || dimension === null || statement === null || basis === undefined) return null;
-  return { text: statement, source, dimension, basis, dismissed: parsed.dismissed };
+  const label = readSealedLabel(parsed.label, secrets);
+  if (source === null || dimension === null || statement === null || label === undefined || basis === undefined) return null;
+  if (!labelFits(dimension, statement, label)) return null;
+  return { text: statement, source, dimension, label, basis, dismissed: parsed.dismissed };
 }
 
 function readDimension(value: unknown): TasteDimension | null {
@@ -441,6 +483,49 @@ function readDimension(value: unknown): TasteDimension | null {
     default:
       return null;
   }
+}
+
+function recordLabel(
+  dimension: TasteDimension,
+  text: string,
+  input: Record<string, unknown>,
+  current: string | null,
+  secrets: readonly string[],
+): string | null | undefined {
+  const present = Object.hasOwn(input, "label");
+  if (dimension !== "record_label") return present ? undefined : null;
+  if (namesMajor(text)) return undefined;
+  if (!present) return current !== null && !namesMajor(current) ? current : undefined;
+  const cleaned = cleanIndieLabel(input.label, secrets);
+  return cleaned === null ? undefined : cleaned;
+}
+
+function labelFits(dimension: TasteDimension, text: string, label: string | null): boolean {
+  if (dimension !== "record_label") return label === null;
+  return label !== null && !namesMajor(label) && !namesMajor(text);
+}
+
+function cleanIndieLabel(value: unknown, secrets: readonly string[]): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  const cleaned = plainLabel(trimmed, secrets);
+  if (cleaned === null || namesMajor(cleaned)) return null;
+  return cleaned;
+}
+
+function readSealedLabel(value: unknown, secrets: readonly string[]): string | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") return undefined;
+  const cleaned = plainLabel(value.trim(), secrets);
+  return cleaned === null ? undefined : cleaned;
+}
+
+function namesMajor(value: string): boolean {
+  const folded = fold(value);
+  for (const major of MAJOR_LABELS) {
+    if (folded === major || folded.startsWith(`${major} `) || folded.endsWith(` ${major}`) || folded.includes(` ${major} `)) return true;
+  }
+  return false;
 }
 
 function readBasis(value: unknown): string | null | undefined {

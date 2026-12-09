@@ -116,7 +116,6 @@ test("a statement can cover similar artists, a record label, an era, or a genre"
   const profile = createTasteProfile();
   const samples = [
     ["similar_artists", "Du gillar artister som liknar Kraftwerk"],
-    ["record_label", "Du gillar artister på samma skivbolag som Kraftwerk"],
     ["era", "Du gillar musik från samma tid som Kraftwerk"],
     ["genre", "Du gillar bossa nova"],
   ] as const;
@@ -125,7 +124,21 @@ test("a statement can cover similar artists, a record label, an era, or a genre"
     assert.equal(added.ok, true);
     if (!added.ok) return;
     assert.deepEqual(view(added.statement), { text, source: "user", dimension });
+    assert.equal(added.statement.label, null);
   }
+  const sameLabel = await profile.add({
+    text: "Du gillar artister på samma skivbolag som Kraftwerk",
+    dimension: "record_label",
+    label: "Kling Klang",
+  });
+  assert.equal(sameLabel.ok, true);
+  if (!sameLabel.ok) return;
+  assert.deepEqual(view(sameLabel.statement), {
+    text: "Du gillar artister på samma skivbolag som Kraftwerk",
+    source: "user",
+    dimension: "record_label",
+  });
+  assert.equal(sameLabel.statement.label, "Kling Klang");
   const unknown = await profile.add({ text: "Du gillar jazz", dimension: "mood" });
   assert.equal(unknown.ok, false);
   if (!unknown.ok) assert.equal(unknown.error, EN.tasteRefused);
@@ -137,9 +150,9 @@ test("a statement can cover similar artists, a record label, an era, or a genre"
   const rebuilt = await profile.sync(await log.list());
   assert.deepEqual(rebuilt.map(view), [
     { text: "Du gillar artister som liknar Kraftwerk", source: "user", dimension: "similar_artists" },
-    { text: "Du gillar artister på samma skivbolag som Kraftwerk", source: "user", dimension: "record_label" },
     { text: "Du gillar musik från samma tid som Kraftwerk", source: "user", dimension: "era" },
     { text: "Du gillar bossa nova", source: "user", dimension: "genre" },
+    { text: "Du gillar artister på samma skivbolag som Kraftwerk", source: "user", dimension: "record_label" },
     { text: "Du gillar Kraftwerk", source: "log", dimension: "artist" },
   ]);
 
@@ -147,16 +160,54 @@ test("a statement can cover similar artists, a record label, an era, or a genre"
   assert.ok(era);
   const rejected = await profile.edit({ id: era.id, text: "Du gillar jazz", dimension: "mood" });
   assert.equal(rejected.ok, false);
-  const moved = await profile.edit({ id: era.id, text: "Du gillar artister på Blue Note", dimension: "record_label" });
+  const withoutLabel = await profile.edit({ id: era.id, text: "Du gillar artister på Warp", dimension: "record_label" });
+  assert.equal(withoutLabel.ok, false);
+  const moved = await profile.edit({ id: era.id, text: "Du gillar artister på Warp", dimension: "record_label", label: "Warp" });
   assert.equal(moved.ok, true);
   if (!moved.ok) return;
   assert.equal(moved.statement.dimension, "record_label");
+  assert.equal(moved.statement.label, "Warp");
   assert.equal(moved.statement.source, "user");
   const again = await profile.sync(await log.list());
-  assert.equal(again.find((statement) => statement.id === era.id)?.text, "Du gillar artister på Blue Note");
-  assert.equal(again.find((statement) => statement.id === era.id)?.dimension, "record_label");
-  assert.equal(again.find((statement) => statement.id === era.id)?.source, "user");
+  const keptLabel = again.find((statement) => statement.id === era.id);
+  assert.equal(keptLabel?.text, "Du gillar artister på Warp");
+  assert.equal(keptLabel?.dimension, "record_label");
+  assert.equal(keptLabel?.label, "Warp");
+  assert.equal(keptLabel?.source, "user");
   assert.equal(again.filter((statement) => statement.dimension === "record_label").length, 2);
+});
+
+test("a record-label claim is kept only for a small indie label", async () => {
+  const profile = createTasteProfile({ secrets: ["secret-db"] });
+  const sentence = "Du gillar artister på samma skivbolag som Kraftwerk";
+  const unnamed = await profile.add({ text: sentence, dimension: "record_label" });
+  assert.equal(unnamed.ok, false);
+  for (const label of ["Warner", "Sony Music", "Universal", "EMI", "Def Jam", "Columbia Records"]) {
+    const major = await profile.add({ text: sentence, dimension: "record_label", label });
+    assert.equal(major.ok, false, label);
+    if (!major.ok) assert.equal(major.error, EN.tasteRefused);
+  }
+  const namedMajor = await profile.add({ text: "Du gillar artister på Warner", dimension: "record_label", label: "Kling Klang" });
+  assert.equal(namedMajor.ok, false);
+  const extra = await profile.add({ text: "Du gillar bossa nova", dimension: "genre", label: "Warp" });
+  assert.equal(extra.ok, false);
+  const secret = await profile.add({ text: sentence, dimension: "record_label", label: "secret-db" });
+  assert.equal(secret.ok, false);
+  if (!secret.ok) assert.equal(secret.error.includes("secret-db"), false);
+
+  const indie = await profile.add({ text: sentence, dimension: "record_label", label: "  Kling Klang  " });
+  assert.equal(indie.ok, true);
+  if (!indie.ok) return;
+  assert.equal(indie.statement.label, "Kling Klang");
+  const renamed = await profile.edit({ id: indie.statement.id, text: sentence, label: "4AD" });
+  assert.equal(renamed.ok, true);
+  if (!renamed.ok) return;
+  assert.equal(renamed.statement.label, "4AD");
+  const majorEdit = await profile.edit({ id: indie.statement.id, text: sentence, label: "BMG" });
+  assert.equal(majorEdit.ok, false);
+  assert.equal((await profile.list())[0]?.label, "4AD");
+  assert.equal(JSON.stringify(await profile.list()).includes("Warner"), false);
+  assert.equal(JSON.stringify(await profile.list()).includes("secret-db"), false);
 });
 
 test("the user can add a statement, and a removed statement is not learned again from the log", async () => {
@@ -199,7 +250,7 @@ test("a secret, a stream address, an extra field, or a long statement is refused
   const refused = [
     { text: "Du gillar secret-db", dimension: "artist" },
     { text: "Night mail-token-value mix", dimension: "genre" },
-    { text: "Du gillar https://user:secret-db@evil.example/live", dimension: "record_label" },
+    { text: "Du gillar https://user:secret-db@evil.example/live", dimension: "record_label", label: "Kling Klang" },
     { text: "Bearer secret-db-token", dimension: "artist" },
     { text: "data:audio/wav;base64,AAAA", dimension: "genre" },
     { text: "password=secret-db", dimension: "artist" },
@@ -339,6 +390,12 @@ test("a saved statement is sealed on the local table and the user's edit survive
   assert.ok(kraftwerk);
   const edited = await opened.edit({ id: kraftwerk.id, text: "Du gillar bossa nova", dimension: "genre" });
   assert.equal(edited.ok, true);
+  const indie = await opened.add({
+    text: "Du gillar artister på samma skivbolag som Kraftwerk",
+    dimension: "record_label",
+    label: "Kling Klang",
+  });
+  assert.equal(indie.ok, true);
   assert.equal(table.statements.some((sql) => sql === TASTE_SQL.insert), true);
   assert.equal(table.statements.some((sql) => sql === TASTE_SQL.update), true);
   assert.equal(tasteSchemaStatements().every((statement) => table.statements.includes(statement)), true);
@@ -353,8 +410,10 @@ test("a saved statement is sealed on the local table and the user's edit survive
   assert.deepEqual(rebuilt.map(view), [
     { text: "Du gillar bossa nova", source: "user", dimension: "genre" },
     { text: "Du gillar Björk", source: "log", dimension: "artist" },
+    { text: "Du gillar artister på samma skivbolag som Kraftwerk", source: "user", dimension: "record_label" },
     { text: "Du gillar Stevie Wonder", source: "log", dimension: "artist" },
   ]);
+  assert.equal(rebuilt.find((statement) => statement.dimension === "record_label")?.label, "Kling Klang");
   assert.equal(rebuilt[0]?.id, kraftwerk.id);
   const removed = await restarted.remove({ id: rebuilt[1]?.id });
   assert.equal(removed.ok, true);
@@ -391,15 +450,31 @@ test("a sealed row with a secret, an extra field, or a bad id is not shown", asy
   const secret = seal({ text: "Du gillar secret-db", source: "log", dimension: "artist", basis: "like:secret-db", dismissed: false });
   const audio = seal({ text: "Du gillar Björk", source: "user", dimension: "artist", basis: null, dismissed: false, audio: "pcm-bytes" });
   const trusted = seal({ text: "Du gillar Björk", source: "user", dimension: "genre", basis: null, dismissed: false });
+  const major = seal({
+    text: "Du gillar artister på samma skivbolag som Kraftwerk",
+    source: "user",
+    dimension: "record_label",
+    label: "Warner",
+    basis: null,
+    dismissed: false,
+  });
+  const indie = seal({ text: "Du gillar artister på Warp", source: "user", dimension: "record_label", label: "Warp", basis: null, dismissed: false });
   table.rows.push(
     { seq: "4", id: "taste_00000000-0000-4000-8000-000000000004", source: "log", dimension: "artist", dismissed: true, sealed: trusted },
     { seq: 5, id: "taste_00000000-0000-4000-8000-000000000005", source: "log", dimension: "artist", dismissed: false, sealed: secret },
     { seq: 6, id: "taste_00000000-0000-4000-8000-000000000006", source: "user", dimension: "artist", dismissed: false, sealed: audio },
     { seq: 7, id: "evt_plain", source: "user", dimension: "artist", dismissed: false, sealed: trusted },
+    { seq: 8, id: "taste_00000000-0000-4000-8000-000000000008", source: "user", dimension: "record_label", dismissed: false, sealed: major },
+    { seq: 9, id: "taste_00000000-0000-4000-8000-000000000009", source: "user", dimension: "record_label", dismissed: false, sealed: indie },
   );
   const listed = await profile.list();
-  assert.deepEqual(listed.map(view), [{ text: "Du gillar Björk", source: "user", dimension: "genre" }]);
+  assert.deepEqual(listed.map(view), [
+    { text: "Du gillar Björk", source: "user", dimension: "genre" },
+    { text: "Du gillar artister på Warp", source: "user", dimension: "record_label" },
+  ]);
+  assert.equal(listed[1]?.label, "Warp");
   const stored = JSON.stringify(listed);
+  assert.equal(stored.includes("Warner"), false);
   assert.equal(stored.includes("secret-db"), false);
   assert.equal(stored.includes("pcm-bytes"), false);
   assert.equal(stored.includes("evt_plain"), false);
@@ -503,7 +578,7 @@ function isDimension(value: unknown): value is string {
 
 function assertSealed(rows: readonly Row[]): void {
   const stored = JSON.stringify(rows);
-  for (const word of ["Kraftwerk", "Autobahn", "Björk", "bossa", "Du gillar", "Stevie"]) {
+  for (const word of ["Kraftwerk", "Autobahn", "Björk", "bossa", "Du gillar", "Stevie", "Kling Klang"]) {
     assert.equal(stored.includes(word), false, word);
   }
   for (const row of rows) {
@@ -512,5 +587,6 @@ function assertSealed(rows: readonly Row[]): void {
     assert.equal(bytes.includes(Buffer.from("Du gillar")), false);
     assert.equal(bytes.includes(Buffer.from("bossa")), false);
     assert.equal(bytes.includes(Buffer.from("Björk")), false);
+    assert.equal(bytes.includes(Buffer.from("Kling Klang")), false);
   }
 }
