@@ -1,16 +1,16 @@
 # Radio Days — product spec v2.1
 
-Status: proposed. Direction decided by Daniel Hansson 2026-11-27; this spec becomes accepted when Daniel merges this PR. This file is opened as a pull request to replace [`SPEC.md`](https://github.com/PanamaDonne/radio-days/blob/main/SPEC.md) on `main`. Until that PR is merged, the accepted file on `main` remains v2.0 (Linear PAN-267, tightened in PAN-298). PAN-297 is absorbed here.
+Status: proposed. Direction decided by the user 2026-11-27; this spec becomes accepted when the user merges this PR. This file is opened as a pull request to replace [`SPEC.md`](https://github.com/PanamaDonne/radio-days/blob/main/SPEC.md) on `main`. Until that PR is merged, the accepted file on `main` remains v2.0 (Linear PAN-267, tightened in PAN-298). PAN-297 is absorbed here.
 
 This revision drops the Raspberry Pi. A thin client (section 4) talks to a local home server (section 4) over the local network. Every backend part is swappable through a common provider interface. Local models and the provider interface are the rules in section 5 and section 6.
 
 **Name:** Radio Days.
 **Repo:** [https://github.com/PanamaDonne/radio-days](https://github.com/PanamaDonne/radio-days).
 **Visibility:** the repo stays public. Secrets, keys, device identifiers and personal data must never appear in the code or the repository. The pairing key is the rule in section 5.
-**Owner:** Daniel Hansson. **PO:** Jörgen.
+**Owner:** the user. **PO:** Jörgen.
 **Date of accepted v2.0:** 2026-11-26.
 **This revision:** 2026-11-27 (v2.1, thin client, local home server). The radio is the rule in section 4.
-**Agent capabilities:** 2026-11-30 (Daniel), narrowed 2026-12-09 (PAN-339). v1 is a music taste service. The taste rules, the two background jobs, and playback are in section 6.
+**Agent capabilities:** 2026-11-30 (the user), narrowed 2026-12-09 (PAN-339). v1 is a music taste service. The taste rules, the two background jobs, and playback are in section 6.
 **Language in the product:** code identifiers in English. User-facing speech and chat in v1 is English.
 
 ---
@@ -23,9 +23,9 @@ Every backend part is built behind a common provider interface. Configuration ch
 
 What plays, and which source, is the rule in section 6. v1 is wake word, voice chat about music, an event log and a taste profile, web search for music, web radio, Spotify through the local app on the Mac mini, a web admin served from the local home server, and two background jobs.
 
-**User:** in the first place Daniel, at home, speaking the v1 language (section 2.2) to the radio. The household is one user.
+**User:** the user, at home, speaking the v1 language (section 2.2) to the radio. The household is one user.
 
-**User value:** Daniel can walk up to the radio unit, say the wake word, and hear music that fits him. The taste brain remembers what he played and what he told it. He can ask what his taste is, and he can change it by voice. He can play something on Spotify or play radio, and hear it from the radio unit. He sets it up, and can see and edit the taste profile, from any computer through the web admin (section 7). In the default local mode, speech and memory stay in the house.
+**User value:** The user can walk up to the radio unit, say the wake word, and hear music that fits. The taste brain remembers what was played and what it was told. The user can ask what that taste is, and can change it by voice. The user can play something on Spotify or play radio, and hear it from the radio unit. The user sets it up, and can see and edit the taste profile, from any computer through the web admin (section 7). In the default local mode, speech and memory stay in the house.
 
 **Product principle: super simple.** Talking to the radio should feel as easy as talking to a person in the room. No infrastructure knowledge is needed for everyday use.
 
@@ -94,7 +94,7 @@ This revision changes that as follows.
 | When the local home server is unreachable | Not applicable | See section 4 |
 | Chat provider | EU-hosted, pay-as-you-go | Local models are the rule in section 6 |
 
-Workflow is unchanged: TypeScript, `AGENTS.md`, CI, Vera and Lazek on every PR, only Daniel merges, no secrets in chat or code. Model calls run on the local home server (section 8).
+Workflow is unchanged: TypeScript, `AGENTS.md`, CI, Vera and Lazek on every PR, only the user merges, no secrets in chat or code. Model calls run on the local home server (section 8).
 
 In-flight work decided with this revision: PR #20 (PAN-308) is merged. v1 conformance of the code is tracked in PAN-316. PR #21 (PAN-289) is stopped; the issue is rescoped. PAN-297 is absorbed in this file.
 
@@ -112,7 +112,7 @@ The Raspberry Pi is out. The radio unit is an ESP32-S3 used as a thin client, wi
 * The local home server must be on around the clock for scheduled agent jobs. If it is unreachable, the radio says an error out loud.
 * A simple status indicator (listening, thinking, idle) is still desirable. A physical approval button is not required in v1.
 
-ATECC608 and locking a memory-database key in a chip on the radio no longer fit a thin client. They are dropped from v1 unless Daniel brings them back.
+ATECC608 and locking a memory-database key in a chip on the radio no longer fit a thin client. They are dropped from v1 unless the user brings them back.
 
 ---
 
@@ -150,20 +150,20 @@ Whether the local voice chain in section 5 fits in the memory in section 4 while
 
 Radio Days is a taste brain for one household. The household is one user. The radio does not distinguish people. Other people in the home can hear the radio and use it. Memory is per household.
 
-**Two layers.** Memory has two layers: an event log and a taste profile. The event log records what was played. The taste profile holds the claims about Daniel’s taste. Raw audio and transcripts are not stored by Radio Days, on the local home server or in the repo. The event log and the taste profile stay on the local home server.
+**Two layers.** Memory has two layers: an event log and a taste profile. The event log records each play, skip, request, and tip, with the time and what it was about, and whether the user asked for it or it came from a tip. The taste profile holds the claims about the user’s taste. Raw audio and transcripts are not stored by Radio Days, on the local home server or in the repo. The event log and the taste profile stay on the local home server.
 
 **Four rules.**
 
 * A song that played to the end counts as liked. A skipped song does not count as liked.
 * “I don’t like this” forgets only that song. There is no avoid list.
 * “What is my music taste?” reads the taste profile aloud. Voice commands change the taste profile.
-* Daniel’s own edits win over anything learned from the event log. A deleted claim is never learned again.
+* The user’s own edits win over anything learned from the event log. A deleted claim is never learned again.
 
 **What the agent does on its own in v1.**
 
-* A nightly job proposes new taste claims. That job never changes Daniel’s own edits.
+* A nightly job proposes new taste claims. That job never changes the user’s own edits.
 * The radio asks before it saves a new pattern. A no, or no answer, does not save it.
-* It watches for new releases from artists he likes, and it finds web radio channels that fit the taste. It does that only through web search and web radio. The release watch may put a liked artist’s name into a web search query. It does not send the event log, a deleted claim, or any other text from the taste profile.
+* It watches for new releases from artists the user likes, and it finds web radio channels that fit the taste. It does that only through web search and web radio. The release watch may put a liked artist’s name into a web search query. It does not send the event log, a deleted claim, or any other text from the taste profile.
 
 Explaining a suggestion, and adapting what it plays to the time of day, come later.
 
@@ -233,7 +233,7 @@ The accepted measurement in PAN-300 was on a Pi 4. That setup is obsolete. PAN-3
 
 ## 10. Running cost
 
-**Local models (Daniel, 2026-11-27).** v1 has no paid calls, so the monthly cost cap, the cost ledger, and `--live` are not part of v1. Local STT, the local model, local Piper or Kokoro, local Postgres, the local scheduler, the Next.js admin on the local home server, and own SearXNG have no hosted fee. An MCP tool call is not a paid call.
+**Local models (the user, 2026-11-27).** v1 has no paid calls, so the monthly cost cap, the cost ledger, and `--live` are not part of v1. Local STT, the local model, local Piper or Kokoro, local Postgres, the local scheduler, the Next.js admin on the local home server, and own SearXNG have no hosted fee. An MCP tool call is not a paid call.
 
 A token cap per conversation remains.
 
@@ -241,7 +241,7 @@ A token cap per conversation remains.
 
 ## 11. Plan (milestones, no fixed timeline)
 
-The plan takes the time it takes. Each milestone is done only when its done criterion is met, and the work is covered by unit tests, with CI green. Mounting the radio unit in an enclosure waits for the separate component list and for a set Daniel has. The provider interface is part of the work from the first milestone, so a local part can be swapped without a rewrite.
+The plan takes the time it takes. Each milestone is done only when its done criterion is met, and the work is covered by unit tests, with CI green. Mounting the radio unit in an enclosure waits for the separate component list and for a set the user has. The provider interface is part of the work from the first milestone, so a local part can be swapped without a rewrite.
 
 **Milestone 1: Wake word and voice chat**
 
@@ -274,10 +274,10 @@ Evals for intent-to-playback, taste recall, invention and deletion, untrusted te
 ## 12. Process and workflow
 
 * `AGENTS.md` stays the short project guide. Confirm work with `npm run check` before calling work done. Tests of SPEC.md and docs check structure and a few short key facts per section. A safety limit is the whole sentence or the exact value, in the section that owns it. Each locked fact is written once in the section that owns it, or every copy is tested. Tests do not count occurrences, and they do not check section numbers or words that must not appear. One exception: a single local-only guard may reject a short fixed list of cloud and paid-call terms (Berget, DPA, D.P.A., data processing agreement, biträdesavtal, Soniox, hosted model, cloud fallback, OpenAI, Cartesia, Supabase, EU region, Vercel, `--live`, `-- live`, SEK, 99 kr, amounts in USD, paid API key) in the rule sections of SPEC.md and in the PAN-306 and PAN-310 rows, after the sentences that deny them are removed. No other forbidden-word test is allowed. A doc test must not match section numbers, cross-references, or whole tables or paragraphs exactly. If a harmless rewording turns CI red, the test is too brittle.
-* Daniel builds in Cursor and opens a PR. Vera (code review) and Lazek (QA, same sha) review every PR and post a verdict in the PR. Only Daniel merges.
+* The user builds in Cursor and opens a PR. Vera (code review) and Lazek (QA, same sha) review every PR and post a verdict in the PR. Only the user merges.
 * Every branch and PR title contains the Linear issue id, except this spec revision, whose branch name was set for the change of direction; PAN-267 tracks the spec.
 * Model calls run on the local home server. The local model address is the rule in section 8. QA uses fake keys and mocks only.
-* Secrets never go in chat or code. Migrations run only from `main`, after Daniel’s ok.
+* Secrets never go in chat or code. Migrations run only from `main`, after the user’s ok.
 * Cursor agents use model grok-4.7.
 
 PR #20 (PAN-308) is merged. The code accepts a model server only on loopback or the LAN. A test fails for an https cloud URL or a public IP. README and AGENTS.md describe the ESP32-S3 and the local home server. v1 conformance of the code is tracked in PAN-316, which closes only when the code accepts only loopback or the LAN and a test fails for an https cloud URL or a public IP. PR #21 (PAN-289) is stopped.
@@ -286,7 +286,7 @@ PR #20 (PAN-308) is merged. The code accepts a model server only on loopback or 
 
 ## 13. Impact on in-flight work
 
-These changes follow Daniel’s decisions of 2026-11-27.
+These changes follow the user’s decisions of 2026-11-27.
 
 | Item | Status now | Decision |
 | -- | -- | -- |

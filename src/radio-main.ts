@@ -12,6 +12,7 @@ import { runDeviceLoop, type ServerFrame } from "./device-loop.ts";
 import { housePairingForServer } from "./admin/store.ts";
 import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseServer } from "./house-server.ts";
 import { openServerMemory } from "./memory/open.ts";
+import { openMusicLog } from "./music/open.ts";
 import { EN } from "./messages.ts";
 import { houseCompleter } from "./reply.ts";
 import { playStationFrame } from "./station.ts";
@@ -19,7 +20,7 @@ import { openHouseVoice, type VoiceReply } from "./voice-client.ts";
 import { startWake } from "./wake-client.ts";
 import { wakeCutoff, writeWakeDebug } from "./wake.ts";
 import { discardStderr } from "./worker-process.ts";
-import { envForCapture, envForLocalModels } from "./worker-env.ts";
+import { envForCapture, envForLocalModels, secretValues } from "./worker-env.ts";
 
 export function closeRadio(stop: () => void): { line: string; exitCode: 1 } {
   stop();
@@ -47,8 +48,10 @@ async function runServer(): Promise<void> {
   }
   const voice = opened.voice;
   let memory: Awaited<ReturnType<typeof openServerMemory>>;
+  let musicLog: Awaited<ReturnType<typeof openMusicLog>>;
   try {
     memory = await openServerMemory(process.env);
+    musicLog = await openMusicLog(process.env, undefined, undefined, { secrets: secretValues(process.env) });
   } catch (error) {
     voice.stop();
     throw error;
@@ -60,7 +63,7 @@ async function runServer(): Promise<void> {
       pairingKey: process.env.RADIO_DAYS_PAIRING_KEY ?? "",
       pairingKeyHashForConnection: housePairingForServer(resolve("data"), process.env),
       transcribe: (pcm) => voice.transcribe(pcm),
-      complete: houseCompleter(config, process.env, memory, resolve("data")),
+      complete: houseCompleter(config, process.env, memory, resolve("data"), undefined, undefined, musicLog),
       speak: (text) => voice.speak(text),
     });
     process.stderr.write(`${houseListeningLine(house.url)}\n`);

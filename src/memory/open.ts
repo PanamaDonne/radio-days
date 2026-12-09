@@ -4,7 +4,7 @@ import { dataKeyFromEnv } from "../admin/crypto.ts";
 import { ADMIN } from "../admin/errors.ts";
 import { hostNeedsResolution, resolvedAddressesAreLocal } from "../local-url.ts";
 import { EN } from "../messages.ts";
-import { postgresQuery } from "./pg.ts";
+import { databaseSecrets, postgresQuery } from "./pg.ts";
 import { createPostgresMemoryStore, databaseUrlIsLocal, ensureMemorySchema, type MemoryStore, type SqlQuery } from "./store.ts";
 import { createMemorySession, type MemoryLogLine, type MemorySession } from "./voice.ts";
 
@@ -13,11 +13,17 @@ async function defaultLookup(hostname: string): Promise<readonly string[]> {
   return records.map((record) => record.address);
 }
 
-export async function openMemoryStore(
+export type LocalDatabase = {
+  query: SqlQuery;
+  key: Buffer;
+  secrets: readonly string[];
+};
+
+export async function openLocalDatabase(
   env: NodeJS.ProcessEnv,
   connect: (connectionString: string) => SqlQuery = postgresQuery,
   lookupHost: (hostname: string) => Promise<readonly string[]> = defaultLookup,
-): Promise<MemoryStore | null> {
+): Promise<LocalDatabase | null> {
   const raw = env.RADIO_DAYS_DATABASE_URL;
   if (raw === undefined || raw.trim().length === 0) return null;
   if (!databaseUrlIsLocal(raw)) throw new Error(EN.memoryRemote);
@@ -33,9 +39,18 @@ export async function openMemoryStore(
   }
   const key = dataKeyFromEnv(env);
   if (key === null) throw new Error(ADMIN.dataKey);
-  const query = connect(raw.trim());
-  await ensureMemorySchema(query);
-  return createPostgresMemoryStore(query, key);
+  return { query: connect(raw.trim()), key, secrets: databaseSecrets(raw) };
+}
+
+export async function openMemoryStore(
+  env: NodeJS.ProcessEnv,
+  connect: (connectionString: string) => SqlQuery = postgresQuery,
+  lookupHost: (hostname: string) => Promise<readonly string[]> = defaultLookup,
+): Promise<MemoryStore | null> {
+  const opened = await openLocalDatabase(env, connect, lookupHost);
+  if (opened === null) return null;
+  await ensureMemorySchema(opened.query);
+  return createPostgresMemoryStore(opened.query, opened.key);
 }
 
 export function memoryLoader(
