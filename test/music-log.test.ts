@@ -68,7 +68,7 @@ test("each play, skip, request, and tip is a row with the time and what it was a
   for (const event of events) assert.match(event.id, /^evt_/);
 });
 
-test("a play or a skip records whether Daniel asked for it or it came from a tip", async () => {
+test("a play or a skip records whether the user asked for it or it came from a tip", async () => {
   const log = createMusicLog({ now: () => WHEN });
   await recordPlay(log, { title: "Autobahn", artist: "Kraftwerk" }, "request");
   await recordPlay(log, { title: "Innervisions", artist: "Stevie Wonder" }, "tip");
@@ -125,7 +125,7 @@ test("a request is not stored as a tip, and a tip is not stored as a request", a
 test("raw audio, conversation text, and a secret are not stored", async () => {
   const log = createMusicLog({ secrets: ["secret-db"] });
   const pcm = Buffer.alloc(48, 7).toString("base64");
-  const said = "Daniel said play jazz right now please";
+  const said = "the user said play jazz right now please";
   const refused = [
     {
       kind: "play",
@@ -362,7 +362,7 @@ test("the opened music log refuses a title that is an env secret", async () => {
   assert.equal((await opened.list()).some((event) => event.subject.title === "Autobahn"), true);
 });
 
-test("a station Daniel asked for logs the request and the playback, without the utterance or the stream", async () => {
+test("a station the user asked for logs the request and the playback, without the utterance or the stream", async () => {
   const log = createMusicLog({ now: () => WHEN });
   const heard = await replyTo(`turn on P1 ${PHRASE}`, config, 3, searchEnv, stationFetch("P1", "Sveriges Radio"), null, {
     lookupHost: publicLookup,

@@ -18,14 +18,14 @@ These are not a verdict. Stop without commenting:
 
 - The author is `cursor[bot]`.
 - The comment is this agent's own earlier note, or any reply that only mentions Vera or Lazek.
-- Daniel wrote it in his own voice, without that heading and utlåtande.
+- The user wrote it in the user’s own voice, without that heading and utlåtande.
 - Another agent is already writing the branch. Only one agent writes a branch at a time.
 
 Own comments and `cursor[bot]` replies must not start another fix. Do not post a pull request comment that contains Vera, Lazek, or a `## Vera` or `## Lazek` heading. A note that there is nothing to fix wakes the same trigger, so leave the thread quiet. The commit on the same branch is the handoff.
 
 ## When the verdict asks for a change
 
-**Ändringar krävs** means a change is required. Fix the concrete defect it tells you to change now: a **Blockerare**, or a line marked **Åtgärd**. Stay on that pull request's branch. Do not open a new pull request. Do not merge. Daniel merges.
+**Ändringar krävs** means a change is required. Fix the concrete defect it tells you to change now: a **Blockerare**, or a line marked **Åtgärd**. Stay on that pull request's branch. Do not open a new pull request. Do not merge. The user merges.
 
 Under that utlåtande, also fix a numbered defect the same comment says to change now. Leave the rest.
 

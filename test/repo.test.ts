@@ -128,7 +128,7 @@ test("SPEC.md is the Radio Days v2.1 product spec", () => {
   assert.match(preamble, /v2\.1/);
   says(
     preamble,
-    "Status: proposed. Direction decided by Daniel Hansson 2026-11-27; this spec becomes accepted when Daniel merges this PR.",
+    "Status: proposed. Direction decided by the user 2026-11-27; this spec becomes accepted when the user merges this PR.",
   );
   assert.match(spec, /PanamaDonne\/radio-days/);
 });
@@ -363,7 +363,7 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
     "a ready-made English wake word for the first demo, for example \u201cHey Jarvis\u201d.",
   );
   says(agent, "Memory has two layers: an event log and a taste profile.");
-  says(agent, "The event log records each play, skip, request, and tip, with the time and what it was about, and whether Daniel asked for it or it came from a tip.");
+  says(agent, "The event log records each play, skip, request, and tip, with the time and what it was about, and whether the user asked for it or it came from a tip.");
   says(agent, "The event log and the taste profile stay on the local home server.");
   says(agent, "Raw audio and transcripts are not stored by Radio Days, on the local home server or in the repo.");
   says(agent, "A song that played to the end counts as liked.");
@@ -372,13 +372,13 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(agent, "There is no avoid list.");
   says(agent, "\u201cWhat is my music taste?\u201d reads the taste profile aloud.");
   says(agent, "Voice commands change the taste profile.");
-  says(agent, "Daniel\u2019s own edits win over anything learned from the event log.");
+  says(agent, "The user\u2019s own edits win over anything learned from the event log.");
   says(agent, "A deleted claim is never learned again.");
   says(agent, "A nightly job proposes new taste claims.");
-  says(agent, "That job never changes Daniel\u2019s own edits.");
+  says(agent, "That job never changes the user\u2019s own edits.");
   says(agent, "The radio asks before it saves a new pattern.");
   says(agent, "A no, or no answer, does not save it.");
-  says(agent, "It watches for new releases from artists he likes, and it finds web radio channels that fit the taste.");
+  says(agent, "It watches for new releases from artists the user likes, and it finds web radio channels that fit the taste.");
   says(agent, "It does that only through web search and web radio.");
   says(agent, "The release watch may put a liked artist\u2019s name into a web search query.");
   says(agent, "It does not send the event log, a deleted claim, or any other text from the taste profile.");
@@ -416,7 +416,7 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(milestone1, "A token cap is in place.");
   says(
     preamble,
-    "Status: proposed. Direction decided by Daniel Hansson 2026-11-27; this spec becomes accepted when Daniel merges this PR.",
+    "Status: proposed. Direction decided by the user 2026-11-27; this spec becomes accepted when the user merges this PR.",
   );
   says(preamble, "User-facing speech and chat in v1 is English.");
 });
@@ -501,6 +501,7 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.match(agents, /A doc test for a number or limit must match with a boundary/);
   assert.match(agents, /v1 makes no calls to any hosted model or speech provider\./);
   says(agents, "User-facing speech and chat in v1 is English.");
+  says(agents, "Docs, pull requests, code comments, and doc tests call the household the user and do not name the owner.");
   says(agents, "The default text-to-speech is local Piper with the English voice `en_US-amy-medium`.");
   says(agents, "Kokoro is the other local provider, selected with `RADIO_DAYS_TTS=kokoro`.");
   says(agents, "v1 has no hosted speech reserve.");
@@ -519,15 +520,15 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
     says(copy, "There is no avoid list.");
     says(copy, "\u201cWhat is my music taste?\u201d reads the taste profile aloud.");
     says(copy, "Voice commands change the taste profile.");
-    says(copy, "Daniel\u2019s own edits win over anything learned from the event log.");
+    says(copy, "The user\u2019s own edits win over anything learned from the event log.");
     says(copy, "A deleted claim is never learned again.");
     says(copy, "The radio asks before it saves a new pattern.");
   }
   says(agents, "Memory has two layers: an event log and a taste profile.");
   says(agents, "The event log and the taste profile stay on the local home server.");
   says(agents, "A nightly job proposes new taste claims.");
-  says(agents, "That job never changes Daniel\u2019s own edits.");
-  says(agents, "It watches for new releases from artists he likes, and it finds web radio channels that fit the taste.");
+  says(agents, "That job never changes the user\u2019s own edits.");
+  says(agents, "It watches for new releases from artists the user likes, and it finds web radio channels that fit the taste.");
   says(agents, "It does that only through web search and web radio.");
   says(agents, "The taste brain decides what to play.");
   says(agents, "A playback module decides the source, behind one common interface.");
