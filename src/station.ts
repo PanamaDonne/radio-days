@@ -85,7 +85,11 @@ export async function answerStation(input: {
     const opened = await resolvePlayable(candidate.url, input.fetchImpl, lookupHost, false);
     if (!opened.ok) continue;
     if (input.musicLog != null) {
-      await noteRequestedPlay(input.musicLog, { title: candidate.title, artist: "" });
+      try {
+        await noteRequestedPlay(input.musicLog, { title: candidate.title, artist: "" });
+      } catch {
+        process.stderr.write(`${EN.memoryFailed}\n`);
+      }
     }
     return {
       text: playingLine(candidate.title, opened.metadata),

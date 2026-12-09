@@ -23,6 +23,7 @@ import {
 } from "../src/music/log.ts";
 import { openMusicLog } from "../src/music/open.ts";
 import { houseCompleter, replyTo } from "../src/reply.ts";
+import { answerStation } from "../src/station.ts";
 
 const KEY = Buffer.alloc(32, 9);
 const LOCAL_URL = "postgres://radio:secret-db@127.0.0.1:5432/radio_days";
@@ -281,6 +282,84 @@ test("a saved music event is sealed on the local table and a database error keep
     assert.equal(`${error.message}\n${error.stack ?? ""}`.includes("secret-db"), false);
     return true;
   });
+});
+
+test("a failing music log does not stop the station", async () => {
+  const lines: string[] = [];
+  const write = process.stderr.write;
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    lines.push(String(chunk));
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    const heard = await answerStation({
+      utterance: "turn on P1",
+      protectedText: [],
+      session: {
+        async search() {
+          return { ok: true, hits: [{ title: "P1", content: "Live radio.", url: STREAM }] };
+        },
+      },
+      usedTokens: 0,
+      fetchImpl: async () =>
+        new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), {
+          status: 200,
+          headers: { "content-type": "audio/mpeg", "icy-name": "P1" },
+        }),
+      lookupHost: publicLookup,
+      musicLog: {
+        async append() {
+          throw new Error("db down secret-db");
+        },
+        async list() {
+          return [];
+        },
+      },
+    });
+    assert.equal(heard.stationUrl, STREAM);
+    assert.equal(heard.calledModel, false);
+    assert.equal(heard.text, "Playing P1. The stream says P1.");
+    assert.deepEqual(lines, [`${EN.memoryFailed}\n`]);
+    assert.equal(lines.join("").includes("secret-db"), false);
+    assert.equal(lines.join("").includes("db down"), false);
+  } finally {
+    process.stderr.write = write;
+  }
+});
+
+test("the opened music log refuses a title that is an env secret", async () => {
+  const table = createTable();
+  const searchToken = "search-token-value";
+  const pairingKey = "pairing-key-value";
+  const modelKey = "model-api-key-value";
+  const env = {
+    RADIO_DAYS_DATABASE_URL: LOCAL_URL,
+    RADIO_DAYS_ADMIN_DATA_KEY: KEY.toString("base64"),
+    RADIO_DAYS_SEARCH_TOKEN: searchToken,
+    RADIO_DAYS_PAIRING_KEY: pairingKey,
+    RADIO_DAYS_API_KEY: modelKey,
+    RADIO_DAYS_TTS_API_KEY: "tts-key-value",
+    RADIO_DAYS_CALENDAR_TOKEN: "calendar-token-value",
+  };
+  const opened = await openMusicLog(env, () => table.query);
+  assert.ok(opened);
+  for (const title of [searchToken, pairingKey, modelKey, "tts-key-value", "calendar-token-value"]) {
+    const saved = await recordPlay(opened, { title, artist: "Kraftwerk" }, "request", WHEN);
+    assert.equal(saved.ok, false);
+    if (!saved.ok) {
+      assert.equal(saved.error, EN.musicRefused);
+      assert.equal(saved.error.includes(title), false);
+    }
+  }
+  const kept = await recordPlay(opened, { title: "Autobahn", artist: "Kraftwerk" }, "request", WHEN);
+  assert.equal(kept.ok, true);
+  const stored = JSON.stringify(table.rows);
+  assert.equal(stored.includes(searchToken), false);
+  assert.equal(stored.includes(pairingKey), false);
+  assert.equal(stored.includes(modelKey), false);
+  assert.equal(stored.includes("tts-key-value"), false);
+  assert.equal(stored.includes("calendar-token-value"), false);
+  assert.equal((await opened.list()).some((event) => event.subject.title === "Autobahn"), true);
 });
 
 test("a station Daniel asked for logs the request and the playback, without the utterance or the stream", async () => {

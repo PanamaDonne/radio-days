@@ -20,7 +20,7 @@ import { openHouseVoice, type VoiceReply } from "./voice-client.ts";
 import { startWake } from "./wake-client.ts";
 import { wakeCutoff, writeWakeDebug } from "./wake.ts";
 import { discardStderr } from "./worker-process.ts";
-import { envForCapture, envForLocalModels } from "./worker-env.ts";
+import { envForCapture, envForLocalModels, secretValues } from "./worker-env.ts";
 
 export function closeRadio(stop: () => void): { line: string; exitCode: 1 } {
   stop();
@@ -51,7 +51,7 @@ async function runServer(): Promise<void> {
   let musicLog: Awaited<ReturnType<typeof openMusicLog>>;
   try {
     memory = await openServerMemory(process.env);
-    musicLog = await openMusicLog(process.env);
+    musicLog = await openMusicLog(process.env, undefined, undefined, { secrets: secretValues(process.env) });
   } catch (error) {
     voice.stop();
     throw error;

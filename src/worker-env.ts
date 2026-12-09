@@ -14,6 +14,15 @@ const HIDDEN_FROM_LOCAL_MODELS = [
 
 const SPEECH_WORKER_KEYS = ["RADIO_DAYS_TTS", "RADIO_DAYS_TTS_VOICE"] as const;
 
+export function secretValues(env: NodeJS.ProcessEnv): string[] {
+  const values: string[] = [];
+  for (const name of HIDDEN_FROM_LOCAL_MODELS) {
+    const value = env[name];
+    if (typeof value === "string" && value.length > 0) values.push(value);
+  }
+  return values;
+}
+
 export function envForLocalModels(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const copy: NodeJS.ProcessEnv = { ...env };
   for (const name of HIDDEN_FROM_LOCAL_MODELS) {
