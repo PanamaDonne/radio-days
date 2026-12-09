@@ -22,11 +22,13 @@ export type MusicEvent = {
   kind: MusicEventKind;
   origin: MusicOrigin;
   subject: MusicSubject;
+  liked: boolean;
 };
 
 export type MusicLog = {
   append(input: unknown): Promise<{ ok: true; event: MusicEvent } | { ok: false; error: string }>;
   list(): Promise<MusicEvent[]>;
+  notePlayedToEnd(input: unknown): Promise<{ ok: true; event: MusicEvent } | { ok: false; error: string }>;
 };
 
 export type MusicLogOptions = {
@@ -36,11 +38,13 @@ export type MusicLogOptions = {
 
 const MAX_LABEL = 80;
 const DRAFT_KEYS = ["kind", "origin", "subject", "at"] as const;
+const FINISH_KEYS = ["subject", "origin"] as const;
 const SUBJECT_KEYS = ["title", "artist"] as const;
 
 export const MUSIC_SQL = {
   insert: "INSERT INTO music_event (id, kind, origin, at, sealed) VALUES ($1, $2, $3, $4, $5)",
-  list: "SELECT seq, id, kind, origin, at, sealed FROM music_event ORDER BY at ASC, seq ASC",
+  list: "SELECT seq, id, kind, origin, at, sealed, liked FROM music_event ORDER BY at ASC, seq ASC",
+  markLiked: "UPDATE music_event SET liked = true WHERE id = $1 AND kind = 'play'",
 } as const;
 
 type StoredEvent = MusicEvent & { seq: number };
@@ -53,8 +57,10 @@ export function musicLogSchemaStatements(): readonly string[] {
   kind text NOT NULL CHECK (kind IN ('play', 'skip', 'request', 'tip')),
   origin text NOT NULL CHECK (origin IN ('request', 'tip')),
   at timestamptz NOT NULL,
-  sealed text NOT NULL
+  sealed text NOT NULL,
+  liked boolean NOT NULL DEFAULT false
 )`,
+    "ALTER TABLE music_event ADD COLUMN IF NOT EXISTS liked boolean NOT NULL DEFAULT false",
   ];
 }
 
@@ -73,6 +79,7 @@ export function createMusicLog(options: MusicLogOptions = {}): MusicLog {
   const secrets = options.secrets ?? [];
   const events: StoredEvent[] = [];
   let seq = 0;
+  const list = async (): Promise<MusicEvent[]> => [...events].sort(byTime).map((event) => copyEvent(event));
   return {
     async append(input) {
       const planned = planMusicEvent(input, now, secrets, `evt_${randomUUID()}`);
@@ -81,8 +88,14 @@ export function createMusicLog(options: MusicLogOptions = {}): MusicLog {
       events.push({ ...planned, seq });
       return { ok: true, event: copyEvent(planned) };
     },
-    async list() {
-      return [...events].sort(byTime).map((event) => copyEvent(event));
+    list,
+    notePlayedToEnd(input) {
+      return finishPlay(input, secrets, list, (id) => {
+        const found = events.find((event) => event.id === id && event.kind === "play");
+        if (found === undefined) return false;
+        found.liked = true;
+        return true;
+      });
     },
   };
 }
@@ -97,6 +110,15 @@ export function createPostgresMusicLog(query: SqlQuery, key: Buffer, options: Mu
       throw scrubError(error, [...secrets, ...hidden, ...stringParams(params)], EN.memoryFailed);
     }
   };
+  const list = async (): Promise<MusicEvent[]> => {
+    const result = await run(MUSIC_SQL.list, [], []);
+    const events: StoredEvent[] = [];
+    for (const row of result.rows) {
+      const event = readStoredEvent(row, key);
+      if (event !== null) events.push(event);
+    }
+    return events.sort(byTime).map((event) => copyEvent(event));
+  };
 
   return {
     async append(input) {
@@ -109,16 +131,22 @@ export function createPostgresMusicLog(query: SqlQuery, key: Buffer, options: Mu
       ]);
       return { ok: true, event: planned };
     },
-    async list() {
-      const result = await run(MUSIC_SQL.list, [], []);
-      const events: StoredEvent[] = [];
-      for (const row of result.rows) {
-        const event = readStoredEvent(row, key);
-        if (event !== null) events.push(event);
-      }
-      return events.sort(byTime).map((event) => copyEvent(event));
+    list,
+    notePlayedToEnd(input) {
+      return finishPlay(input, secrets, list, async (id, subject) => {
+        const result = await run(MUSIC_SQL.markLiked, [id], [subject.title, subject.artist]);
+        return result.rowCount === 1;
+      });
     },
   };
+}
+
+export async function notePlayedToEnd(
+  log: MusicLog,
+  subject: MusicSubject,
+  origin: MusicOrigin,
+): Promise<{ ok: true; event: MusicEvent } | { ok: false; error: string }> {
+  return log.notePlayedToEnd({ subject, origin });
 }
 
 export async function recordPlay(
@@ -165,19 +193,79 @@ export async function noteRequestedPlay(log: MusicLog, input: { title: string; a
   await recordPlay(log, subject, "request");
 }
 
+async function finishPlay(
+  input: unknown,
+  secrets: readonly string[],
+  list: () => Promise<MusicEvent[]>,
+  mark: (id: string, subject: MusicSubject) => boolean | Promise<boolean>,
+): Promise<{ ok: true; event: MusicEvent } | { ok: false; error: string }> {
+  const planned = planFinish(input, secrets);
+  if (planned === null) return { ok: false, error: EN.musicRefused };
+  const open = openPlay(await list(), planned.subject, planned.origin);
+  if (open === null) return { ok: false, error: EN.musicRefused };
+  if (open.liked) return { ok: true, event: copyEvent(open) };
+  const wrote = await mark(open.id, planned.subject);
+  if (!wrote) return { ok: false, error: EN.musicRefused };
+  return { ok: true, event: { ...copyEvent(open), liked: true } };
+}
+
+function planFinish(input: unknown, secrets: readonly string[]): { subject: MusicSubject; origin: MusicOrigin } | null {
+  if (!isRecord(input) || !exactKeys(input, FINISH_KEYS)) return null;
+  const origin = readOrigin(input.origin);
+  const subject = catalogSubject(input.subject, secrets);
+  if (origin === null || subject === null) return null;
+  return { origin, subject };
+}
+
+function openPlay(events: readonly MusicEvent[], subject: MusicSubject, origin: MusicOrigin): MusicEvent | null {
+  let candidate: MusicEvent | null = null;
+  let closed = false;
+  for (const event of events) {
+    if (event.origin !== origin || !sameSubject(event.subject, subject)) continue;
+    switch (event.kind) {
+      case "play":
+        candidate = event;
+        closed = false;
+        break;
+      case "skip":
+        if (candidate !== null) closed = true;
+        break;
+      case "request":
+      case "tip":
+        break;
+      default: {
+        const unreachable: never = event.kind;
+        return unreachable;
+      }
+    }
+  }
+  if (candidate === null || closed) return null;
+  return candidate;
+}
+
 function planMusicEvent(input: unknown, now: () => Date, secrets: readonly string[], id: string): MusicEvent | null {
   if (!isRecord(input) || !exactKeys(input, DRAFT_KEYS)) return null;
   const kind = readKind(input.kind);
   const origin = readOrigin(input.origin);
   if (kind === null || origin === null || !originFits(kind, origin)) return null;
-  if (!isRecord(input.subject) || !exactKeys(input.subject, SUBJECT_KEYS)) return null;
-  if (typeof input.subject.title !== "string" || typeof input.subject.artist !== "string") return null;
-  const title = catalogLabel(input.subject.title, secrets);
-  const artist = catalogLabel(input.subject.artist, secrets);
-  if (title === null || artist === null || (title.length === 0 && artist.length === 0)) return null;
+  const subject = catalogSubject(input.subject, secrets);
+  if (subject === null) return null;
   const at = eventTime(input.at, now);
   if (at === null) return null;
-  return { id, at: at.toISOString(), kind, origin, subject: { title, artist } };
+  return { id, at: at.toISOString(), kind, origin, subject, liked: false };
+}
+
+function catalogSubject(value: unknown, secrets: readonly string[]): MusicSubject | null {
+  if (!isRecord(value) || !exactKeys(value, SUBJECT_KEYS)) return null;
+  if (typeof value.title !== "string" || typeof value.artist !== "string") return null;
+  const title = catalogLabel(value.title, secrets);
+  const artist = catalogLabel(value.artist, secrets);
+  if (title === null || artist === null || (title.length === 0 && artist.length === 0)) return null;
+  return { title, artist };
+}
+
+function sameSubject(left: MusicSubject, right: MusicSubject): boolean {
+  return left.title === right.title && left.artist === right.artist;
 }
 
 function eventTime(value: unknown, now: () => Date): Date | null {
@@ -292,7 +380,7 @@ function readStoredEvent(row: unknown, key: Buffer): StoredEvent | null {
   if (at === null || typeof row.sealed !== "string") return null;
   const subject = readSubject(row.sealed, key);
   if (subject === null) return null;
-  return { seq, id: row.id, at, kind, origin, subject };
+  return { seq, id: row.id, at, kind, origin, subject, liked: row.liked === true };
 }
 
 function readSubject(sealed: string, key: Buffer): MusicSubject | null {
@@ -308,12 +396,7 @@ function readSubject(sealed: string, key: Buffer): MusicSubject | null {
   } catch {
     return null;
   }
-  if (!isRecord(parsed) || !exactKeys(parsed, SUBJECT_KEYS)) return null;
-  if (typeof parsed.title !== "string" || typeof parsed.artist !== "string") return null;
-  const title = catalogLabel(parsed.title, []);
-  const artist = catalogLabel(parsed.artist, []);
-  if (title === null || artist === null || (title.length === 0 && artist.length === 0)) return null;
-  return { title, artist };
+  return catalogSubject(parsed, []);
 }
 
 function readAt(value: unknown): string | null {

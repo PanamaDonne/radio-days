@@ -25,3 +25,16 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-09 | #50 | dfdb1af | N: secretValues added twice (open.ts:14, radio-main.ts:54) | 2 | Vera | n/a | |
 | 2026-12-09 | #50 | 11e4040 | LICENSE copyright holder changed to "the user" (LICENSE:3) | 3 | Vera | n/a | |
 | 2026-12-09 | #50 | 479d2e9 | LICENSE:3 restored to "Daniel Hansson", but owner decided "PanamaDonne" (LICENSE:3) | 4 | Vera | n/a | |
+| 2026-12-09 | #51 | 051acb3 | R1 skip between read and write is overridden (log.ts:204-209) | 1 | gemini-4-neon | ~25-35k in, ~4-6k out, cost unknown | |
+| 2026-12-09 | #51 | 051acb3 | R1 skip between read and write is overridden (log.ts:204-209) | 2 | deepseek-v41-flash-1017 | ~150k in, ~10k out, cost unknown | |
+| 2026-12-09 | #51 | 051acb3 | R2 whole table read and decrypted per song end (log.ts:113-120, 204) | 1 | gemini-4-neon | same pass | |
+| 2026-12-09 | #51 | 051acb3 | R2 whole table read and decrypted per song end (log.ts:113-120, 204) | 2 | deepseek-v41-flash-1017 | same pass | |
+| 2026-12-09 | #51 | 051acb3 | R3 finish subject not normalised like the request (log.ts:315, 324) | 2 | Vera | n/a | |
+| 2026-12-09 | #51 | 051acb3 | R4 no production caller, no failure wrapper (log.ts:144) | 2 | deepseek-v41-flash-1017 | same pass | |
+| 2026-12-09 | #51 | 051acb3 | R5 seq leaks onto returned event (log.ts:426-428) | 1 | gemini-4-neon | same pass | |
+| 2026-12-09 | #51 | 051acb3 | R5 seq leaks onto returned event (log.ts:426-428) | 2 | deepseek-v41-flash-1017 | same pass | |
+| 2026-12-09 | #51 | 051acb3 | N liked read on a non-play row (log.ts:383) | 1 | gemini-4-neon | same pass | |
+| 2026-12-09 | #51 | 051acb3 | N finish after skip refused though row is liked (log.ts:204-206) | 2 | deepseek-v41-flash-1017 | same pass | |
+| 2026-12-09 | #51 | 051acb3 | N ALTER TABLE ADD COLUMN IF NOT EXISTS on every open (log.ts:63) | 1 | gemini-4-neon | same pass | |
+| 2026-12-09 | #51 | 051acb3 | N SPEC.md:153 does not list the liked flag | 2 | deepseek-v41-flash-1017 | same pass | |
+| 2026-12-09 | #51 | 051acb3 | N migration proven only by statement text (test/music-log.test.ts:468) | 2 | deepseek-v41-flash-1017 | same pass | |
