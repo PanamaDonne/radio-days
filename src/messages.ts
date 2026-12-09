@@ -16,6 +16,7 @@ export const EN = {
   serverRemote: "The home server must be on the local network.",
   memoryRemote: "The memory database must be on the local home server.",
   memoryFailed: "Memory storage could not be reached.",
+  musicRefused: "That music event was not saved.",
   memorySaved: "I will remember that.",
   memoryUpdated: "I updated that memory.",
   memoryForgotten: "I forgot that.",

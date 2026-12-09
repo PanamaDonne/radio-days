@@ -363,6 +363,7 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
     "a ready-made English wake word for the first demo, for example \u201cHey Jarvis\u201d.",
   );
   says(agent, "Memory has two layers: an event log and a taste profile.");
+  says(agent, "The event log records each play, skip, request, and tip, with the time and what it was about, and whether Daniel asked for it or it came from a tip.");
   says(agent, "The event log and the taste profile stay on the local home server.");
   says(agent, "Raw audio and transcripts are not stored by Radio Days, on the local home server or in the repo.");
   says(agent, "A song that played to the end counts as liked.");

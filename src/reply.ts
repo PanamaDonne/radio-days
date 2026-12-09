@@ -12,6 +12,7 @@ import { answerEmail, interpretEmail, openEmailSession, releasePendingMail, type
 import { householdExtras } from "./household.ts";
 import { EN } from "./messages.ts";
 import { answerWithMemory, interpretMemoryCommand, type MemorySession } from "./memory/voice.ts";
+import type { MusicLog } from "./music/log.ts";
 import { guardSpokenTurn, speechLeavesHouse, type SpeechHop } from "./privacy-gate.ts";
 import { completeChat } from "./provider.ts";
 import { speechForTurn } from "./speech.ts";
@@ -28,6 +29,7 @@ export type ReplyGate = {
   search?: SearchSession;
   protectedText?: readonly string[];
   lookupHost?: StationLookup;
+  musicLog?: MusicLog | null;
 };
 
 type Spoken = { text: string; calledModel: boolean; usedTokens: number; stationUrl?: string };
@@ -101,6 +103,7 @@ export async function replyTo(
       usedTokens,
       fetchImpl,
       lookupHost: gate.lookupHost,
+      musicLog: gate.musicLog,
     });
   }
   if (guarded.tool === "web-search") {
@@ -126,6 +129,7 @@ export function serverComplete(
   connection: CalendarConnection | null = null,
   extra: HouseExtras | (() => HouseExtras) = {},
   lookupHost?: StationLookup,
+  musicLog: MusicLog | null = null,
 ): (command: string, usedTokens: number) => Promise<Spoken> {
   const email = openEmailSession(env, fetchImpl);
   const calendar = openCalendarSession(env, fetchImpl, { connection });
@@ -138,6 +142,7 @@ export function serverComplete(
       search: gate.search ?? search,
       protectedText: gate.protectedText,
       lookupHost,
+      musicLog,
     });
   };
 }
@@ -149,6 +154,7 @@ export function houseCompleter(
   dataDir: string,
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
   lookupHost?: StationLookup,
+  musicLog: MusicLog | null = null,
 ): (command: string, usedTokens: number) => Promise<Spoken> {
   return serverComplete(
     config,
@@ -158,6 +164,7 @@ export function houseCompleter(
     calendarConnectionForHouse(dataDir, env),
     () => householdExtras(dataDir, env),
     lookupHost,
+    musicLog,
   );
 }
 

@@ -19,7 +19,7 @@ export function postgresQuery(
   pool.on("error", () => {
     log(EN.memoryFailed);
   });
-  const secrets = secretParts(connectionString);
+  const secrets = databaseSecrets(connectionString);
   return async (sql, params) => {
     try {
       const result = await pool.query(sql, params);
@@ -38,7 +38,7 @@ function writeMemoryFailure(line: string): void {
   process.stderr.write(`${line}\n`);
 }
 
-function secretParts(connectionString: string): string[] {
+export function databaseSecrets(connectionString: string): string[] {
   const secrets = [connectionString.trim(), connectionString];
   try {
     const url = new URL(connectionString.trim());
