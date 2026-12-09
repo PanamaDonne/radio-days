@@ -340,10 +340,21 @@ test("the opened music log refuses a title that is an env secret", async () => {
     RADIO_DAYS_API_KEY: modelKey,
     RADIO_DAYS_TTS_API_KEY: "tts-key-value",
     RADIO_DAYS_CALENDAR_TOKEN: "calendar-token-value",
+    RADIO_DAYS_MAIL_TOKEN: "mail-token-value",
+    RADIO_DAYS_MAIL_URL: "http://127.0.0.1:8098/mail",
   };
   const opened = await openMusicLog(env, () => table.query);
   assert.ok(opened);
-  for (const title of [searchToken, pairingKey, modelKey, "tts-key-value", "calendar-token-value"]) {
+  for (const title of [
+    searchToken,
+    pairingKey,
+    modelKey,
+    "tts-key-value",
+    "calendar-token-value",
+    "mail-token-value",
+    "Night mail-token-value mix",
+    "http://127.0.0.1:8098/mail",
+  ]) {
     const saved = await recordPlay(opened, { title, artist: "Kraftwerk" }, "request", WHEN);
     assert.equal(saved.ok, false);
     if (!saved.ok) {
@@ -359,6 +370,8 @@ test("the opened music log refuses a title that is an env secret", async () => {
   assert.equal(stored.includes(modelKey), false);
   assert.equal(stored.includes("tts-key-value"), false);
   assert.equal(stored.includes("calendar-token-value"), false);
+  assert.equal(stored.includes("mail-token-value"), false);
+  assert.equal(stored.includes("8098"), false);
   assert.equal((await opened.list()).some((event) => event.subject.title === "Autobahn"), true);
 });
 

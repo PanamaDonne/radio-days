@@ -10,4 +10,16 @@ After roughly two weeks we count real findings per pass and cost per real findin
 
 | Date | PR | SHA | Finding (short) | Pass | Model | Tokens/cost | Outcome |
 |------|----|-----|-----------------|------|-------|-------------|---------|
-| … | … | … | … | … | … | … | … |
+| 2026-12-09 | #50 | 448d3cc | B1 log write failure stops playback (station.ts:87-89) | 1 | claude-opus-5-5 + gemini-4-neon | opus ~130k in/10k out (self-est.), gemini unknown | |
+| 2026-12-09 | #50 | 448d3cc | B2 env secrets not wired into music log; vacuous test (open.ts:13, radio-main.ts:54, test:305) | 1 | claude-opus-5-5 + gemini-4-neon | opus ~130k in/10k out (self-est.), gemini unknown | |
+| 2026-12-09 | #50 | 448d3cc | R1 seq leaks on list() (log.ts:343-345) | 1 | gemini-4-neon | unknown | |
+| 2026-12-09 | #50 | 448d3cc | R2 sk-/data:/bearer patterns refuse real titles (log.ts:265-271) | 1 | claude-opus-5-5 + gemini-4-neon | opus ~130k in/10k out (self-est.), gemini unknown | |
+| 2026-12-09 | #50 | 448d3cc | R3 clip before secret check (log.ts:158-161) | 1 | gemini-4-neon | unknown | |
+| 2026-12-09 | #50 | 448d3cc | R4 play row timing / request row = page title / no row without playable (station.ts:87-89) | 1 | claude-opus-5-5 | opus ~130k in/10k out (self-est.) | |
+| 2026-12-09 | #50 | 448d3cc | R5 skip/tip no callers; no log without DB url | 1 | Vera (verification) | n/a | |
+| 2026-12-09 | #50 | 448d3cc | N1 two pg pools (radio-main.ts:53-54) | 1 | claude-opus-5-5 + gemini-4-neon | opus ~130k in/10k out (self-est.), gemini unknown | |
+| 2026-12-09 | #50 | 448d3cc | N2 positional args (radio-main.ts:66) | 1 | claude-opus-5-5 + gemini-4-neon | opus ~130k in/10k out (self-est.), gemini unknown | |
+| 2026-12-09 | #50 | 448d3cc | N3 readSubject [] secrets (log.ts:313-314) | 1 | gemini-4-neon | unknown | |
+| 2026-12-09 | #50 | 448d3cc | N4 SQL CHECK vs originFits (log.ts:53-54) | 1 | gemini-4-neon | unknown | |
+| 2026-12-09 | #50 | dfdb1af | B2 partly: RADIO_DAYS_MAIL_TOKEN not in secretValues (worker-env.ts:1-13) | 2 | Vera | n/a | |
+| 2026-12-09 | #50 | dfdb1af | N: secretValues added twice (open.ts:14, radio-main.ts:54) | 2 | Vera | n/a | |

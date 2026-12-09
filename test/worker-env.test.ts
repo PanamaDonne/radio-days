@@ -22,6 +22,8 @@ test("the local voice process does not receive the API key", () => {
     RADIO_DAYS_CALENDAR_TOKEN: "calendar-token",
     RADIO_DAYS_CALENDAR_URL: "http://127.0.0.1:8099/calendar",
     RADIO_DAYS_SEARCH_TOKEN: "search-token",
+    RADIO_DAYS_MAIL_TOKEN: "mail-token",
+    RADIO_DAYS_MAIL_URL: "http://127.0.0.1:8098/mail",
     RADIO_DAYS_TTS: "kokoro",
     PATH: "/usr/bin",
   });
@@ -37,6 +39,8 @@ test("the local voice process does not receive the API key", () => {
   assert.equal(child.RADIO_DAYS_CALENDAR_TOKEN, undefined);
   assert.equal(child.RADIO_DAYS_CALENDAR_URL, undefined);
   assert.equal(child.RADIO_DAYS_SEARCH_TOKEN, undefined);
+  assert.equal(child.RADIO_DAYS_MAIL_TOKEN, undefined);
+  assert.equal(child.RADIO_DAYS_MAIL_URL, undefined);
   assert.equal(child.RADIO_DAYS_TTS, "kokoro");
   assert.equal(child.PATH, "/usr/bin");
   assert.equal(JSON.stringify(child).includes("fake-key"), false);
@@ -49,6 +53,8 @@ test("the local voice process does not receive the API key", () => {
   assert.equal(JSON.stringify(child).includes("calendar-token"), false);
   assert.equal(JSON.stringify(child).includes("8099"), false);
   assert.equal(JSON.stringify(child).includes("search-token"), false);
+  assert.equal(JSON.stringify(child).includes("mail-token"), false);
+  assert.equal(JSON.stringify(child).includes("8098"), false);
 });
 
 test("the microphone process does not receive SoX options or the API key", () => {
