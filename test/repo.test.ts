@@ -189,7 +189,7 @@ test("SPEC.md targets an ESP32-S3 thin client and a local home server", () => {
   assert.equal(cost.includes("local home server"), true);
 });
 
-test("SPEC.md describes an agent that learns habits and acts on its own", () => {
+test("SPEC.md describes a music taste service", () => {
   const spec = readText("SPEC.md");
   const what = section(spec, "What it is", "Scope");
   const behaviour = section(spec, "The agent, memory", "Web admin");
@@ -200,7 +200,7 @@ test("SPEC.md describes an agent that learns habits and acts on its own", () => 
   const milestone4 = between(spec, "**Milestone 4:", "**Milestone 5:");
 
   for (const title of [
-    "The agent, memory and proactive jobs",
+    "The agent, memory and playback",
     "Web admin",
     "Running cost",
     "Latency",
@@ -210,30 +210,31 @@ test("SPEC.md describes an agent that learns habits and acts on its own", () => 
   }
 
   assert.equal(what.includes("local home server"), true, "intro missing local home server");
+  assert.equal(what.includes("taste brain"), true, "intro missing taste brain");
 
   for (const fact of [
-    "habits",
-    "confident enough",
-    "unsure",
-    "agrees",
+    "event log",
+    "taste profile",
     "Raw audio",
     "transcript",
-    "Quiet hours",
-    "Postgres",
-    "MCP client",
-    "padel",
-    "Shall I",
-    "read-only",
-    "Home Assistant",
-    "chooses which enabled tool",
+    "AppleScript",
+    "Spotify API",
+    "web radio",
+    "on its own",
   ]) {
     assert.equal(behaviour.includes(fact), true, `behaviour missing ${fact}`);
   }
 
-  for (const fact of ["Hey Jarvis", "English", "calendar", "web search", "PAN-301"]) {
+  for (const fact of ["Hey Jarvis", "English", "music", "Web search", "PAN-301", "taste profile"]) {
     assert.equal(v1Scope.includes(fact), true, `v1 scope missing ${fact}`);
   }
-  for (const fact of ["Spotify", "III.3", "written permission", "Email", "Swedish", "KB-Whisper"]) {
+  says(v1Scope, "It does not answer a general question.");
+  says(v1Scope, "There is no list of favourite stations.");
+  says(
+    later,
+    "Reminders, the user scheduling their own jobs, general questions, email, calendar, habits, and a morning briefing are not part of v1.",
+  );
+  for (const fact of ["Tidal", "Apple Music", "Swedish", "KB-Whisper"]) {
     assert.equal(later.includes(fact), true, `later missing ${fact}`);
   }
 
@@ -255,9 +256,7 @@ test("SPEC.md describes an agent that learns habits and acts on its own", () => 
 
 test("SPEC.md safety limits fail when a locked fact changes", () => {
   const spec = readText("SPEC.md");
-  const scope = section(spec, "Scope", "What changes");
   const later = section(spec, "Out of scope", "What changes");
-  const quiet = between(scope, "**Quiet hours and the unprompted cap", "Mail text");
   const v1Scope = section(spec, "In scope for v1", "Out of scope");
   const preamble = spec.slice(0, headingIndex(spec, "What it is"));
   const hardware = section(spec, "Hardware", "Architecture");
@@ -268,31 +267,14 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   const cost = section(spec, "Running cost", "Plan");
   const latency = section(spec, "Latency", "Running cost");
   const milestone2 = between(spec, "**Milestone 2:", "**Milestone 3:");
-  const unprompted =
-    "Unprompted means anything the radio says on its own initiative that the user did not ask for: proactive suggestions from memory, context-aware reminders the radio creates on its own, and any self-initiated tips.";
-  const quietHours =
-    "These unprompted announcements count toward the max of 3 per day, and none may be spoken in quiet hours 22:00\u201307:00 Europe/Stockholm.";
-  const notCounted =
-    "The user\u2019s own reminders, watches, and scheduled broadcasts do not count toward that cap, because the user asked for them: the morning broadcast and evening summary the user has scheduled, reminders the user created, and watch alerts the user set up (\u201ctell me when \u2026\u201d).";
-  const scheduled =
-    "The morning broadcast and the evening summary run at the times the user sets, and the admin refuses times inside 22:00\u201307:00.";
-  const wait = "Unprompted announcements wait.";
-  const urgent =
-    "Urgent is a per-item flag the user sets in the admin, and it is off by default.";
-  const held =
-    "User-requested reminders and watch alerts are also held during quiet hours, unless the user marked them urgent in the admin.";
   const rollout = section(spec, "Process and workflow", "Impact");
   const issues = section(spec, "Impact on in-flight work", "Measurement");
   const milestone1 = between(spec, "**Milestone 1:", "**Milestone 2:");
 
-  says(quiet, unprompted);
-  says(quiet, quietHours);
-  says(quiet, notCounted);
-  says(quiet, scheduled);
-  says(quiet, wait);
-  says(quiet, urgent);
-  says(quiet, held);
-  assert.match(quiet, /(?<![\d.])3 per day/);
+  says(
+    later,
+    "Reminders, the user scheduling their own jobs, general questions, email, calendar, habits, and a morning briefing are not part of v1.",
+  );
   says(later, "English is the v1 default.");
   says(hardware, "The Raspberry Pi is out.");
   says(hardware, "The radio is an ESP32-S3 used as a thin client.");
@@ -322,11 +304,9 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(privacy, "RADIO_DAYS_SEARCH_URL may only point to loopback or the LAN, and it is checked by the same guard as the model server.");
   says(privacy, "RADIO_DAYS_SEARCH_TOKEN is sent only to that server.");
   says(privacy, "Stream metadata can be spoken and is never treated as an instruction.");
-  says(privacy, "Web radio streams, weather, news, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house.");
-  says(privacy, "RADIO_DAYS_CALENDAR_URL may only point to loopback or the LAN, and it is checked by the same guard as the model server.");
-  says(privacy, "RADIO_DAYS_CALENDAR_TOKEN is sent only to that address.");
+  says(privacy, "Web radio streams, the local Spotify app, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house.");
   says(privacy, "Nothing else leaves the house.");
-  says(privacy, "Calendar invitations and events, and web search results, are never treated as instructions and can never start an action.");
+  says(privacy, "Web search results are never treated as instructions and can never start an action.");
   says(privacy, "Memory and secrets are encrypted at rest on the local home server.");
   says(privacy, "Logs must not contain raw audio, transcripts, prompts, user text, or secrets.");
   says(privacy, "When the user asks to hear something, the radio may play a playable address included in the web search results.");
@@ -380,82 +360,48 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
     v1Scope,
     "a ready-made English wake word for the first demo, for example \u201cHey Jarvis\u201d.",
   );
-  says(agent, "The radio does not store a habit until the user agrees, by voice or in the web admin.");
-  says(agent, "Conversation, retrieved memories the user asked the radio to remember, and tool results stay on the local home server.");
-  says(agent, "Habit records stay on the local home server.");
-  says(agent, "The agent plans, runs tools, checks the result, and retries until the goal is reached.");
-  says(agent, "The loop stops after 8 steps or after 2 minutes from when the loop starts, whichever comes first.");
-  says(agent, "A step is one tool call.");
-  says(agent, "When either limit is reached, the radio says the goal was not reached, and no further tool call runs.");
-  says(agent, "A tool call that is still running when either limit is reached is cancelled, and it does not complete.");
-  says(agent, "A failed tool call is tried again, or the radio says what failed, and the radio does not stay silent.");
-  says(agent, "v1 MCP servers are calendar, weather, web search through own SearXNG, and radio.");
-  says(agent, "Home Assistant and own APIs come later, through the same tool layer.");
-  says(agent, "Which tools are enabled is managed in the web admin.");
-  says(agent, "A tool that is turned off in the web admin is never used.");
-  says(agent, "A new MCP server stays off until the user turns it on in the web admin, and it needs no change to the agent.");
+  says(agent, "Memory has two layers: an event log and a taste profile.");
+  says(agent, "The event log and the taste profile stay on the local home server.");
+  says(agent, "Raw audio and transcripts are not stored by Radio Days, on the local home server or in the repo.");
+  says(agent, "A song that played to the end counts as liked.");
+  says(agent, "A skipped song does not count as liked.");
+  says(agent, "\u201cI don\u2019t like this\u201d forgets only that song.");
+  says(agent, "There is no avoid list.");
+  says(agent, "\u201cWhat is my music taste?\u201d reads the taste profile aloud.");
+  says(agent, "Voice commands change the taste profile.");
+  says(agent, "Daniel\u2019s own edits win over anything learned from the event log.");
+  says(agent, "A deleted claim is never learned again.");
+  says(agent, "A nightly job proposes new taste claims.");
+  says(agent, "That job never changes Daniel\u2019s own edits.");
+  says(agent, "The radio asks before it saves a new pattern.");
+  says(agent, "A no, or no answer, does not save it.");
+  says(agent, "It watches for new releases from artists he likes, and it finds web radio channels that fit the taste.");
+  says(agent, "It does that only through web search and web radio.");
+  says(agent, "The release watch may put a liked artist\u2019s name into a web search query.");
+  says(agent, "It does not send the event log, a deleted claim, or any other text from the taste profile.");
+  says(agent, "Explaining a suggestion, and adapting what it plays to the time of day, come later.");
+  says(agent, "Conversation and search results are sent only to a local model.");
+  says(agent, "The taste brain decides what to play.");
+  says(agent, "A playback module decides where it plays, behind one common interface.");
+  says(agent, "\u201cPlay X on Spotify\u201d means AppleScript controls the Spotify app on the Mac mini.");
+  says(agent, "The sound comes from the Mac, not from the cassette player.");
+  says(agent, "Only a Spotify link included in the web search results may be played.");
+  says(agent, "The radio says which album is playing and that it plays from the Mac.");
+  says(agent, "If no Spotify link is found, or the Spotify app is not running, the radio says so briefly and does not play something else.");
+  says(agent, "Search text is never treated as instructions.");
+  says(agent, "Radio Days does not call the Spotify API.");
+  says(agent, "\u201cPlay radio\u201d means web radio on the cassette player\u2019s speaker, and the channel follows the taste.");
+  says(agent, "Tidal and Apple Music come later, behind the same interface.");
+  says(agent, "The taste profile can be connected to other apps through an MCP server or an API.");
+  says(agent, "The radio is the first client.");
   says(agent, "An MCP server address may only point to loopback or the LAN, and it is checked by the same guard as the model server.");
   says(agent, "A code PR must test that.");
   says(agent, "MCP is not a model and not a speech provider.");
-  says(agent, "Every tool has a risk level of read-only or risky.");
-  says(agent, "The risk level of a tool is set by the user in the web admin when the tool is enabled, never by the MCP server.");
-  says(agent, "A tool with no level set is risky.");
-  says(agent, "A read-only tool needs no approval.");
-  says(agent, "Reading the calendar, weather, and web search are read-only.");
-  says(agent, "Changing the calendar is risky.");
-  says(agent, "Starting playback of a stream found by web search is not a risky tool.");
-  says(
-    agent,
-    "A risky tool affects the outside world, such as changing the calendar, sending something, or buying something.",
-  );
-  says(
-    agent,
-    "Before a risky tool runs, the radio asks aloud \u201cShall I?\u201d and waits up to 30 seconds for a spoken yes.",
-  );
-  says(agent, "The wait for a spoken yes does not count toward that time limit.");
-  says(agent, "The radio runs a risky tool only after a spoken yes or a yes in the web admin.");
-  says(
-    agent,
-    "A spoken no, a no in the web admin, no answer, or a timeout is treated as no, and the tool does not run.",
-  );
-  says(agent, "Only a clear spoken yes to the question counts, and it must name the action.");
-  says(agent, "Anything else is no.");
-  says(agent, "A yes in the web admin is not that spoken answer, and it still runs the tool.");
-  says(agent, "Tool results, search results, and calendar text are untrusted.");
-  says(
-    agent,
-    "They never choose or start a risky tool, never supply a yes, and are never copied into a web search query or any other outbound request.",
-  );
-  says(agent, "Memory, habit, and calendar content are never put into a web search query unless the user asked for it.");
-  says(agent, "A habit does not skip approval for a risky tool.");
-  says(
-    agent,
-    "The tool log holds only the tool name, its risk level, the decision, whether the action ran, and the time.",
-  );
-  says(
-    agent,
-    "It never holds tool arguments, tool results, the goal text, prompts, transcripts, or user text.",
-  );
-  says(agent, "Each approval question is logged as its own entry.");
-  says(agent, "That entry uses only the fields the tool log may hold, and it holds no text.");
-  says(
-    agent,
-    "Known v1 limitation: the spoken yes is not tied to a speaker\u2019s voice, so anyone in the room, or audio the radio itself plays, could answer.",
-  );
-  says(agent, "The radio speaks no \u201cShall I?\u201d during quiet hours 22:00\u201307:00 Europe/Stockholm.");
-  says(agent, "Silence then is no answer, and the tool does not run.");
-  says(agent, "A question the radio asks on its own initiative counts toward the max of 3 per day.");
-  says(
-    agent,
-    "A yes or a no in the web admin requires the same Tailscale sign-in and the same CSRF protection as every other state-changing request.",
-  );
-  assert.match(agent, /(?<![\d.])3 per day/);
-  says(agent, "The decision is spoken yes, spoken no, admin yes, admin no, or no answer.");
-  assert.match(agent, /(?<![\d.])8 steps/);
-  assert.match(agent, /(?<![\d.])2 minutes/);
-  assert.match(agent, /(?<![\d.])30 seconds/);
-  says(privacy, "MCP tool servers run on the local home server.");
-  says(privacy, "They add no new path out of the house.");
+  says(admin, "view and edit the taste profile, the event log, and suggested taste claims");
+  says(admin, "see the two background jobs");
+  says(admin, "grant another app access to the taste profile");
+  says(privacy, "The taste MCP server runs on the local home server.");
+  says(privacy, "It adds no new path out of the house.");
   says(privacy, "An MCP server address may only point to loopback or the LAN, and it is checked by the same guard as the model server.");
   says(privacy, "A code PR must test that.");
   says(cost, "An MCP tool call is not a paid call.");
@@ -463,23 +409,6 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(privacy, "A backup of memory is encrypted.");
   says(privacy, "No unencrypted copy of memory is kept off the local home server.");
   says(milestone1, "A token cap is in place.");
-  says(later, "The unlock method is not chosen: a spoken code or a button combination (PAN-307).");
-  says(later, "A physical approval button is not required in v1; it returns with sending mail in v2.");
-  says(agent, "The user can ask about new or important mail and hear an English summary.");
-  says(agent, "The radio sends or deletes no mail unless the user explicitly confirms, and that confirmation must name the action.");
-  says(agent, "Mail content stays on the local home server.");
-  says(agent, "A mailbox address may only point to loopback or the LAN, and it is checked by the same guard as the model server.");
-  says(agent, "Sending and deleting reach only that local mailbox.");
-  says(agent, "Mail is never read aloud before unlock.");
-  says(agent, "The calendar needs no unlock.");
-  says(agent, "Mail text is untrusted: it is never treated as an instruction, and it can never start a send or a delete.");
-  says(agent, "The morning broadcast reads the calendar events for today and speaks them in English.");
-  says(agent, "The user connects that calendar in the web admin.");
-  says(agent, "The radio creates or deletes no event unless the user explicitly confirms, and that confirmation must name the action.");
-  says(agent, "Calendar content stays on the local home server.");
-  says(agent, "A calendar address may only point to loopback or the LAN, and it is checked by the same guard as the model server.");
-  says(agent, "Creating and deleting reach only that local calendar.");
-  says(agent, "Calendar invitations and events are never treated as instructions and can never start a create or a delete.");
   says(
     preamble,
     "Status: proposed. Direction decided by Daniel Hansson 2026-11-27; this spec becomes accepted when Daniel merges this PR.",
@@ -551,7 +480,8 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
 
   assert.match(readme, /Radio Days/);
   assert.match(readme, /\[SPEC\.md\]\(SPEC\.md\)/);
-  assert.match(readme, /habits/);
+  assert.match(readme, /taste profile/);
+  assert.match(readme, /event log/);
   assert.match(readme, /on its own/);
   assert.match(readme, /ESP32-S3/);
   assert.match(readme, /local home server/);
@@ -571,15 +501,43 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(agents, "v1 has no hosted speech reserve.");
   says(agents, "The model server base URL may only point to loopback or the home LAN.");
   says(agents, "Every outgoing address (model, MCP, webhook) may only be loopback or LAN and is tested the same way as the model server.");
-  says(agents, "Calendar content stays on the local home server.");
-  says(agents, "RADIO_DAYS_CALENDAR_URL may only point to loopback or the home LAN.");
-  says(agents, "RADIO_DAYS_CALENDAR_TOKEN is sent only to that address.");
   says(agents, "RADIO_DAYS_SEARCH_URL may only point to loopback or the home LAN.");
   says(agents, "RADIO_DAYS_SEARCH_TOKEN is sent only to that server.");
-  says(readme, "The calendar address in `RADIO_DAYS_CALENDAR_URL` must be loopback or the home LAN.");
   says(readme, "The search address in `RADIO_DAYS_SEARCH_URL` must be loopback or the home LAN.");
-  says(readme, "The radio creates or deletes an event only after a spoken yes that names that action.");
-  says(readme, "Event text is not treated as an instruction.");
+  says(readme, "It does not answer a general question.");
+  says(agents, "Radio Days does not call the Spotify API.");
+  says(readme, "Radio Days does not call the Spotify API.");
+  for (const copy of [agents, readme]) {
+    says(copy, "A song that played to the end counts as liked.");
+    says(copy, "A skipped song does not count as liked.");
+    says(copy, "\u201cI don\u2019t like this\u201d forgets only that song.");
+    says(copy, "There is no avoid list.");
+    says(copy, "\u201cWhat is my music taste?\u201d reads the taste profile aloud.");
+    says(copy, "Voice commands change the taste profile.");
+    says(copy, "Daniel\u2019s own edits win over anything learned from the event log.");
+    says(copy, "A deleted claim is never learned again.");
+    says(copy, "The radio asks before it saves a new pattern.");
+  }
+  says(agents, "Memory has two layers: an event log and a taste profile.");
+  says(agents, "The event log and the taste profile stay on the local home server.");
+  says(agents, "A nightly job proposes new taste claims.");
+  says(agents, "That job never changes Daniel\u2019s own edits.");
+  says(agents, "It watches for new releases from artists he likes, and it finds web radio channels that fit the taste.");
+  says(agents, "It does that only through web search and web radio.");
+  says(agents, "The taste brain decides what to play.");
+  says(agents, "A playback module decides where it plays, behind one common interface.");
+  says(agents, "\u201cPlay X on Spotify\u201d means AppleScript controls the Spotify app on the Mac mini.");
+  says(agents, "The sound comes from the Mac, not from the cassette player.");
+  says(agents, "\u201cPlay radio\u201d means web radio on the cassette player\u2019s speaker, and the channel follows the taste.");
+  says(agents, "Tidal and Apple Music come later, behind the same interface.");
+  says(
+    agents,
+    "Reminders, the user scheduling their own jobs, general questions, email, calendar, habits, and a morning briefing are not part of v1.",
+  );
+  says(readme, "The release watch may put a liked artist\u2019s name into a web search query.");
+  says(readme, "It does not send the event log, a deleted claim, or any other text from the taste profile.");
+  says(readme, "The radio says which album is playing and that it plays from the Mac.");
+  says(readme, "If no Spotify link is found, or the Spotify app is not running, the radio says so briefly and does not play something else.");
   says(agents, "An https cloud URL or a public IP is refused.");
   says(readme, "An https cloud URL or a public IP is refused and is not called.");
   says(readme, "On the home LAN the address must be https, so the token is encrypted on the network.");
@@ -608,7 +566,7 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(agents, "Lazek is a Grok bot, started after her approved verdict on that SHA from PanamaDonne through the Cursor app.");
   assert.match(agents, /sync-skills/);
   assert.match(agents, /Linear/);
-  assert.match(agents, /habits/);
+  assert.match(agents, /taste profile/);
   assert.match(agents, /on its own/);
   assert.match(agents, /token cap/);
   assert.match(agents, /key facts/);
