@@ -38,7 +38,7 @@ export type TasteProfileOptions = {
 const MAX_TEXT = 160;
 const MAX_LABEL = 80;
 const MAX_STATEMENTS = 100;
-const LIKE_PREFIX = "Du gillar ";
+const LIKE_PREFIX = "You like ";
 const ADD_REQUIRED = ["text", "dimension"] as const;
 const ADD_OPTIONAL = ["label"] as const;
 const EDIT_REQUIRED = ["id", "text"] as const;
@@ -593,7 +593,7 @@ function readOrigin(value: unknown): MusicOrigin | null {
 }
 
 function fold(value: string): string {
-  return value.toLocaleLowerCase("sv-SE");
+  return value.toLocaleLowerCase("en-US");
 }
 
 function bySeq(left: StoredClaim, right: StoredClaim): number {
