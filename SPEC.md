@@ -150,7 +150,7 @@ Whether the local voice chain in section 5 fits in the memory in section 4 while
 
 Radio Days is a taste brain for one household. The household is one user. The radio does not distinguish people. Other people in the home can hear the radio and use it. Memory is per household.
 
-**Two layers.** Memory has two layers: an event log and a taste profile. The event log records each play, skip, request, and tip, with the time and what it was about, and whether the user asked for it or it came from a tip. The taste profile holds the claims about the user’s taste. Raw audio and transcripts are not stored by Radio Days, on the local home server or in the repo. The event log and the taste profile stay on the local home server.
+**Two layers.** Memory has two layers: an event log and a taste profile. The event log records each play, skip, request, and tip, with the time and what it was about, and whether the user asked for it or it came from a tip. The taste profile holds the claims about the user’s taste. A claim can be about an artist the user likes, similar artists, artists on the same record label, or a similar era or genre. Raw audio and transcripts are not stored by Radio Days, on the local home server or in the repo. The event log and the taste profile stay on the local home server.
 
 **Four rules.**
 
