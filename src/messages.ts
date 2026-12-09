@@ -25,4 +25,7 @@ export const EN = {
   webSearchRemote: "Web search stays on the local home server.",
   webSearchKey: "The search key is only sent over https on the home network.",
   stationFailed: "I could not play that station.",
+  playbackFailed: "I could not play that.",
+  spotifyNotRunning: "Spotify is not running.",
+  spotifyFailed: "I could not play that on Spotify.",
 } as const;

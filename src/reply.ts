@@ -3,10 +3,11 @@ import { householdExtras } from "./household.ts";
 import { EN } from "./messages.ts";
 import { isMusicRequest } from "./music-request.ts";
 import type { MusicLog } from "./music/log.ts";
+import { playRequest, type PlaybackSetup } from "./playback.ts";
 import { speechLeavesHouse, type SpeechHop } from "./privacy-gate.ts";
 import { completeChat } from "./provider.ts";
 import { speechForTurn } from "./speech.ts";
-import { answerStation, type StationLookup } from "./station.ts";
+import type { StationLookup } from "./station.ts";
 import { openSearchSession, type SearchSession } from "./web-search.ts";
 
 export type ReplyGate = {
@@ -15,6 +16,7 @@ export type ReplyGate = {
   protectedText?: readonly string[];
   lookupHost?: StationLookup;
   musicLog?: MusicLog | null;
+  playback?: PlaybackSetup;
 };
 
 type Spoken = { text: string; calledModel: boolean; usedTokens: number; stationUrl?: string };
@@ -33,16 +35,16 @@ export async function replyTo(
   if (!speech.ok) return { text: speech.text, calledModel: false, usedTokens };
   if (speechLeavesHouse(speech.hop)) return { text: EN.speechRemote, calledModel: false, usedTokens };
   if (isMusicRequest(command)) {
-    const protectedText = gate.protectedText ?? [];
-    const search = gate.search ?? openSearchSession(env, fetchImpl);
-    return answerStation({
+    return playRequest({
       utterance: command,
-      protectedText,
-      session: search,
+      protectedText: gate.protectedText ?? [],
+      session: gate.search ?? openSearchSession(env, fetchImpl),
       usedTokens,
       fetchImpl,
       lookupHost: gate.lookupHost,
       musicLog: gate.musicLog,
+      env,
+      setup: gate.playback,
     });
   }
   return complete(command, config, usedTokens, env, fetchImpl);

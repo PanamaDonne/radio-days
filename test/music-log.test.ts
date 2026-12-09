@@ -24,7 +24,6 @@ import {
 } from "../src/music/log.ts";
 import { openMusicLog } from "../src/music/open.ts";
 import { houseCompleter, replyTo } from "../src/reply.ts";
-import { answerStation } from "../src/station.ts";
 
 const KEY = Buffer.alloc(32, 9);
 const LOCAL_URL = "postgres://radio:secret-db@127.0.0.1:5432/radio_days";
@@ -513,20 +512,15 @@ test("a failing music log does not stop the station", async () => {
     return true;
   }) as typeof process.stderr.write;
   try {
-    const heard = await answerStation({
-      utterance: "turn on P1",
-      protectedText: [],
-      session: {
-        async search() {
-          return { ok: true, hits: [{ title: "P1", content: "Live radio.", url: STREAM }] };
-        },
-      },
-      usedTokens: 0,
-      fetchImpl: async () =>
-        new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), {
-          status: 200,
-          headers: { "content-type": "audio/mpeg", "icy-name": "P1" },
-        }),
+    const heard = await replyTo("turn on P1", config, 0, searchEnv, async (url) => {
+      if (url.includes("/search")) {
+        return Response.json({ results: [{ title: "P1", content: "Live radio.", url: STREAM }] });
+      }
+      return new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), {
+        status: 200,
+        headers: { "content-type": "audio/mpeg", "icy-name": "P1" },
+      });
+    }, {
       lookupHost: publicLookup,
       musicLog: {
         async append() {
