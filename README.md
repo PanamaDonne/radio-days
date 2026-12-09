@@ -4,7 +4,6 @@ Radio Days is a music taste service: a radio unit plus a taste brain. The radio 
 
 The taste brain keeps an event log and a taste profile, and it may act on them on its own. A nightly job proposes new taste claims and never changes the user’s own edits. The radio asks before it saves a new pattern. It watches new releases from liked artists and finds web radio channels that fit, only through web search and web radio. The taste brain decides what plays. A playback module decides the source. Details are in [SPEC.md](SPEC.md).
 
-The Laget Bots team engine is shut down. The repo keeps TypeScript, CI, secret scanning, the licence, and skill sync.
 
 ## Milestone 1
 
