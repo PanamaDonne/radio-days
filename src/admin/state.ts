@@ -1,38 +1,19 @@
-import { isHouseAddress, isLocalModelBaseUrl } from "../local-url.ts";
+import { isHouseAddress } from "../local-url.ts";
 import { ADMIN } from "./errors.ts";
 
 export type MemoryItem = { id: string; text: string };
-export type HabitItem = { id: string; text: string };
-export type WatchItem = { id: string; text: string };
-export type ReminderItem = { id: string; text: string; urgent: boolean };
 
 export type AdminState = {
   pairingKeyHash: string | null;
   wifiSsid: string;
   wifiPassword: string;
-  calendarToken: string;
-  calendarUrl: string;
   memories: MemoryItem[];
-  habits: HabitItem[];
-  autonomy: boolean;
-  watches: WatchItem[];
-  reminders: ReminderItem[];
-  morningBroadcast: string | null;
-  eveningBroadcast: string | null;
 };
 
 export type PublicState = {
   wifi: { ssid: string; passwordSet: boolean } | null;
   pairingKeySet: boolean;
-  calendarConfigured: boolean;
-  calendarAddressSet: boolean;
   memories: MemoryItem[];
-  habits: HabitItem[];
-  autonomy: boolean;
-  watches: WatchItem[];
-  reminders: ReminderItem[];
-  morningBroadcast: string | null;
-  eveningBroadcast: string | null;
 };
 
 const MAX_TEXT = 2_000;
@@ -43,15 +24,7 @@ export function emptyState(): AdminState {
     pairingKeyHash: null,
     wifiSsid: "",
     wifiPassword: "",
-    calendarToken: "",
-    calendarUrl: "",
     memories: [],
-    habits: [],
-    autonomy: false,
-    watches: [],
-    reminders: [],
-    morningBroadcast: null,
-    eveningBroadcast: null,
   };
 }
 
@@ -59,15 +32,7 @@ export function publicState(state: AdminState): PublicState {
   return {
     wifi: state.wifiSsid.length > 0 ? { ssid: state.wifiSsid, passwordSet: state.wifiPassword.length > 0 } : null,
     pairingKeySet: state.pairingKeyHash !== null,
-    calendarConfigured: state.calendarToken.length > 0 || state.calendarUrl.length > 0,
-    calendarAddressSet: state.calendarUrl.length > 0,
     memories: state.memories.map((item) => ({ id: item.id, text: item.text })),
-    habits: state.habits.map((item) => ({ id: item.id, text: item.text })),
-    autonomy: state.autonomy,
-    watches: state.watches.map((item) => ({ id: item.id, text: item.text })),
-    reminders: state.reminders.map((item) => ({ id: item.id, text: item.text, urgent: item.urgent })),
-    morningBroadcast: state.morningBroadcast,
-    eveningBroadcast: state.eveningBroadcast,
   };
 }
 
@@ -79,17 +44,6 @@ export function requestsCloudFallback(value: unknown): boolean {
     if (requestsCloudFallback(child)) return true;
   }
   return false;
-}
-
-export function broadcastDecision(value: string): "ok" | "quiet" | "invalid" {
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value);
-  if (match === null) return "invalid";
-  const hoursText = match[1];
-  const minutesText = match[2];
-  if (hoursText === undefined || minutesText === undefined) return "invalid";
-  const total = Number(hoursText) * 60 + Number(minutesText);
-  if (total >= 22 * 60 || total < 7 * 60) return "quiet";
-  return "ok";
 }
 
 export function stationUrlAllowed(value: string): boolean {
@@ -133,28 +87,10 @@ function applyTo(
       return saveWifi(state, body);
     case "save-pairing":
       return savePairing(state, body, hashPairingKey);
-    case "save-calendar":
-      return saveCalendar(state, body);
     case "save-memory":
       return saveTextList(state.memories, body, () => ids("mem"));
     case "delete-memory":
       return deleteFrom(state.memories, body);
-    case "save-habit":
-      return saveHabit(state, body, () => ids("habit"));
-    case "delete-habit":
-      return deleteFrom(state.habits, body);
-    case "set-autonomy":
-      return setAutonomy(state, body);
-    case "save-watch":
-      return saveTextList(state.watches, body, () => ids("watch"));
-    case "delete-watch":
-      return deleteFrom(state.watches, body);
-    case "save-reminder":
-      return saveReminder(state, body, () => ids("rem"));
-    case "delete-reminder":
-      return deleteFrom(state.reminders, body);
-    case "save-broadcast":
-      return saveBroadcast(state, body);
     default:
       return { ok: false, error: ADMIN.refused };
   }
@@ -167,15 +103,7 @@ export function stateFromJson(value: unknown): AdminState {
     pairingKeyHash: optionalString(value.pairingKeyHash),
     wifiSsid: stringOrEmpty(value.wifiSsid),
     wifiPassword: stringOrEmpty(value.wifiPassword),
-    calendarToken: stringOrEmpty(value.calendarToken),
-    calendarUrl: stringOrEmpty(value.calendarUrl),
     memories: textItems(value.memories),
-    habits: textItems(value.habits),
-    autonomy: value.autonomy === true,
-    watches: textItems(value.watches),
-    reminders: reminderItems(value.reminders),
-    morningBroadcast: clockOrNull(value.morningBroadcast),
-    eveningBroadcast: clockOrNull(value.eveningBroadcast),
   };
 }
 
@@ -198,70 +126,6 @@ function savePairing(
   if (pairingKey.length === 0 || pairingKey.length > 256) return { ok: false, error: ADMIN.refused };
   state.pairingKeyHash = hashPairingKey(pairingKey);
   return { ok: true };
-}
-
-function saveCalendar(state: AdminState, body: Record<string, unknown>): Applied {
-  if (typeof body.token !== "string" || body.token.length > 8_000) return { ok: false, error: ADMIN.refused };
-  if ("url" in body) {
-    if (typeof body.url !== "string" || body.url.length > 500) return { ok: false, error: ADMIN.refused };
-    const url = body.url.trim();
-    if (url.length > 0 && !isLocalModelBaseUrl(url)) return { ok: false, error: ADMIN.calendar };
-    state.calendarUrl = url;
-  }
-  state.calendarToken = body.token.trim();
-  return { ok: true };
-}
-
-function saveHabit(state: AdminState, body: Record<string, unknown>, id: () => string): Applied {
-  if (body.consent !== true) return { ok: false, error: ADMIN.habit };
-  return saveTextList(state.habits, body, id);
-}
-
-function setAutonomy(state: AdminState, body: Record<string, unknown>): Applied {
-  if (body.enabled !== true && body.enabled !== false) return { ok: false, error: ADMIN.refused };
-  state.autonomy = body.enabled;
-  return { ok: true };
-}
-
-function saveReminder(state: AdminState, body: Record<string, unknown>, id: () => string): Applied {
-  const text = textOf(body);
-  if (typeof text !== "string") return { ok: false, error: ADMIN.refused };
-  const urgent = body.urgent === true;
-  if (typeof body.id === "string") {
-    const found = state.reminders.find((item) => item.id === body.id);
-    if (found === undefined) return { ok: false, error: ADMIN.refused };
-    found.text = text;
-    found.urgent = urgent;
-    return { ok: true };
-  }
-  if (state.reminders.length >= MAX_ITEMS) return { ok: false, error: ADMIN.refused };
-  state.reminders.push({ id: id(), text, urgent });
-  return { ok: true };
-}
-
-function saveBroadcast(state: AdminState, body: Record<string, unknown>): Applied {
-  const morning = clockUpdate(body, "morning", state.morningBroadcast);
-  if (!morning.ok) return morning;
-  const evening = clockUpdate(body, "evening", state.eveningBroadcast);
-  if (!evening.ok) return evening;
-  state.morningBroadcast = morning.value;
-  state.eveningBroadcast = evening.value;
-  return { ok: true };
-}
-
-function clockUpdate(
-  body: Record<string, unknown>,
-  key: string,
-  current: string | null,
-): { ok: true; value: string | null } | { ok: false; error: string } {
-  if (!(key in body)) return { ok: true, value: current };
-  const value = body[key];
-  if (value === null) return { ok: true, value: null };
-  if (typeof value !== "string") return { ok: false, error: ADMIN.refused };
-  const decision = broadcastDecision(value);
-  if (decision === "quiet") return { ok: false, error: ADMIN.quiet };
-  if (decision === "invalid") return { ok: false, error: ADMIN.refused };
-  return { ok: true, value };
 }
 
 function saveTextList(items: { id: string; text: string }[], body: Record<string, unknown>, id: () => string): Applied {
@@ -307,27 +171,12 @@ function textItems(value: unknown): MemoryItem[] {
   return items;
 }
 
-function reminderItems(value: unknown): ReminderItem[] {
-  if (!Array.isArray(value)) return [];
-  const items: ReminderItem[] = [];
-  for (const entry of value) {
-    if (!isRecord(entry) || typeof entry.id !== "string" || typeof entry.text !== "string") continue;
-    items.push({ id: entry.id, text: entry.text, urgent: entry.urgent === true });
-  }
-  return items;
-}
-
 function optionalString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
 function stringOrEmpty(value: unknown): string {
   return typeof value === "string" ? value : "";
-}
-
-function clockOrNull(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  return broadcastDecision(value) === "ok" ? value : null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

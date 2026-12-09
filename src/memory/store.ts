@@ -7,7 +7,7 @@ import { EN } from "../messages.ts";
 import { scrubError } from "../secrets.ts";
 import { EMBEDDING_DIM, RECALL_MIN, cosineSimilarity, embedText, vectorLiteral, type Embedder } from "./embed.ts";
 
-export type MemoryKind = "memory" | "habit";
+export type MemoryKind = "memory";
 
 export type MemoryItem = {
   id: string;
@@ -40,7 +40,7 @@ export function memorySchemaStatements(): readonly string[] {
     "CREATE EXTENSION IF NOT EXISTS vector",
     `CREATE TABLE IF NOT EXISTS household_memory (
   id text PRIMARY KEY,
-  kind text NOT NULL CHECK (kind IN ('memory', 'habit')),
+  kind text NOT NULL CHECK (kind IN ('memory')),
   sealed text NOT NULL,
   embedding vector(${EMBEDDING_DIM}) NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
@@ -114,7 +114,6 @@ export function createPostgresMemoryStore(query: SqlQuery, key: Buffer, embed: E
       return items;
     },
     async save(input) {
-      if (input.kind === "habit" && input.consent !== true) return { ok: false, error: ADMIN.habit };
       const text = cleanText(input.text);
       if (text === null) return { ok: false, error: ADMIN.refused };
       const sealed = sealBytes(Buffer.from(text, "utf8"), key).toString("base64");
@@ -161,11 +160,9 @@ export async function applyStoredMemory(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const action = body.action;
   if (action === "save-memory") return saveKind(store, body, "memory");
-  if (action === "save-habit") return saveKind(store, body, "habit");
-  if (action === "delete-memory" || action === "delete-habit") {
+  if (action === "delete-memory") {
     if (typeof body.id !== "string" || body.id.length === 0) return { ok: false, error: ADMIN.refused };
-    const kind = action === "delete-memory" ? "memory" : "habit";
-    const found = (await store.list()).find((item) => item.id === body.id && item.kind === kind);
+    const found = (await store.list()).find((item) => item.id === body.id && item.kind === "memory");
     if (found === undefined) return { ok: false, error: ADMIN.refused };
     await store.delete(found.id);
     return { ok: true };
@@ -178,13 +175,12 @@ async function saveKind(
   body: Record<string, unknown>,
   kind: MemoryKind,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (kind === "habit" && body.consent !== true) return { ok: false, error: ADMIN.habit };
   if (typeof body.text !== "string") return { ok: false, error: ADMIN.refused };
   const saved = await store.save({
     id: typeof body.id === "string" ? body.id : null,
     kind,
     text: body.text,
-    consent: kind === "habit",
+    consent: true,
   });
   if (!saved.ok) return saved;
   return { ok: true };
@@ -209,7 +205,7 @@ function readRow(row: unknown): { id: string; kind: MemoryKind; sealed: string }
   if (!("id" in row) || !("kind" in row) || !("sealed" in row)) return null;
   const { id, kind, sealed } = row;
   if (typeof id !== "string" || typeof sealed !== "string") return null;
-  if (kind !== "memory" && kind !== "habit") return null;
+  if (kind !== "memory") return null;
   return { id, kind, sealed };
 }
 

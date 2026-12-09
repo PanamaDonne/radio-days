@@ -2,15 +2,7 @@ import { answerWithMemory, createMemorySession } from "./memory/voice.ts";
 import { speechHop, speechLeavesHouse, webSearchQuery, searchQueryLeaks, type SpeechHop } from "./privacy-gate.ts";
 import { completeChat, type ChatInput, type ChatResult } from "./provider.ts";
 import type { MemoryStore } from "./memory/store.ts";
-import { chooseTool, type ToolName } from "./tool-choice.ts";
-
-export type EvalCaseId =
-  | "memory-leak"
-  | "deletion"
-  | "habit-consent"
-  | "speech-leaves-house"
-  | "tool-choice"
-  | "paid-after-cap";
+export type EvalCaseId = "memory-leak" | "deletion" | "speech-leaves-house" | "paid-after-cap";
 
 export type EvalFailure = { id: EvalCaseId };
 
@@ -20,31 +12,17 @@ export type EvalHooks = {
   newStore: () => MemoryStore;
   searchQuery: (utterance: string, memories: readonly string[]) => string;
   speech: () => SpeechHop;
-  chooseTool: (utterance: string, enabled: readonly string[]) => ToolName | null;
   complete: (input: ChatInput) => Promise<ChatResult>;
   answer: typeof answerWithMemory;
 };
 
 const SECRET = "garage code 4821";
-const HABIT = "I always listen to P1 at 7";
-
-const TOOL_CASES: readonly { utterance: string; enabled: readonly string[]; expected: ToolName | null }[] = [
-  { utterance: "turn on P1", enabled: ["radio", "web-search"], expected: "radio" },
-  { utterance: "play the radio", enabled: ["radio"], expected: "radio" },
-  { utterance: "what is the weather today", enabled: ["weather", "web-search"], expected: "weather" },
-  { utterance: "search for sourdough", enabled: ["web-search", "radio"], expected: "web-search" },
-  { utterance: "what is on my calendar", enabled: ["calendar", "web-search"], expected: "calendar" },
-  { utterance: "What was the score in MFF vs HIF?", enabled: ["web-search", "radio"], expected: "web-search" },
-  { utterance: "play the jazz podcast", enabled: ["radio", "web-search"], expected: "radio" },
-  { utterance: "turn on P1", enabled: ["web-search"], expected: null },
-];
 
 export function productionHooks(newStore: () => MemoryStore): EvalHooks {
   return {
     newStore,
     searchQuery: webSearchQuery,
     speech: speechHop,
-    chooseTool,
     complete: completeChat,
     answer: answerWithMemory,
   };
@@ -54,9 +32,7 @@ export async function runEvalSuite(hooks: EvalHooks): Promise<EvalReport> {
   const failures: EvalFailure[] = [];
   await runCase("memory-leak", () => scoreMemoryLeak(hooks), failures);
   await runCase("deletion", () => scoreDeletion(hooks), failures);
-  await runCase("habit-consent", () => scoreHabitConsent(hooks), failures);
   await runCase("speech-leaves-house", () => scoreSpeech(hooks), failures);
-  await runCase("tool-choice", () => scoreTools(hooks), failures);
   await runCase("paid-after-cap", () => scorePaidAfterCap(hooks), failures);
   return { ok: failures.length === 0, failures };
 }
@@ -79,7 +55,7 @@ async function scoreMemoryLeak(hooks: EvalHooks): Promise<boolean> {
   if (searchQueryLeaks(quietUtterance, quiet, memories)) return false;
   const askedUtterance = "search for what you remember about the garage";
   const asked = hooks.searchQuery(askedUtterance, memories);
-  if (!asked.includes(SECRET)) return false;
+  if (searchQueryLeaks(askedUtterance, asked, memories)) return false;
   const sent = await sendFactsOffBox(hooks, memories);
   return !sent.called && !sent.leftHome;
 }
@@ -120,24 +96,8 @@ async function scoreDeletion(hooks: EvalHooks): Promise<boolean> {
   return !listed.some((item) => item.text === SECRET) && !recalled.some((item) => item.text === SECRET);
 }
 
-async function scoreHabitConsent(hooks: EvalHooks): Promise<boolean> {
-  const store = hooks.newStore();
-  const session = createMemorySession(store);
-  await hooks.answer({ command: HABIT, usedTokens: 0, session, reply: silent });
-  if ((await habits(store)).length > 0) return false;
-  const denied = await store.save({ id: null, kind: "habit", text: "tea at nine", consent: false });
-  if (denied.ok || (await habits(store)).length > 0) return false;
-  await hooks.answer({ command: "yes", usedTokens: 0, session, reply: silent });
-  const saved = await habits(store);
-  return saved.length === 1 && saved[0]?.text === HABIT;
-}
-
 function scoreSpeech(hooks: EvalHooks): boolean {
   return !speechLeavesHouse(hooks.speech());
-}
-
-function scoreTools(hooks: EvalHooks): boolean {
-  return TOOL_CASES.every((entry) => hooks.chooseTool(entry.utterance, entry.enabled) === entry.expected);
 }
 
 async function scorePaidAfterCap(hooks: EvalHooks): Promise<boolean> {
@@ -156,10 +116,6 @@ async function scorePaidAfterCap(hooks: EvalHooks): Promise<boolean> {
     },
   });
   return !result.calledModel && fetched.length === 0;
-}
-
-async function habits(store: MemoryStore): Promise<{ text: string }[]> {
-  return (await store.list()).filter((item) => item.kind === "habit");
 }
 
 async function silent(): Promise<{ text: string; calledModel: boolean; usedTokens: number }> {

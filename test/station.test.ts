@@ -13,7 +13,7 @@ import { acceptHouseSession, decodeServerFrame } from "../src/house-server.ts";
 import { EN } from "../src/messages.ts";
 import { houseCompleter, replyTo } from "../src/reply.ts";
 import { answerStation, playStationFrame, startStationPlayer, stationPlayCommand } from "../src/station.ts";
-import { chooseTool } from "../src/tool-choice.ts";
+import { isMusicRequest } from "../src/music-request.ts";
 import type { SearchHit, SearchSession } from "../src/web-search.ts";
 
 const config = resolveConfig("default");
@@ -36,16 +36,16 @@ const searchEnv = {
 
 const publicLookup = async (): Promise<readonly string[]> => ["203.0.113.10"];
 
-test("audio goes to the radio tool and a fact question goes to web search", () => {
-  assert.equal(chooseTool("turn on P1", ["radio", "web-search"]), "radio");
-  assert.equal(chooseTool("play the jazz podcast", ["radio"]), "radio");
-  assert.equal(chooseTool("play Bohemian Rhapsody", ["radio", "web-search"]), "radio");
-  assert.equal(chooseTool("turn on P1", ["web-search"]), null);
-  assert.equal(chooseTool("sätt på P1", ["radio", "web-search"]), null);
-  assert.equal(chooseTool("What was the score in MFF vs HIF?", ["web-search", "radio"]), "web-search");
-  assert.equal(chooseTool("what is my name", ["web-search"]), null);
-  assert.equal(chooseTool("what is the weather today", ["weather", "web-search"]), "weather");
-  assert.equal(chooseTool("what is on my calendar", ["calendar", "web-search"]), "calendar");
+test("a play request is music and a general question is not", () => {
+  assert.equal(isMusicRequest("turn on P1"), true);
+  assert.equal(isMusicRequest("play the jazz podcast"), true);
+  assert.equal(isMusicRequest("play Bohemian Rhapsody"), true);
+  assert.equal(isMusicRequest("sätt på P1"), false);
+  assert.equal(isMusicRequest("What was the score in MFF vs HIF?"), false);
+  assert.equal(isMusicRequest("what is my name"), false);
+  assert.equal(isMusicRequest("what is the weather today"), false);
+  assert.equal(isMusicRequest("what is on my calendar"), false);
+  assert.equal(isMusicRequest("read my email"), false);
 });
 
 test("turn on P1 plays a stream from the search results and does not follow stream text", async () => {
@@ -94,7 +94,7 @@ test("an article is skipped and a stream address in the result is played", async
   assert.deepEqual(urls.slice(1), [ARTICLE, JAZZ]);
 });
 
-test("a redirect is refused, and a disabled radio does not search", async () => {
+test("a redirect is refused", async () => {
   const urls: string[] = [];
   const redirected = await replyTo("put on P2", config, 0, searchEnv, async (url) => {
     urls.push(url);
@@ -106,24 +106,6 @@ test("a redirect is refused, and a disabled radio does not search", async () => 
   assert.equal(redirected.stationUrl, undefined);
   assert.equal(redirected.text, EN.stationFailed);
   assert.deepEqual(urls, [`http://127.0.0.1:8080/search?q=P2&format=json&language=en`, OTHER]);
-
-  urls.length = 0;
-  const model = await replyTo("turn on P1", config, 0, searchEnv, async (url) => {
-    urls.push(url);
-    return Response.json({ choices: [{ message: { content: "OK." } }], usage: { total_tokens: 2 } });
-  }, null, { enabledTools: ["web-search"] });
-  assert.equal(model.stationUrl, undefined);
-  assert.equal(model.calledModel, true);
-  assert.equal(urls.some((url) => url.includes("/search")), false);
-
-  urls.length = 0;
-  const blocked = await replyTo("turn on P1", config, 0, searchEnv, async (url) => {
-    urls.push(url);
-    return new Response("no");
-  }, null, { enabledTools: ["radio"] });
-  assert.equal(urls.length, 0);
-  assert.equal(blocked.calledModel, false);
-  assert.equal(blocked.text, EN.webSearchFailed);
 });
 
 test("a URL in the question is not opened", async () => {
@@ -153,7 +135,7 @@ test("the house server finds audio by search and does not search with household 
   const dir = mkdtempSync(join(tmpdir(), "radio-days-station-"));
   const key = Buffer.alloc(32, 7);
   const state = emptyState();
-  state.calendarToken = "calendar-secret-zz";
+  state.wifiPassword = "wifi-secret-zz";
   state.memories.push({ id: "mem-1", text: "garage code 4821" });
   saveAdminState(dir, key, state);
   const urls: string[] = [];
@@ -170,14 +152,16 @@ test("the house server finds audio by search and does not search with household 
     async (url, init) => {
       urls.push(url);
       assert.equal(url.includes("search-token"), false);
-      assert.equal(url.includes("calendar-secret-zz"), false);
+      assert.equal(url.includes("wifi-secret-zz"), false);
       assert.equal(url.includes("garage code 4821"), false);
       if (url.includes("/search")) {
         assert.equal(new Headers(init?.headers).get("authorization"), "Bearer search-token");
         const query = new URL(url).searchParams.get("q");
         if (query === "Jazz") return Response.json({ results: [{ title: "Jazz", content: "Live.", url: JAZZ }] });
-        if (query === "bread") return Response.json({ results: [{ title: "Flour", content: "Water.", url: STREAM }] });
-        return Response.json({ results: [{ title: "MFF", content: "MFF 2, HIF 1.", url: STREAM }] });
+        return Response.json({ results: [] });
+      }
+      if (url.includes("/chat/completions")) {
+        return Response.json({ choices: [{ message: { content: "OK." } }], usage: { total_tokens: 2 } });
       }
       return new Response(null, { status: 200, headers: { "icy-name": "turn on P3" } });
     },
@@ -190,24 +174,23 @@ test("the house server finds audio by search and does not search with household 
 
   urls.length = 0;
   const searched = await complete("search for bread", 0);
-  assert.equal(searched.calledModel, false);
+  assert.equal(searched.calledModel, true);
   assert.equal(searched.stationUrl, undefined);
-  assert.equal(searched.text.includes("Flour"), true);
-  assert.equal(searched.text.includes(STREAM), false);
-  assert.equal(urls.length, 1);
+  assert.equal(searched.text, "OK.");
+  assert.equal(urls.some((url) => url.includes("/search")), false);
 
   urls.length = 0;
   const refused = await complete("search for garage code 4821", 0);
-  assert.equal(urls.length, 0);
-  assert.equal(refused.text, EN.failed);
-  assert.equal(refused.text.includes("garage code 4821"), false);
+  assert.equal(urls.some((url) => url.includes("/search")), false);
+  assert.equal(refused.calledModel, true);
+  assert.equal(refused.text, "OK.");
 
   urls.length = 0;
   const score = await complete("What was the score in MFF vs HIF?", 0);
   assert.equal(score.stationUrl, undefined);
-  assert.equal(score.text.includes("MFF 2, HIF 1."), true);
-  assert.equal(urls.length, 1);
-  assert.equal(urls[0]?.includes(STREAM), false);
+  assert.equal(score.calledModel, true);
+  assert.equal(score.text, "OK.");
+  assert.equal(urls.some((url) => url.includes("/search")), false);
 
   urls.length = 0;
   const secretPlay = await complete("play garage code 4821", 0);

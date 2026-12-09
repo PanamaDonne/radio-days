@@ -8,17 +8,12 @@ export const MEMORY_LOG = {
   deleted: "memory-deleted",
   missing: "memory-missing",
   listed: "memory-listed",
-  recalled: "memory-recalled",
-  habitProposed: "habit-proposed",
-  habitSaved: "habit-saved",
-  habitRefused: "habit-refused",
 } as const;
 
 export type MemoryLogLine = (typeof MEMORY_LOG)[keyof typeof MEMORY_LOG];
 
 export type MemorySession = {
   store: MemoryStore;
-  pendingHabit: string | null;
   log: (line: MemoryLogLine) => void;
 };
 
@@ -32,14 +27,9 @@ export type MemoryCommand =
   | { type: "remember"; text: string }
   | { type: "list" }
   | { type: "forget"; query: string }
-  | { type: "edit"; kind: "memory" | "habit"; query: string; text: string }
-  | { type: "propose-habit"; text: string }
-  | { type: "approve-habit" }
-  | { type: "reject-habit" }
+  | { type: "edit"; query: string; text: string }
   | { type: "chat" };
 
-const YES = new Set(["yes", "yes save it", "yes i agree", "i agree"]);
-const NO = new Set(["no", "no thanks", "do not", "don't"]);
 const LIST = new Set([
   "what do you remember",
   "what have you remembered",
@@ -49,26 +39,18 @@ const LIST = new Set([
 ]);
 
 export function createMemorySession(store: MemoryStore, log: (line: MemoryLogLine) => void = () => undefined): MemorySession {
-  return { store, pendingHabit: null, log };
+  return { store, log };
 }
 
-export function interpretMemoryCommand(utterance: string, pendingHabit: string | null): MemoryCommand {
+export function interpretMemoryCommand(utterance: string): MemoryCommand {
   const bare = utterance.trim().replace(/\s+/g, " ").replace(/[.!?]+$/g, "").trim();
   const lower = bare.toLowerCase();
-  if (pendingHabit !== null && YES.has(lower)) return { type: "approve-habit" };
-  if (pendingHabit !== null && NO.has(lower)) return { type: "reject-habit" };
-  const habit = /^remember (?:this |the )?habit[:,]? (.+)$/i.exec(bare);
-  const habitText = habit?.[1];
-  if (habitText !== undefined) return { type: "propose-habit", text: habitText.trim() };
-  const usual = /^i (?:always|usually) (.+)$/i.exec(bare);
-  if (usual !== null) return { type: "propose-habit", text: bare };
   if (LIST.has(lower)) return { type: "list" };
-  const edit = /^(?:change|update|edit) the (memory|habit) (.+) to (.+)$/i.exec(bare);
-  const editKind = edit?.[1]?.toLowerCase();
-  const editQuery = edit?.[2];
-  const editText = edit?.[3];
-  if ((editKind === "memory" || editKind === "habit") && editQuery !== undefined && editText !== undefined) {
-    return { type: "edit", kind: editKind, query: editQuery.trim(), text: editText.trim() };
+  const edit = /^(?:change|update|edit) the memory (.+) to (.+)$/i.exec(bare);
+  const editQuery = edit?.[1];
+  const editText = edit?.[2];
+  if (editQuery !== undefined && editText !== undefined) {
+    return { type: "edit", query: editQuery.trim(), text: editText.trim() };
   }
   const forgetMemory = /^delete the memory (.+)$/i.exec(bare);
   const named = forgetMemory?.[1];
@@ -112,14 +94,8 @@ export async function answerWithMemory(input: {
   session: MemorySession;
   reply: (command: string, facts: readonly string[]) => Promise<SpokenReply>;
 }): Promise<SpokenReply> {
-  const command = interpretMemoryCommand(input.command, input.session.pendingHabit);
+  const command = interpretMemoryCommand(input.command);
   switch (command.type) {
-    case "approve-habit":
-      return approveHabit(input.session, input.usedTokens);
-    case "reject-habit":
-      return rejectHabit(input.session, input.usedTokens);
-    case "propose-habit":
-      return proposeHabit(input.session, command.text, input.usedTokens);
     case "remember":
       return remember(input.session, command.text, input.usedTokens);
     case "list":
@@ -127,9 +103,9 @@ export async function answerWithMemory(input: {
     case "forget":
       return forgetMemory(input.session, command.query, input.usedTokens);
     case "edit":
-      return editMemory(input.session, command.kind, command.query, command.text, input.usedTokens);
+      return editMemory(input.session, command.query, command.text, input.usedTokens);
     case "chat":
-      return chat(input);
+      return input.reply(input.command, []);
     default: {
       const unreachable: never = command;
       return unreachable;
@@ -137,31 +113,7 @@ export async function answerWithMemory(input: {
   }
 }
 
-async function approveHabit(session: MemorySession, usedTokens: number): Promise<SpokenReply> {
-  const pending = session.pendingHabit;
-  session.pendingHabit = null;
-  if (pending === null) return speak(EN.habitRefused, usedTokens);
-  const saved = await session.store.save({ id: null, kind: "habit", text: pending, consent: true });
-  if (!saved.ok) return speak(EN.failed, usedTokens);
-  session.log(MEMORY_LOG.habitSaved);
-  return speak(EN.habitSaved, usedTokens);
-}
-
-function rejectHabit(session: MemorySession, usedTokens: number): SpokenReply {
-  session.pendingHabit = null;
-  session.log(MEMORY_LOG.habitRefused);
-  return speak(EN.habitRefused, usedTokens);
-}
-
-function proposeHabit(session: MemorySession, text: string, usedTokens: number): SpokenReply {
-  if (session.pendingHabit !== null) session.log(MEMORY_LOG.habitRefused);
-  session.pendingHabit = text;
-  session.log(MEMORY_LOG.habitProposed);
-  return speak(EN.habitAsk, usedTokens);
-}
-
 async function remember(session: MemorySession, text: string, usedTokens: number): Promise<SpokenReply> {
-  dropPending(session);
   const saved = await session.store.save({ id: null, kind: "memory", text, consent: true });
   if (!saved.ok) return speak(EN.failed, usedTokens);
   session.log(MEMORY_LOG.saved);
@@ -169,17 +121,15 @@ async function remember(session: MemorySession, text: string, usedTokens: number
 }
 
 async function listMemories(session: MemorySession, usedTokens: number): Promise<SpokenReply> {
-  dropPending(session);
-  const items = await session.store.list();
+  const items = (await session.store.list()).filter((item) => item.kind === "memory");
   session.log(MEMORY_LOG.listed);
   if (items.length === 0) return speak(EN.memoryEmpty, usedTokens);
   return speak(`I remember ${items.map((item) => item.text).join(". ")}.`, usedTokens);
 }
 
 async function forgetMemory(session: MemorySession, query: string, usedTokens: number): Promise<SpokenReply> {
-  dropPending(session);
   const found = findMemory(await session.store.list(), query);
-  if (found === null) {
+  if (found === null || found.kind !== "memory") {
     session.log(MEMORY_LOG.missing);
     return speak(EN.memoryMissing, usedTokens);
   }
@@ -189,44 +139,16 @@ async function forgetMemory(session: MemorySession, query: string, usedTokens: n
   return speak(EN.memoryForgotten, usedTokens);
 }
 
-async function editMemory(
-  session: MemorySession,
-  kind: "memory" | "habit",
-  query: string,
-  text: string,
-  usedTokens: number,
-): Promise<SpokenReply> {
-  dropPending(session);
+async function editMemory(session: MemorySession, query: string, text: string, usedTokens: number): Promise<SpokenReply> {
   const found = findMemory(await session.store.list(), query);
-  if (found === null || found.kind !== kind) {
+  if (found === null || found.kind !== "memory") {
     session.log(MEMORY_LOG.missing);
     return speak(EN.memoryMissing, usedTokens);
   }
-  const saved = await session.store.save({ id: found.id, kind, text, consent: true });
+  const saved = await session.store.save({ id: found.id, kind: "memory", text, consent: true });
   if (!saved.ok) return speak(EN.failed, usedTokens);
   session.log(MEMORY_LOG.updated);
   return speak(EN.memoryUpdated, usedTokens);
-}
-
-async function chat(input: {
-  command: string;
-  usedTokens: number;
-  session: MemorySession;
-  reply: (command: string, facts: readonly string[]) => Promise<SpokenReply>;
-}): Promise<SpokenReply> {
-  dropPending(input.session);
-  const facts = await input.session.store.recall(input.command);
-  input.session.log(MEMORY_LOG.recalled);
-  return input.reply(
-    input.command,
-    facts.map((item) => item.text),
-  );
-}
-
-function dropPending(session: MemorySession): void {
-  if (session.pendingHabit === null) return;
-  session.pendingHabit = null;
-  session.log(MEMORY_LOG.habitRefused);
 }
 
 function speak(text: string, usedTokens: number): SpokenReply {

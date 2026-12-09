@@ -12,7 +12,6 @@ import { EN } from "./messages.ts";
 import { scrubError } from "./secrets.ts";
 
 export const SEARCH_TIMEOUT_MS = 15_000;
-const SPOKEN_HITS = 3;
 const KEPT_HITS = 8;
 
 export type SearchHit = { title: string; content: string; url?: string };
@@ -52,21 +51,6 @@ export function outboundAudioQuery(
   return { ok: true, query };
 }
 
-export function speakHits(hits: readonly SearchHit[]): string {
-  const lines: string[] = [];
-  for (const hit of hits) {
-    const title = clip(hit.title, 80);
-    const content = clip(hit.content, 160);
-    if (title.length === 0 && content.length === 0) continue;
-    if (title.length === 0) lines.push(content);
-    else if (content.length === 0) lines.push(title);
-    else lines.push(`${title}. ${content}`);
-    if (lines.length >= SPOKEN_HITS) break;
-  }
-  if (lines.length === 0) return EN.webSearchEmpty;
-  return `Here is what I found. ${lines.join(" ")}`;
-}
-
 export function openSearchSession(
   env: NodeJS.ProcessEnv,
   fetchImpl: FetchImpl,
@@ -77,19 +61,6 @@ export function openSearchSession(
   return {
     search: (query) => searchLocal(baseUrl, token, query, fetchImpl, options.lookupHost ?? defaultLookup),
   };
-}
-
-export async function answerWebSearch(input: {
-  utterance: string;
-  protectedText: readonly string[];
-  session: SearchSession;
-  usedTokens: number;
-}): Promise<{ text: string; calledModel: false; usedTokens: number }> {
-  const query = outboundSearchQuery(input.utterance, input.protectedText);
-  if (query === null) return { text: EN.failed, calledModel: false, usedTokens: input.usedTokens };
-  const found = await input.session.search(query);
-  if (!found.ok) return { text: searchFailureText(found.reason), calledModel: false, usedTokens: input.usedTokens };
-  return { text: speakHits(found.hits), calledModel: false, usedTokens: input.usedTokens };
 }
 
 export function searchFailureText(reason: SearchFailure): string {

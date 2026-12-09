@@ -5,7 +5,6 @@ import { useCallback, useEffect, useState } from "react";
 import { nextAdminView } from "../../src/admin/view.ts";
 
 type Memory = { id: string; text: string };
-type Reminder = { id: string; text: string; urgent: boolean };
 
 type AdminView = {
   signedIn: boolean;
@@ -14,15 +13,7 @@ type AdminView = {
   error?: string;
   wifi?: { ssid: string; passwordSet: boolean } | null;
   pairingKeySet?: boolean;
-  calendarConfigured?: boolean;
-  calendarAddressSet?: boolean;
   memories?: Memory[];
-  habits?: Memory[];
-  autonomy?: boolean;
-  watches?: Memory[];
-  reminders?: Reminder[];
-  morningBroadcast?: string | null;
-  eveningBroadcast?: string | null;
 };
 
 export default function AdminPage() {
@@ -31,22 +22,11 @@ export default function AdminPage() {
   const [wifiSsid, setWifiSsid] = useState("");
   const [wifiPassword, setWifiPassword] = useState("");
   const [pairingKey, setPairingKey] = useState("");
-  const [calendarToken, setCalendarToken] = useState("");
-  const [calendarUrl, setCalendarUrl] = useState("");
   const [memoryText, setMemoryText] = useState("");
-  const [habitText, setHabitText] = useState("");
-  const [habitConsent, setHabitConsent] = useState(false);
-  const [watchText, setWatchText] = useState("");
-  const [reminderText, setReminderText] = useState("");
-  const [reminderUrgent, setReminderUrgent] = useState(false);
-  const [morning, setMorning] = useState("07:00");
-  const [evening, setEvening] = useState("21:00");
 
   const apply = useCallback((next: AdminView) => {
     setView((current) => nextAdminView(current, next));
     setError(typeof next.error === "string" ? next.error : "");
-    if (typeof next.morningBroadcast === "string") setMorning(next.morningBroadcast);
-    if (typeof next.eveningBroadcast === "string") setEvening(next.eveningBroadcast);
   }, []);
 
   const load = useCallback(async () => {
@@ -148,53 +128,7 @@ export default function AdminPage() {
       </section>
 
       <section>
-        <h2>Google Calendar</h2>
-        <p>{view.calendarConfigured ? "Configured." : "Not configured."}</p>
-        <p>{view.calendarAddressSet ? "Home address set." : "Home address not set."}</p>
-        <label htmlFor="calendar-url">Home address</label>
-        <input
-          id="calendar-url"
-          type="url"
-          value={calendarUrl}
-          onChange={(event) => setCalendarUrl(event.target.value)}
-          autoComplete="off"
-        />
-        <label htmlFor="calendar-token">Connection secret</label>
-        <input
-          id="calendar-token"
-          type="password"
-          value={calendarToken}
-          onChange={(event) => setCalendarToken(event.target.value)}
-          autoComplete="off"
-        />
-        <button
-          type="button"
-          onClick={() => {
-            const body: Record<string, unknown> = { action: "save-calendar", token: calendarToken };
-            if (calendarUrl.trim().length > 0) body.url = calendarUrl.trim();
-            void send(body).then(() => {
-              setCalendarToken("");
-              setCalendarUrl("");
-            });
-          }}
-        >
-          Save calendar
-        </button>
-      </section>
-
-      <section>
         <h2>Memory</h2>
-        <p>{view.autonomy ? "Autonomy is on." : "Autonomy is off."}</p>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={view.autonomy === true}
-            onChange={(event) => {
-              void send({ action: "set-autonomy", enabled: event.target.checked });
-            }}
-          />
-          Let the radio act on habits it learns
-        </label>
         <List
           items={view.memories ?? []}
           onSave={(id, text) => void send({ action: "save-memory", id, text })}
@@ -209,104 +143,6 @@ export default function AdminPage() {
           }}
         >
           Save memory
-        </button>
-        <List
-          items={view.habits ?? []}
-          onSave={(id, text) => void send({ action: "save-habit", id, text, consent: true })}
-          onDelete={(id) => void send({ action: "delete-habit", id })}
-        />
-        <label htmlFor="habit-text">Habit</label>
-        <input id="habit-text" value={habitText} onChange={(event) => setHabitText(event.target.value)} />
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={habitConsent}
-            onChange={(event) => setHabitConsent(event.target.checked)}
-          />
-          I agree to store this habit
-        </label>
-        <button
-          type="button"
-          onClick={() => {
-            void send({ action: "save-habit", text: habitText, consent: habitConsent }).then(() => {
-              setHabitText("");
-              setHabitConsent(false);
-            });
-          }}
-        >
-          Save habit
-        </button>
-      </section>
-
-      <section>
-        <h2>Watches</h2>
-        <List
-          items={view.watches ?? []}
-          onSave={(id, text) => void send({ action: "save-watch", id, text })}
-          onDelete={(id) => void send({ action: "delete-watch", id })}
-        />
-        <label htmlFor="watch-text">Watch</label>
-        <input id="watch-text" value={watchText} onChange={(event) => setWatchText(event.target.value)} />
-        <button
-          type="button"
-          onClick={() => {
-            void send({ action: "save-watch", text: watchText }).then(() => setWatchText(""));
-          }}
-        >
-          Save watch
-        </button>
-      </section>
-
-      <section>
-        <h2>Reminders</h2>
-        {(view.reminders ?? []).map((item) => (
-          <div className="row" key={item.id}>
-            <p>
-              {item.text}
-              {item.urgent ? " Urgent." : ""}
-            </p>
-            <button type="button" className="secondary" onClick={() => void send({ action: "delete-reminder", id: item.id })}>
-              Delete
-            </button>
-          </div>
-        ))}
-        <label htmlFor="reminder-text">Reminder</label>
-        <input id="reminder-text" value={reminderText} onChange={(event) => setReminderText(event.target.value)} />
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={reminderUrgent}
-            onChange={(event) => setReminderUrgent(event.target.checked)}
-          />
-          Urgent
-        </label>
-        <button
-          type="button"
-          onClick={() => {
-            void send({ action: "save-reminder", text: reminderText, urgent: reminderUrgent }).then(() => {
-              setReminderText("");
-              setReminderUrgent(false);
-            });
-          }}
-        >
-          Save reminder
-        </button>
-      </section>
-
-      <section>
-        <h2>Broadcast times</h2>
-        <p>Morning and evening times cannot fall in quiet hours, 22:00–07:00.</p>
-        <label htmlFor="morning">Morning broadcast</label>
-        <input id="morning" type="time" value={morning} onChange={(event) => setMorning(event.target.value)} />
-        <label htmlFor="evening">Evening broadcast</label>
-        <input id="evening" type="time" value={evening} onChange={(event) => setEvening(event.target.value)} />
-        <button
-          type="button"
-          onClick={() => {
-            void send({ action: "save-broadcast", morning, evening });
-          }}
-        >
-          Save broadcast times
         </button>
       </section>
     </main>

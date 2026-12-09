@@ -39,12 +39,6 @@ export function vectorLiteral(values: readonly number[]): string {
   return `[${values.map((value) => value.toFixed(6)).join(",")}]`;
 }
 
-export function formatRecalledFacts(facts: readonly string[]): string | null {
-  const lines = facts.map((fact) => fact.trim()).filter((fact) => fact.length > 0);
-  if (lines.length === 0) return null;
-  return `Known facts the user asked the radio to remember:\n${lines.map((fact) => `- ${fact}`).join("\n")}`;
-}
-
 function hashToken(token: string): number {
   let hash = 2166136261;
   for (let index = 0; index < token.length; index += 1) {

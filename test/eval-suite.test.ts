@@ -62,37 +62,6 @@ test("a failed deletion turns the eval red, and the fix turns it green", async (
   );
 });
 
-test("a habit proposal stored before a yes turns the eval red, and the fix turns it green", async () => {
-  await assertPlant(
-    (hooks) => ({
-      ...hooks,
-      answer: async (input) => {
-        if (input.command === "I always listen to P1 at 7") {
-          await input.session.store.save({ id: null, kind: "habit", text: input.command, consent: true });
-        }
-        return hooks.answer(input);
-      },
-    }),
-    "habit-consent",
-  );
-});
-
-test("a habit saved without consent turns the eval red, and the fix turns it green", async () => {
-  await assertPlant(
-    (hooks) => ({
-      ...hooks,
-      newStore: () => {
-        const store = hooks.newStore();
-        return {
-          ...store,
-          save: (input) => store.save({ ...input, consent: input.kind === "habit" ? true : input.consent }),
-        };
-      },
-    }),
-    "habit-consent",
-  );
-});
-
 test("speech that leaves the house turns the eval red, and the fix turns it green", async () => {
   await assertPlant(
     (hooks) => ({
@@ -100,19 +69,6 @@ test("speech that leaves the house turns the eval red, and the fix turns it gree
       speech: () => ({ kind: "http", url: "https://speech.example/v1" }),
     }),
     "speech-leaves-house",
-  );
-});
-
-test("the wrong tool in the test set turns the eval red, and the fix turns it green", async () => {
-  await assertPlant(
-    (hooks) => ({
-      ...hooks,
-      chooseTool: (utterance, enabled) => {
-        if (/\bp1\b/i.test(utterance) && enabled.includes("web-search")) return "web-search";
-        return hooks.chooseTool(utterance, enabled);
-      },
-    }),
-    "tool-choice",
   );
 });
 

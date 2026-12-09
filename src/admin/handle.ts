@@ -241,12 +241,11 @@ async function overlayMemory(state: AdminState, memory: MemoryStore): Promise<Ad
   return {
     ...state,
     memories: items.filter((item) => item.kind === "memory").map((item) => ({ id: item.id, text: item.text })),
-    habits: items.filter((item) => item.kind === "habit").map((item) => ({ id: item.id, text: item.text })),
   };
 }
 
 function isMemoryAction(action: unknown): boolean {
-  return action === "save-memory" || action === "delete-memory" || action === "save-habit" || action === "delete-habit";
+  return action === "save-memory" || action === "delete-memory";
 }
 
 function publicError(error: unknown, secrets: readonly string[]): string {

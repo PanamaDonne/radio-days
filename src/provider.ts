@@ -8,7 +8,6 @@ import {
   resolvedAddressesAreLocal,
   resolvedAddressesAreLoopback,
 } from "./local-url.ts";
-import { formatRecalledFacts } from "./memory/embed.ts";
 import { scrubError } from "./secrets.ts";
 import { EN } from "./messages.ts";
 
@@ -56,10 +55,10 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
     return { ...idle, text: EN.modelMissing };
   }
 
-  const messages: { role: string; content: string }[] = [{ role: "system", content: SYSTEM_PROMPT }];
-  const recalled = formatRecalledFacts(input.recalledFacts ?? []);
-  if (recalled !== null) messages.push({ role: "system", content: recalled });
-  messages.push({ role: "user", content: input.userText });
+  const messages: { role: string; content: string }[] = [
+    { role: "system", content: SYSTEM_PROMPT },
+    { role: "user", content: input.userText },
+  ];
   const secrets = [input.apiKey, input.userText, ...(input.recalledFacts ?? [])];
   const promptTokens = messages.reduce((sum, message) => sum + estimateTokens(message.content), 0);
   if (input.usedTokens + promptTokens > input.tokenCap) {

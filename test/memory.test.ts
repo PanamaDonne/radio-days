@@ -14,7 +14,6 @@ import { openMemoryStore, openServerMemory } from "../src/memory/open.ts";
 import { postgresQuery } from "../src/memory/pg.ts";
 import {
   MEMORY_SQL,
-  applyStoredMemory,
   createPostgresMemoryStore,
   databaseUrlIsLocal,
   memorySchemaStatements,
@@ -25,7 +24,6 @@ import { MEMORY_LOG, answerWithMemory, createMemorySession, type MemoryLogLine }
 import { serverComplete } from "../src/reply.ts";
 
 const FACT = "my name is fact-marker-north";
-const HABIT = "I always drink tea at eight";
 const KEY = Buffer.alloc(32, 9);
 const LOCAL_URL = "postgres://radio:secret-db@127.0.0.1:5432/radio_days";
 
@@ -134,7 +132,7 @@ test("the memory schema is pgvector and holds no personal text", () => {
   assert.match(MEMORY_SQL.recall, /::vector/);
 });
 
-test("a fact stored for one conversation is recalled by the next, and a habit waits for approval", async () => {
+test("a stored note is kept off the model prompt, and a habit is not a memory kind", async () => {
   const table = createTable();
   const lines: MemoryLogLine[] = [];
   const env = {
@@ -156,7 +154,7 @@ test("a fact stored for one conversation is recalled by the next, and a habit wa
   assert.equal(remembered.usedTokens, 4);
 
   const later = createMemorySession(table.store(), (line) => lines.push(line));
-  let seen: readonly string[] = [];
+  let seen: readonly string[] = ["sent"];
   const recalled = await answerWithMemory({
     command: "what is my name",
     usedTokens: 0,
@@ -167,52 +165,24 @@ test("a fact stored for one conversation is recalled by the next, and a habit wa
     },
   });
   assert.equal(recalled.calledModel, true);
-  assert.equal(seen.includes(FACT), true);
+  assert.deepEqual(seen, []);
+  assert.equal(recalled.text.includes(FACT), false);
   assert.equal(recalled.text.includes("secret-db"), false);
-
-  const proposed = await answerWithMemory({
-    command: HABIT,
-    usedTokens: 0,
-    session,
-    reply: unexpectedModel,
-  });
-  assert.equal(proposed.text, EN.habitAsk);
-  assert.equal((await table.store().list()).some((item) => item.kind === "habit"), false);
-
-  const dropped = await answerWithMemory({
-    command: "play some music",
-    usedTokens: 0,
-    session,
-    reply: async (_command, facts) => ({ text: facts.join("|"), calledModel: true, usedTokens: 1 }),
-  });
-  assert.equal(dropped.text.includes(HABIT), false);
-  assert.equal((await table.store().list()).some((item) => item.kind === "habit"), false);
-
-  await answerWithMemory({ command: "remember this habit: tea at eight", usedTokens: 0, session, reply: unexpectedModel });
-  const approved = await answerWithMemory({ command: "yes", usedTokens: 0, session, reply: unexpectedModel });
-  assert.equal(approved.text, EN.habitSaved);
-  const habits = (await table.store().list()).filter((item) => item.kind === "habit");
-  assert.deepEqual(habits.map((item) => item.text), ["tea at eight"]);
-
-  const denied = await table.store().save({ id: null, kind: "habit", text: "tea at nine", consent: false });
-  assert.equal(denied.ok, false);
-  if (!denied.ok) assert.equal(denied.error, ADMIN.habit);
-  assert.equal((await table.store().list()).some((item) => item.text === "tea at nine"), false);
+  const matched = await table.store().recall("what is my name");
+  assert.equal(matched.some((item) => item.text === FACT), true);
 
   const listed = await answerWithMemory({ command: "what do you remember", usedTokens: 0, session: later, reply: unexpectedModel });
   assert.equal(listed.calledModel, false);
   assert.equal(listed.text.includes(FACT), true);
-  assert.equal(listed.text.includes("tea at eight"), true);
+  assert.equal(listed.text.includes("tea at eight"), false);
 
   for (const line of lines) {
     assert.equal(Object.values(MEMORY_LOG).includes(line), true, line);
     assert.equal(line.includes(FACT), false, line);
-    assert.equal(line.includes("tea at eight"), false, line);
     assert.equal(line.includes("secret-db"), false, line);
   }
   const stored = JSON.stringify(table.rows);
   assert.equal(stored.includes(FACT), false);
-  assert.equal(stored.includes("tea at eight"), false);
   for (const row of table.rows) {
     assert.equal(Buffer.from(row.sealed, "base64").includes(Buffer.from(FACT)), false);
   }
@@ -247,15 +217,10 @@ test("voice and admin edit and delete the same memory, and deletion is not recal
   const removed = await post(runtime, signed, { action: "delete-memory", id: memoryId });
   assert.deepEqual(view(removed.body).memories, []);
 
-  const refused = await post(runtime, signed, { action: "save-habit", text: "tea at nine", consent: false });
+  const refused = await post(runtime, signed, { action: "save-habit", text: "tea at nine", consent: true });
   assert.equal(refused.status, 400);
-  assert.equal(view(refused.body).error, ADMIN.habit);
+  assert.equal(view(refused.body).error, ADMIN.refused);
   assert.equal(JSON.stringify(refused.body).includes("tea at nine"), false);
-  const habit = await post(runtime, signed, { action: "save-habit", text: "tea at nine", consent: true });
-  const habitId = view(habit.body).habits?.[0]?.id ?? "";
-  assert.equal(view(habit.body).habits?.[0]?.text, "tea at nine");
-  const habitGone = await post(runtime, signed, { action: "delete-habit", id: habitId });
-  assert.deepEqual(view(habitGone.body).habits, []);
 
   const wifi = await post(runtime, signed, { action: "save-wifi", ssid: "Home", password: "wifi-secret" });
   assert.equal(wifi.status, 200);
@@ -266,7 +231,6 @@ test("voice and admin edit and delete the same memory, and deletion is not recal
   assert.equal(raw.includes(Buffer.from("wifi-secret")), false);
   const file = loadAdminState(dir, KEY);
   assert.deepEqual(file.memories, []);
-  assert.deepEqual(file.habits, []);
   assert.equal(existsSync(join(dir, "admin-state.bin")), true);
 
   let seen: readonly string[] = ["missing"];
@@ -296,7 +260,7 @@ test("a database error does not keep the memory text", async () => {
   });
 });
 
-test("the house server sends a recalled fact to the local model and stops after deletion", async () => {
+test("the house server does not send a stored note to the model", async () => {
   const table = createTable();
   const memory = await openServerMemory(
     { RADIO_DAYS_DATABASE_URL: LOCAL_URL, RADIO_DAYS_ADMIN_DATA_KEY: KEY.toString("base64") },
@@ -314,20 +278,12 @@ test("the house server sends a recalled fact to the local model and stops after 
     bodies.push(String(init?.body));
     return Response.json({ choices: [{ message: { content: "North." } }], usage: { total_tokens: 8 } });
   });
-  await complete(`remember that ${FACT}`, 0);
+  await memory.store.save({ id: null, kind: "memory", text: FACT, consent: true });
   const answered = await complete("what is my name", 0);
   assert.equal(answered.calledModel, true);
-  assert.equal(bodies.some((body) => body.includes(FACT)), true);
-  assert.equal(bodies.some((body) => body.includes("fake-key")), false);
-
-  const remembered = await table.store().list();
-  const id = remembered[0]?.id ?? "";
-  const removed = await applyStoredMemory(table.store(), { action: "delete-memory", id });
-  assert.equal(removed.ok, true);
-  bodies.length = 0;
-  await complete("what is my name", 0);
   assert.equal(bodies.some((body) => body.includes(FACT)), false);
-  assert.equal(bodies.some((body) => body.includes("habit")), false);
+  assert.equal(bodies.some((body) => body.includes("fake-key")), false);
+  assert.equal(answered.text.includes(FACT), false);
 });
 
 type Row = { id: string; kind: string; sealed: string; embedding: string; createdAt: number };

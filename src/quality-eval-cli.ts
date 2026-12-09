@@ -1,7 +1,6 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { calendarConnectionForHouse, openCalendarSession } from "./calendar.ts";
 import { householdExtras } from "./household.ts";
 import { isLocalModelBaseUrl } from "./local-url.ts";
 import { EN } from "./messages.ts";
@@ -39,7 +38,6 @@ export async function runQualityCommand(argv: readonly string[], env: NodeJS.Pro
   const dataDir = resolve("data");
   const protectedText = householdExtras(dataDir, env).protectedText;
   const search = openSearchSession(env, fetch);
-  const calendar = openCalendarSession(env, fetch, { connection: calendarConnectionForHouse(dataDir, env) }).calendar;
   const run = await runQualityEval({
     startedAt,
     model,
@@ -56,9 +54,7 @@ export async function runQualityCommand(argv: readonly string[], env: NodeJS.Pro
         env,
         fetchImpl: fetch,
         search,
-        calendar,
         protectedText,
-        calendarNow: new Date(),
       }),
   });
   let written: string;
