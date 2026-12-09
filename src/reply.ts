@@ -1,7 +1,6 @@
 import type { RadioConfig } from "./config.ts";
 import { householdExtras } from "./household.ts";
 import { EN } from "./messages.ts";
-import { answerWithMemory, interpretMemoryCommand, type MemorySession } from "./memory/voice.ts";
 import { isMusicRequest } from "./music-request.ts";
 import type { MusicLog } from "./music/log.ts";
 import { speechLeavesHouse, type SpeechHop } from "./privacy-gate.ts";
@@ -28,23 +27,13 @@ export async function replyTo(
   usedTokens: number,
   env: NodeJS.ProcessEnv = process.env,
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
-  memory: MemorySession | null = null,
   gate: ReplyGate = {},
 ): Promise<Spoken> {
   const speech = speechForTurn(env, gate.speech);
   if (!speech.ok) return { text: speech.text, calledModel: false, usedTokens };
   if (speechLeavesHouse(speech.hop)) return { text: EN.speechRemote, calledModel: false, usedTokens };
-  if (memory !== null && interpretMemoryCommand(command).type !== "chat") {
-    return answerWithMemory({
-      command,
-      usedTokens,
-      session: memory,
-      reply: (line) => complete(line, config, usedTokens, env, fetchImpl),
-    });
-  }
   if (isMusicRequest(command)) {
-    const stored = memory === null ? [] : await memory.store.list();
-    const protectedText = [...stored.map((item) => item.text), ...(gate.protectedText ?? [])];
+    const protectedText = gate.protectedText ?? [];
     const search = gate.search ?? openSearchSession(env, fetchImpl);
     return answerStation({
       utterance: command,
@@ -62,7 +51,6 @@ export async function replyTo(
 export function serverComplete(
   config: RadioConfig,
   env: NodeJS.ProcessEnv,
-  memory: MemorySession | null,
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
   extra: HouseExtras | (() => HouseExtras) = {},
   lookupHost?: StationLookup,
@@ -71,7 +59,7 @@ export function serverComplete(
   const search = openSearchSession(env, fetchImpl);
   return (command, usedTokens) => {
     const gate = typeof extra === "function" ? extra() : extra;
-    return replyTo(command, config, usedTokens, env, fetchImpl, memory, {
+    return replyTo(command, config, usedTokens, env, fetchImpl, {
       search: gate.search ?? search,
       protectedText: gate.protectedText,
       lookupHost,
@@ -83,13 +71,12 @@ export function serverComplete(
 export function houseCompleter(
   config: RadioConfig,
   env: NodeJS.ProcessEnv,
-  memory: MemorySession | null,
   dataDir: string,
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
   lookupHost?: StationLookup,
   musicLog: MusicLog | null = null,
 ): (command: string, usedTokens: number) => Promise<Spoken> {
-  return serverComplete(config, env, memory, fetchImpl, () => householdExtras(dataDir, env), lookupHost, musicLog);
+  return serverComplete(config, env, fetchImpl, () => householdExtras(dataDir, env), lookupHost, musicLog);
 }
 
 async function complete(

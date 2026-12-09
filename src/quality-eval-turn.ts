@@ -28,7 +28,6 @@ export async function traceQualityTurn(input: {
       0,
       input.env,
       recordingFetch(input.fetchImpl, fetched),
-      null,
       {
         speech: { kind: "local-worker" },
         search: recordingSearch(input.search, searchLog),

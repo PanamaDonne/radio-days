@@ -25,7 +25,7 @@ What plays, and which source, is the rule in section 6. v1 is wake word, voice c
 
 **User:** the user, at home, speaking the v1 language (section 2.2) to the radio. The household is one user.
 
-**User value:** The user can walk up to the radio unit, say the wake word, and hear music that fits. The taste brain remembers what was played and what it was told. The user can ask what that taste is, and can change it by voice. The user can play something on Spotify or play radio, and hear it from the radio unit. The user sets it up, and can see and edit the taste profile, from any computer through the web admin (section 7). In the default local mode, speech and memory stay in the house.
+**User value:** The user can walk up to the radio unit, say the wake word, and hear music that fits. The taste brain remembers what was played and what it was told. The user can ask what that taste is. The user can play something on Spotify or play radio, and hear it from the radio unit. The user sets it up, and can see and edit the taste profile, from any computer through the web admin (section 7). In the default local mode, speech and memory stay in the house.
 
 **Product principle: super simple.** Talking to the radio should feel as easy as talking to a person in the room. No infrastructure knowledge is needed for everyday use.
 
@@ -39,7 +39,7 @@ What plays, and which source, is the rule in section 6. v1 is wake word, voice c
 
 1. **Wake word** on the chip, with **microWakeWord** and a ready-made English wake word for the first demo, for example “Hey Jarvis”. A custom wake word (“Kör Radio”) and Swedish come later. Optional push-to-talk remains a backup, not an approval. Choosing a wake word from a list in the web admin stays after v1 (Linear PAN-301).
 2. **Voice chat.** Spoken conversation with one AI agent, in the v1 language (section 2.2), through the house pipeline: the radio over the local WebSocket to the local home server (section 5).
-3. **Taste memory.** An event log and a taste profile. The store is the rule in section 5. The four rules are in section 6. The user can view and edit them by voice and in the web admin.
+3. **Taste memory.** An event log and a taste profile. The store is the rule in section 5. The four rules are in section 6. The user can view and edit them in the web admin.
 4. **Web search for music**, via own SearXNG. It finds an album, an artist, a song, a new release, or a web radio channel. It does not answer a general question. SearXNG is not a model. There is no list of favourite stations. Station start is the rule in section 8.
 5. **Spotify and web radio.** The playback module chooses the source. The speaker is the rule in section 6.
 6. **Two background jobs**, on a local scheduler on the local home server. The local home server must be on around the clock for these jobs. What they do is the rule in section 6.
@@ -156,7 +156,7 @@ Radio Days is a taste brain for one household. The household is one user. The ra
 
 * A song that played to the end counts as liked. A skipped song does not count as liked.
 * “I don’t like this” forgets only that song. There is no avoid list.
-* “What is my music taste?” reads the taste profile aloud. Voice commands change the taste profile.
+* “What is my music taste?” reads the taste profile aloud.
 * The user’s own edits win over anything learned from the event log. A deleted claim is never learned again.
 
 **What the agent does on its own in v1.**
@@ -253,7 +253,7 @@ Next.js admin served from the local home server. Sign-in, binding, CSRF, and adm
 
 **Milestone 3: Taste memory**
 
-Postgres with pgvector on the local home server, behind the provider interface. Encryption at rest and the memory backup are the rule in section 8. The two layers and the four rules are in section 6. The user can view and edit them in the admin and by voice. Deletion follows section 6. Done when those behaviours hold and memory is not leaked into the repo or into logs. Covered by unit tests, CI green.
+Postgres with pgvector on the local home server, behind the provider interface. Encryption at rest and the memory backup are the rule in section 8. The two layers and the four rules are in section 6. The user can view and edit them in the admin. Deletion follows section 6. Done when those behaviours hold and memory is not leaked into the repo or into logs. Covered by unit tests, CI green.
 
 **Milestone 4: Music search, web radio, and Spotify**
 

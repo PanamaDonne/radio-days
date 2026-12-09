@@ -178,16 +178,17 @@ test("sign-in and later changes require the CSRF token, and sessions expire", as
 
   const signed = await signIn(rt);
   assert.equal(signed.body.signedIn, true);
-  const wrong = await post(rt, signed, { action: "save-memory", text: "tea" }, "not-the-token");
+  const wrong = await post(rt, signed, { action: "save-wifi", ssid: "Home", password: "tea" }, "not-the-token");
   assert.equal(wrong.status, 403);
   assert.equal(asRecord(wrong.body).error, ADMIN.refused);
-  assert.deepEqual((await read(rt, signed)).memories, []);
-  const saved = await post(rt, signed, { action: "save-memory", text: "tea" });
+  assert.equal((await read(rt, signed)).wifi, null);
+  const saved = await post(rt, signed, { action: "save-wifi", ssid: "Home", password: "tea" });
   assert.equal(saved.status, 200);
-  assert.equal(asRecord(saved.body).memories?.[0]?.text, "tea");
+  assert.equal(asRecord(saved.body).wifi?.passwordSet, true);
+  assert.equal(JSON.stringify(saved.body).includes("tea"), false);
 
   now = 1_000 + SESSION_TTL_MS;
-  const expired = await post(rt, signed, { action: "save-memory", text: "later" });
+  const expired = await post(rt, signed, { action: "save-wifi", ssid: "Later", password: "later" });
   assert.equal(expired.status, 401);
   assert.equal(asRecord(expired.body).error, ADMIN.session);
   assert.equal(JSON.stringify(expired.body).includes("later"), false);
@@ -220,7 +221,7 @@ test("secrets stay out of responses and the encrypted file, and cloud fallback i
 
   const before = loadAdminState(dir, DATA_KEY).wifiSsid;
   const cloud = await post(rt, signed, { action: "save-wifi", ssid: "Other", password: "next-password", cloudFallback: true });
-  const nested = await post(rt, signed, { action: "save-memory", text: "nope", meta: { cloud_fallback: true } });
+  const nested = await post(rt, signed, { action: "save-wifi", ssid: "nope", password: "nope", meta: { cloud_fallback: true } });
   assert.equal(cloud.status, 400);
   assert.equal(asRecord(cloud.body).error, ADMIN.cloud);
   assert.equal(nested.status, 400);
@@ -250,23 +251,19 @@ test("old agent fields are not loaded and their actions are refused", () => {
   assert.equal(stored.includes("bins"), false);
   assert.equal(stored.includes("08:00"), false);
   assert.equal(stored.includes("21:00"), false);
-  assert.equal(state.memories[0]?.text, "likes tea");
-  const refused = applyAdminAction(state, { action: "save-habit", text: "tea at nine", consent: true }, () => "id", () => "hash");
+  assert.equal(stored.includes("likes tea"), false);
+  const refused = applyAdminAction(state, { action: "save-habit", text: "tea at nine", consent: true }, () => "hash");
   assert.equal(refused.ok, false);
   if (!refused.ok) assert.equal(refused.error, ADMIN.refused);
+  const memory = applyAdminAction(state, { action: "save-memory", text: "likes tea" }, () => "hash");
+  assert.equal(memory.ok, false);
+  if (!memory.ok) assert.equal(memory.error, ADMIN.refused);
 });
 
-test("memory edits stay in the admin and old actions are refused", async () => {
+test("memory edits and old actions are refused", async () => {
   const rt = runtime();
   const signed = await signIn(rt);
-  const created = await post(rt, signed, { action: "save-memory", text: "likes tea" });
-  const memoryId = asRecord(created.body).memories?.[0]?.id ?? "";
-  const edited = await post(rt, signed, { action: "save-memory", id: memoryId, text: "likes coffee" });
-  assert.equal(asRecord(edited.body).memories?.[0]?.text, "likes coffee");
-  const removed = await post(rt, signed, { action: "delete-memory", id: memoryId });
-  assert.deepEqual(asRecord(removed.body).memories, []);
-
-  for (const action of ["save-habit", "save-watch", "save-reminder", "save-broadcast", "save-calendar", "set-autonomy"]) {
+  for (const action of ["save-memory", "delete-memory", "save-habit", "save-watch", "save-reminder", "save-broadcast", "save-calendar", "set-autonomy"]) {
     const refused = await post(rt, signed, { action, text: "tea at eight", consent: true, token: "leftover-secret" });
     assert.equal(refused.status, 400, action);
     assert.equal(asRecord(refused.body).error, ADMIN.refused);
@@ -289,7 +286,8 @@ test("a saved favourite list is not loaded", () => {
     memories: [{ id: "mem-1", text: "likes tea" }],
   });
   assert.equal("stations" in state, false);
-  assert.equal(state.memories[0]?.text, "likes tea");
+  assert.equal("memories" in state, false);
+  assert.equal(JSON.stringify(state).includes("likes tea"), false);
   assert.equal(JSON.stringify(publicState(state)).includes("streams.example"), false);
   assert.equal(JSON.stringify(publicState(state)).includes("Jazz"), false);
 });
@@ -298,7 +296,7 @@ test("the admin does not persist without a data key", async () => {
   const dir = mkdtempSync(join(tmpdir(), "radio-days-admin-nokey-"));
   const rt = runtime({ dir, key: null });
   const signed = await signIn(rt);
-  const saved = await post(rt, signed, { action: "save-memory", text: "secret-memory" });
+  const saved = await post(rt, signed, { action: "save-wifi", ssid: "Home", password: "secret-memory" });
   assert.equal(saved.status, 400);
   assert.equal(asRecord(saved.body).error, ADMIN.dataKey);
   assert.equal(existsSync(join(dir, "admin-state.bin")), false);

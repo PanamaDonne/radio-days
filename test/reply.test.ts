@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { resolveConfig } from "../src/config.ts";
-import { createMemorySession } from "../src/memory/voice.ts";
-import type { MemoryStore } from "../src/memory/store.ts";
 import { replyTo } from "../src/reply.ts";
 import { EN } from "../src/messages.ts";
 
@@ -62,7 +60,6 @@ test("replyTo does not search for a general question, and a play request that in
   const secret = "garage code 4821";
   const mail = "subject-marker-zz";
   const event = "title-marker-zz";
-  const store = household([secret]);
   const urls: string[] = [];
   const general = await replyTo(
     "search for what you remember about bread",
@@ -73,8 +70,7 @@ test("replyTo does not search for a general question, and a play request that in
       urls.push(target);
       return Response.json({ choices: [{ message: { content: "OK." } }], usage: { total_tokens: 2 } });
     },
-    createMemorySession(store),
-    { protectedText: [mail, event] },
+    { protectedText: [secret, mail, event] },
   );
   assert.equal(general.calledModel, true);
   assert.equal(general.stationUrl, undefined);
@@ -93,8 +89,7 @@ test("replyTo does not search for a general question, and a play request that in
       urls.push(target);
       return new Response("no");
     },
-    createMemorySession(store),
-    { protectedText: [mail, event] },
+    { protectedText: [secret, mail, event] },
   );
   assert.equal(urls.length, 0);
   assert.equal(leaked.calledModel, false);
@@ -114,7 +109,7 @@ test("replyTo searches for turn on P1", async () => {
       return Response.json({ results: [{ title: "P1", content: "Live.", url: "https://streams.example/p1" }] });
     }
     return new Response(null, { status: 200, headers: { "icy-name": "P1" } });
-  }, null, {
+  }, {
     lookupHost: async () => ["203.0.113.10"],
   });
   assert.equal(played.stationUrl, "https://streams.example/p1");
@@ -185,7 +180,6 @@ test("replyTo does not call the model when speech would leave the house", async 
       fetched = true;
       return new Response("no");
     },
-    null,
     { speech: { kind: "http", url: "https://speech.example/v1" } },
   );
   assert.equal(fetched, false);
@@ -198,21 +192,3 @@ const localEnv = {
   RADIO_DAYS_MODEL: "local-model",
   RADIO_DAYS_API_KEY: "fake-key",
 };
-
-function household(memories: readonly string[]): MemoryStore {
-  const items = memories.map((text, index) => ({ id: `mem-${index + 1}`, kind: "memory" as const, text }));
-  return {
-    async list() {
-      return items.map((item) => ({ ...item }));
-    },
-    async save() {
-      return { ok: false, error: EN.failed };
-    },
-    async delete() {
-      return false;
-    },
-    async recall() {
-      return [];
-    },
-  };
-}

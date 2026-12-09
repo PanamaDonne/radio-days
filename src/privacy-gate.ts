@@ -18,11 +18,3 @@ export function speechLeavesHouse(hop: SpeechHop): boolean {
     }
   }
 }
-
-export function searchQueryLeaks(query: string, protectedText: readonly string[]): boolean {
-  const haystack = query.toLowerCase();
-  return protectedText.some((text) => {
-    const needle = text.trim().toLowerCase();
-    return needle.length > 0 && haystack.includes(needle);
-  });
-}

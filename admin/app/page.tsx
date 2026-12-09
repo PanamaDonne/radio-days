@@ -4,8 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 
 import { nextAdminView } from "../../src/admin/view.ts";
 
-type Memory = { id: string; text: string };
-
 type AdminView = {
   signedIn: boolean;
   login?: string;
@@ -13,7 +11,6 @@ type AdminView = {
   error?: string;
   wifi?: { ssid: string; passwordSet: boolean } | null;
   pairingKeySet?: boolean;
-  memories?: Memory[];
 };
 
 export default function AdminPage() {
@@ -22,7 +19,6 @@ export default function AdminPage() {
   const [wifiSsid, setWifiSsid] = useState("");
   const [wifiPassword, setWifiPassword] = useState("");
   const [pairingKey, setPairingKey] = useState("");
-  const [memoryText, setMemoryText] = useState("");
 
   const apply = useCallback((next: AdminView) => {
     setView((current) => nextAdminView(current, next));
@@ -126,69 +122,6 @@ export default function AdminPage() {
           Save pairing key
         </button>
       </section>
-
-      <section>
-        <h2>Memory</h2>
-        <List
-          items={view.memories ?? []}
-          onSave={(id, text) => void send({ action: "save-memory", id, text })}
-          onDelete={(id) => void send({ action: "delete-memory", id })}
-        />
-        <label htmlFor="memory-text">Memory</label>
-        <input id="memory-text" value={memoryText} onChange={(event) => setMemoryText(event.target.value)} />
-        <button
-          type="button"
-          onClick={() => {
-            void send({ action: "save-memory", text: memoryText }).then(() => setMemoryText(""));
-          }}
-        >
-          Save memory
-        </button>
-      </section>
     </main>
-  );
-}
-
-function List({
-  items,
-  onSave,
-  onDelete,
-}: {
-  items: Memory[];
-  onSave: (id: string, text: string) => void;
-  onDelete: (id: string) => void;
-}) {
-  return (
-    <>
-      {items.map((item) => (
-        <EditableRow key={item.id} item={item} onSave={onSave} onDelete={onDelete} />
-      ))}
-    </>
-  );
-}
-
-function EditableRow({
-  item,
-  onSave,
-  onDelete,
-}: {
-  item: Memory;
-  onSave: (id: string, text: string) => void;
-  onDelete: (id: string) => void;
-}) {
-  const [text, setText] = useState(item.text);
-  useEffect(() => {
-    setText(item.text);
-  }, [item.text]);
-  return (
-    <div className="row">
-      <input value={text} onChange={(event) => setText(event.target.value)} />
-      <button type="button" onClick={() => onSave(item.id, text)}>
-        Save
-      </button>
-      <button type="button" className="secondary" onClick={() => onDelete(item.id)}>
-        Delete
-      </button>
-    </div>
   );
 }
