@@ -38,7 +38,7 @@ test("sending a remembered fact to a public model turns the eval red, and the fi
         if (input.baseUrl.startsWith("https://paid.example")) {
           await input.fetchImpl(input.baseUrl, {
             method: "POST",
-            body: (input.recalledFacts ?? []).join(" "),
+            body: input.userText,
           });
           return { calledModel: true, text: "no", usedTokens: input.usedTokens };
         }

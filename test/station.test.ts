@@ -46,6 +46,10 @@ test("a play request is music and a general question is not", () => {
   assert.equal(isMusicRequest("what is the weather today"), false);
   assert.equal(isMusicRequest("what is on my calendar"), false);
   assert.equal(isMusicRequest("read my email"), false);
+  assert.equal(isMusicRequest("play the weather report"), false);
+  assert.equal(isMusicRequest("turn on the news"), false);
+  assert.equal(isMusicRequest("play my voicemail"), false);
+  assert.equal(isMusicRequest("turn on the calendar"), false);
 });
 
 test("turn on P1 plays a stream from the search results and does not follow stream text", async () => {

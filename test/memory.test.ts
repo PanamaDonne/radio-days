@@ -260,7 +260,20 @@ test("a database error does not keep the memory text", async () => {
   });
 });
 
-test("the house server does not send a stored note to the model", async () => {
+test("opening the memory store deletes a leftover habit row", async () => {
+  const table = createTable();
+  await table.query(MEMORY_SQL.insert, ["habit-1", "habit", "sealed-habit", "[0]"]);
+  assert.equal(table.rows.some((row) => row.kind === "habit"), true);
+  const opened = await openServerMemory(
+    { RADIO_DAYS_DATABASE_URL: LOCAL_URL, RADIO_DAYS_ADMIN_DATA_KEY: KEY.toString("base64") },
+    () => table.query,
+  );
+  assert.ok(opened);
+  assert.equal(table.rows.some((row) => row.kind === "habit"), false);
+  assert.equal((await opened.store.list()).length, 0);
+});
+
+test("the house server forgets a spoken note and does not send it to the model", async () => {
   const table = createTable();
   const memory = await openServerMemory(
     { RADIO_DAYS_DATABASE_URL: LOCAL_URL, RADIO_DAYS_ADMIN_DATA_KEY: KEY.toString("base64") },
@@ -284,6 +297,16 @@ test("the house server does not send a stored note to the model", async () => {
   assert.equal(bodies.some((body) => body.includes(FACT)), false);
   assert.equal(bodies.some((body) => body.includes("fake-key")), false);
   assert.equal(answered.text.includes(FACT), false);
+
+  bodies.length = 0;
+  const forgotten = await complete(`forget ${FACT}`, 0);
+  assert.equal(forgotten.calledModel, false);
+  assert.equal(forgotten.text, EN.memoryForgotten);
+  assert.equal(bodies.length, 0);
+  assert.equal((await memory.store.list()).some((item) => item.text === FACT), false);
+  const listed = await complete("what do you remember", 0);
+  assert.equal(listed.calledModel, false);
+  assert.equal(listed.text, EN.memoryEmpty);
 });
 
 type Row = { id: string; kind: string; sealed: string; embedding: string; createdAt: number };
@@ -295,6 +318,14 @@ function createTable(): { query: SqlQuery; statements: string[]; rows: Row[]; st
   const query: SqlQuery = async (sql, params) => {
     statements.push(sql);
     if (sql.startsWith("CREATE")) return empty();
+    if (sql === "DELETE FROM household_memory WHERE kind <> 'memory'") {
+      const before = rows.length;
+      for (let index = rows.length - 1; index >= 0; index -= 1) {
+        const row = rows[index];
+        if (row !== undefined && row.kind !== "memory") rows.splice(index, 1);
+      }
+      return { rows: [], rowCount: before - rows.length };
+    }
     if (sql === MEMORY_SQL.insert) {
       rows.push({
         id: String(params[0]),

@@ -1,7 +1,7 @@
 import type { RadioConfig } from "./config.ts";
 import { householdExtras } from "./household.ts";
 import { EN } from "./messages.ts";
-import type { MemorySession } from "./memory/voice.ts";
+import { answerWithMemory, interpretMemoryCommand, type MemorySession } from "./memory/voice.ts";
 import { isMusicRequest } from "./music-request.ts";
 import type { MusicLog } from "./music/log.ts";
 import { speechLeavesHouse, type SpeechHop } from "./privacy-gate.ts";
@@ -34,6 +34,14 @@ export async function replyTo(
   const speech = speechForTurn(env, gate.speech);
   if (!speech.ok) return { text: speech.text, calledModel: false, usedTokens };
   if (speechLeavesHouse(speech.hop)) return { text: EN.speechRemote, calledModel: false, usedTokens };
+  if (memory !== null && interpretMemoryCommand(command).type !== "chat") {
+    return answerWithMemory({
+      command,
+      usedTokens,
+      session: memory,
+      reply: (line) => complete(line, config, usedTokens, env, fetchImpl),
+    });
+  }
   if (isMusicRequest(command)) {
     const stored = memory === null ? [] : await memory.store.list();
     const protectedText = [...stored.map((item) => item.text), ...(gate.protectedText ?? [])];

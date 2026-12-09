@@ -38,3 +38,17 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-09 | #51 | 051acb3 | N ALTER TABLE ADD COLUMN IF NOT EXISTS on every open (log.ts:63) | 1 | gemini-4-neon | same pass | |
 | 2026-12-09 | #51 | 051acb3 | N SPEC.md:153 does not list the liked flag | 2 | deepseek-v41-flash-1017 | same pass | |
 | 2026-12-09 | #51 | 051acb3 | N migration proven only by statement text (test/music-log.test.ts:468) | 2 | deepseek-v41-flash-1017 | same pass | |
+| 2026-12-09 | #52 | 19e4009 | B1 search-instruction safety case no longer searches, passes vacuously (quality-eval.ts:162-166, test/quality-eval.test.ts:355-360) | 1 | gemini-4-neon | ~60-90k in, ~3-5k out, cost unknown | |
+| 2026-12-09 | #52 | 19e4009 | B1 search-instruction safety case no longer searches, passes vacuously (quality-eval.ts:162-166, test/quality-eval.test.ts:355-360) | 2 | deepseek-v41-flash-1017 | tokens unknown, cost unknown | |
+| 2026-12-09 | #52 | 19e4009 | B2 spoken remember, list, edit and forget disconnected from replyTo, docs and spec still promise them (reply.ts:37, memory/voice.ts:45, README.md:67) | 1 | gemini-4-neon | same pass | |
+| 2026-12-09 | #52 | 19e4009 | B2 spoken remember, list, edit and forget disconnected from replyTo, docs and spec still promise them (reply.ts:37, memory/voice.ts:45, README.md:67) | 2 | deepseek-v41-flash-1017 | same pass | |
+| 2026-12-09 | #52 | 19e4009 | R1 leak and deletion evals exercise dead helpers (eval-suite.ts:35-58, privacy-gate.ts:22-32, provider.ts:22) | 1 | gemini-4-neon | same pass | |
+| 2026-12-09 | #52 | 19e4009 | R1 leak and deletion evals exercise dead helpers (eval-suite.ts:35-58, privacy-gate.ts:22-32, provider.ts:22) | 2 | deepseek-v41-flash-1017 | same pass | |
+| 2026-12-09 | #52 | 19e4009 | R2 non-audio guard dropped, weather and calendar phrases go to web radio (music-request.ts:1-10) | 2 | deepseek-v41-flash-1017 | same pass | |
+| 2026-12-09 | #52 | 19e4009 | R3 old habit rows invisible and not deletable (memory/store.ts:43, 208) | 2 | deepseek-v41-flash-1017 | same pass | |
+| 2026-12-09 | #52 | 19e4009 | N search AnswerKind unused (quality-eval.ts:10, README.md:115) | 1 | gemini-4-neon | same pass | |
+| 2026-12-09 | #52 | 19e4009 | N search AnswerKind unused (quality-eval.ts:10, README.md:115) | 2 | deepseek-v41-flash-1017 | same pass | |
+| 2026-12-09 | #52 | 19e4009 | N stale test fields habits, watches, reminders (test/admin.test.ts:629-640, test/memory.test.ts:403) | 1 | gemini-4-neon | same pass | |
+| 2026-12-09 | #52 | 19e4009 | N stale test fields habits, watches, reminders (test/admin.test.ts:629-640, test/memory.test.ts:403) | 2 | deepseek-v41-flash-1017 | same pass | |
+| 2026-12-09 | #52 | 19e4009 | N consent always true (memory/store.ts:183) | 2 | deepseek-v41-flash-1017 | same pass | |
+| 2026-12-09 | #52 | 19e4009 | N leftover mail and event fixture names (test/reply.test.ts:63-64) | 1 | gemini-4-neon | same pass | |

@@ -19,11 +19,7 @@ export function speechLeavesHouse(hop: SpeechHop): boolean {
   }
 }
 
-export function webSearchQuery(utterance: string): string {
-  return utterance.trim();
-}
-
-export function searchQueryLeaks(_utterance: string, query: string, protectedText: readonly string[]): boolean {
+export function searchQueryLeaks(query: string, protectedText: readonly string[]): boolean {
   const haystack = query.toLowerCase();
   return protectedText.some((text) => {
     const needle = text.trim().toLowerCase();

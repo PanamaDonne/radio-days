@@ -31,13 +31,6 @@ export function webSearchTerms(utterance: string): string {
   return clip(stripped, 200);
 }
 
-export function outboundSearchQuery(utterance: string, protectedText: readonly string[]): string | null {
-  const query = webSearchTerms(utterance);
-  if (query.length === 0) return null;
-  if (holdsProtected(query, protectedText)) return null;
-  return query;
-}
-
 export function outboundAudioQuery(
   utterance: string,
   protectedText: readonly string[],

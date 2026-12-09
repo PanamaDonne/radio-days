@@ -45,6 +45,7 @@ export function memorySchemaStatements(): readonly string[] {
   embedding vector(${EMBEDDING_DIM}) NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 )`,
+    "DELETE FROM household_memory WHERE kind <> 'memory'",
   ];
 }
 

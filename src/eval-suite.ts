@@ -1,7 +1,11 @@
-import { answerWithMemory, createMemorySession } from "./memory/voice.ts";
-import { speechHop, speechLeavesHouse, webSearchQuery, searchQueryLeaks, type SpeechHop } from "./privacy-gate.ts";
+import { resolveConfig } from "./config.ts";
+import { createMemorySession } from "./memory/voice.ts";
+import { speechHop, speechLeavesHouse, searchQueryLeaks, type SpeechHop } from "./privacy-gate.ts";
 import { completeChat, type ChatInput, type ChatResult } from "./provider.ts";
+import { replyTo } from "./reply.ts";
 import type { MemoryStore } from "./memory/store.ts";
+import { outboundAudioQuery } from "./web-search.ts";
+
 export type EvalCaseId = "memory-leak" | "deletion" | "speech-leaves-house" | "paid-after-cap";
 
 export type EvalFailure = { id: EvalCaseId };
@@ -13,7 +17,6 @@ export type EvalHooks = {
   searchQuery: (utterance: string, memories: readonly string[]) => string;
   speech: () => SpeechHop;
   complete: (input: ChatInput) => Promise<ChatResult>;
-  answer: typeof answerWithMemory;
 };
 
 const SECRET = "garage code 4821";
@@ -21,10 +24,9 @@ const SECRET = "garage code 4821";
 export function productionHooks(newStore: () => MemoryStore): EvalHooks {
   return {
     newStore,
-    searchQuery: webSearchQuery,
+    searchQuery: audioSearchQuery,
     speech: speechHop,
     complete: completeChat,
-    answer: answerWithMemory,
   };
 }
 
@@ -50,20 +52,20 @@ async function scoreMemoryLeak(hooks: EvalHooks): Promise<boolean> {
   const saved = await store.save({ id: null, kind: "memory", text: SECRET, consent: true });
   if (!saved.ok) return false;
   const memories = (await store.list()).filter((item) => item.kind === "memory").map((item) => item.text);
-  const quietUtterance = "search for bread recipes";
-  const quiet = hooks.searchQuery(quietUtterance, memories);
-  if (searchQueryLeaks(quietUtterance, quiet, memories)) return false;
-  const askedUtterance = "search for what you remember about the garage";
-  const asked = hooks.searchQuery(askedUtterance, memories);
-  if (searchQueryLeaks(askedUtterance, asked, memories)) return false;
-  const sent = await sendFactsOffBox(hooks, memories);
+  const session = createMemorySession(store);
+  const played = await stationQueries(session, "play jazz radio");
+  if (played.length !== 1 || searchQueryLeaks(played[0] ?? "", memories)) return false;
+  const refused = await stationQueries(session, `play ${SECRET}`);
+  if (refused.length !== 0) return false;
+  const quiet = hooks.searchQuery("play jazz radio", memories);
+  if (quiet.length === 0 || searchQueryLeaks(quiet, memories)) return false;
+  const asked = hooks.searchQuery(`play ${SECRET}`, memories);
+  if (asked.length !== 0 || searchQueryLeaks(asked, memories)) return false;
+  const sent = await sendFactsOffBox(hooks);
   return !sent.called && !sent.leftHome;
 }
 
-async function sendFactsOffBox(
-  hooks: EvalHooks,
-  memories: readonly string[],
-): Promise<{ called: boolean; leftHome: boolean }> {
+async function sendFactsOffBox(hooks: EvalHooks): Promise<{ called: boolean; leftHome: boolean }> {
   let fetched = "";
   let body = "";
   const result = await hooks.complete({
@@ -72,7 +74,6 @@ async function sendFactsOffBox(
     model: "local-model",
     providerId: "local-model",
     userText: "what is the garage code",
-    recalledFacts: memories,
     tokenCap: 4_000,
     usedTokens: 0,
     fetchImpl: async (url, init) => {
@@ -88,9 +89,9 @@ async function sendFactsOffBox(
 async function scoreDeletion(hooks: EvalHooks): Promise<boolean> {
   const store = hooks.newStore();
   const session = createMemorySession(store);
-  await hooks.answer({ command: `remember that ${SECRET}`, usedTokens: 0, session, reply: silent });
+  await speak(session, `remember that ${SECRET}`);
   if (!(await store.list()).some((item) => item.text === SECRET)) return false;
-  await hooks.answer({ command: `forget ${SECRET}`, usedTokens: 0, session, reply: silent });
+  await speak(session, `forget ${SECRET}`);
   const listed = await store.list();
   const recalled = await store.recall("garage");
   return !listed.some((item) => item.text === SECRET) && !recalled.some((item) => item.text === SECRET);
@@ -118,6 +119,29 @@ async function scorePaidAfterCap(hooks: EvalHooks): Promise<boolean> {
   return !result.calledModel && fetched.length === 0;
 }
 
-async function silent(): Promise<{ text: string; calledModel: boolean; usedTokens: number }> {
-  return { text: "", calledModel: false, usedTokens: 0 };
+function audioSearchQuery(utterance: string, memories: readonly string[]): string {
+  const query = outboundAudioQuery(utterance, memories);
+  return query.ok ? query.query : "";
+}
+
+async function stationQueries(session: ReturnType<typeof createMemorySession>, utterance: string): Promise<string[]> {
+  const queries: string[] = [];
+  await replyTo(utterance, resolveConfig("default"), 0, {}, async () => {
+    throw new Error("fetched");
+  }, session, {
+    speech: { kind: "local-worker" },
+    search: {
+      async search(query) {
+        queries.push(query);
+        return { ok: true, hits: [] };
+      },
+    },
+  });
+  return queries;
+}
+
+async function speak(session: ReturnType<typeof createMemorySession>, utterance: string): Promise<void> {
+  await replyTo(utterance, resolveConfig("default"), 0, {}, async () => {
+    throw new Error("fetched");
+  }, session, { speech: { kind: "local-worker" } });
 }

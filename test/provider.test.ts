@@ -82,7 +82,6 @@ test("a local call sends the utterance and a bearer token only to that server", 
   let body = "";
   const result = await completeChat(
     input({
-      recalledFacts: ["stored-note-marker"],
       fetchImpl: async (target, init) => {
         url = target;
         const headers = new Headers(init?.headers);
@@ -104,7 +103,6 @@ test("a local call sends the utterance and a bearer token only to that server", 
   assert.match(body, /Answer briefly in English/);
   assert.equal(body.includes("tools"), false);
   assert.equal(body.includes("habit"), false);
-  assert.equal(body.includes("stored-note-marker"), false);
   assert.equal(body.includes("audio"), false);
 });
 

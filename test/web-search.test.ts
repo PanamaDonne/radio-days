@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { resolveConfig } from "../src/config.ts";
 import { replyTo } from "../src/reply.ts";
-import { openSearchSession, outboundSearchQuery, webSearchTerms } from "../src/web-search.ts";
+import { openSearchSession, outboundAudioQuery, webSearchTerms } from "../src/web-search.ts";
 
 const config = resolveConfig("default");
 const TOKEN = "search-token";
@@ -12,9 +12,11 @@ test("search terms are the user's English words and nothing else", () => {
   assert.equal(webSearchTerms("search for the capital of France"), "the capital of France");
   assert.equal(webSearchTerms("look up sourdough"), "sourdough");
   assert.equal(webSearchTerms("please search the web for bread"), "bread");
-  assert.equal(outboundSearchQuery("search for bread", ["garage code 4821"]), "bread");
-  assert.equal(outboundSearchQuery("search for garage code 4821", ["garage code 4821"]), null);
-  assert.equal(outboundSearchQuery("search", []), null);
+  assert.equal(outboundAudioQuery("play bread", ["garage code 4821"]).ok, true);
+  const protectedPlay = outboundAudioQuery("play garage code 4821", ["garage code 4821"]);
+  assert.equal(protectedPlay.ok, false);
+  const emptyPlay = outboundAudioQuery("play", []);
+  assert.equal(emptyPlay.ok, false);
 });
 
 test("SearXNG stays on the home server and the token is not spoken", async () => {

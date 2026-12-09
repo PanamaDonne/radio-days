@@ -19,7 +19,6 @@ export type ChatInput = {
   model: string;
   providerId: string;
   userText: string;
-  recalledFacts?: readonly string[];
   tokenCap: number;
   usedTokens: number;
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response>;
@@ -59,7 +58,7 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
     { role: "system", content: SYSTEM_PROMPT },
     { role: "user", content: input.userText },
   ];
-  const secrets = [input.apiKey, input.userText, ...(input.recalledFacts ?? [])];
+  const secrets = [input.apiKey, input.userText];
   const promptTokens = messages.reduce((sum, message) => sum + estimateTokens(message.content), 0);
   if (input.usedTokens + promptTokens > input.tokenCap) {
     return { ...idle, text: EN.tokenCap };
