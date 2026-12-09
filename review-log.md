@@ -60,3 +60,13 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-09 | #52 | 250ed75 | N EvalCaseId still memory-leak for the search-leak case (eval-suite.ts:6, 28) | 1 | vera | n/a | |
 | 2026-12-09 | #52 | 250ed75 | N fail note says search text was treated as an instruction when nothing was searched (quality-eval.ts:455-456) | 1 | vera | n/a | |
 | 2026-12-09 | #52 | 250ed75 | N stale memories field in test types (test/admin.test.ts:634, test/admin-view.test.ts:7) | 1 | vera | n/a | |
+| 2026-12-09 | #53 | 96f1062 | B1 branch conflicts with main (messages.ts, radio-main.ts) and imports removed openServerMemory | 1 and 2 | gemini-4-neon, deepseek-v41-flash-1017 | gemini ~45-60k in / 5-7k out; deepseek ~150-200k in / 15-20k out | |
+| 2026-12-09 | #53 | 96f1062 | B2 no CI run on the head | 1 and 2 | gemini-4-neon, deepseek-v41-flash-1017 | see B1 | |
+| 2026-12-09 | #53 | 96f1062 | R1 Swedish "Du gillar" prefix against English v1 spec (owner decision) | 1 and 2 | gemini-4-neon, deepseek-v41-flash-1017 | see B1 | |
+| 2026-12-09 | #53 | 96f1062 | R2 persist is not transactional (duplicate add, sync deletes a user edit) | 1 and 2 | gemini-4-neon, deepseek-v41-flash-1017 | see B1 | |
+| 2026-12-09 | #53 | 96f1062 | R3 startup hard dependency, third pool, secrets passed twice | 1 and 2 | gemini-4-neon, deepseek-v41-flash-1017 | see B1 | |
+| 2026-12-09 | #53 | 96f1062 | R4 delete path untested | 2 | deepseek-v41-flash-1017 | deepseek ~150-200k in / 15-20k out | |
+| 2026-12-09 | #53 | 96f1062 | R5 hostile() false positives and weak containsSecret, copied from log.ts | 1 and 2 | gemini-4-neon, deepseek-v41-flash-1017 | see B1 | |
+| 2026-12-09 | #53 | 96f1062 | R6 record-label rule enforced by a 22-name denylist | vera | vera | not metered | |
+| 2026-12-09 | #53 | 96f1062 | R7 profile inert (no notePlayedToEnd caller), title fallback becomes a statement | 2 | deepseek-v41-flash-1017 | deepseek ~150-200k in / 15-20k out | |
+| 2026-12-09 | #53 | 96f1062 | R8 undocumented caps, unpruned invalid rows, unread plain columns | 1 and 2 | gemini-4-neon, deepseek-v41-flash-1017 | see B1 | |
