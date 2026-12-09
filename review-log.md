@@ -70,3 +70,11 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-09 | #53 | 96f1062 | R6 record-label rule enforced by a 22-name denylist | vera | vera | not metered | |
 | 2026-12-09 | #53 | 96f1062 | R7 profile inert (no notePlayedToEnd caller), title fallback becomes a statement | 2 | deepseek-v41-flash-1017 | deepseek ~150-200k in / 15-20k out | |
 | 2026-12-09 | #53 | 96f1062 | R8 undocumented caps, unpruned invalid rows, unread plain columns | 1 and 2 | gemini-4-neon, deepseek-v41-flash-1017 | see B1 | |
+| 2026-12-09 | #54 | a1ced31 | R1 README.md:73 and SPEC.md:174 describe Spotify playback the PR always refuses (spotify-app.ts:32-38, playback.ts:127); DeepSeek called it a blocker, downgraded: main has no Spotify code | 2 | deepseek-v41-flash-1017 | deepseek ~180-240k in / 15-20k out (self-est.) | |
+| 2026-12-09 | #54 | a1ced31 | R2 real spawn path untested, env: childEnv -> process.env keeps all tests green (spotify-app.ts:70, test/playback.test.ts:265-289, test/worker-env.test.ts:111-122) | 1 and 2 | gemini-4-neon, deepseek-v41-flash-1017 | gemini ~55-75k in / 5-7k out (self-est.); deepseek see R1 | |
+| 2026-12-09 | #54 | a1ced31 | R3 contextFrom hands raw process.env to every module (playback.ts:99) | 1 | gemini-4-neon | gemini ~55-75k in / 5-7k out (self-est.) | |
+| 2026-12-09 | #54 | a1ced31 | R4 raw utterance passed to SpotifyApp.play and module text spoken unclipped (playback.ts:129, :139, spotify-app.ts:12) | 1 and 2 | gemini-4-neon, deepseek-v41-flash-1017 | see R2 | |
+| 2026-12-09 | #54 | a1ced31 | R5 module that throws rejects out of playRequest with a raw message (playback.ts:78-80) | 1 | gemini-4-neon | see R3 | |
+| 2026-12-09 | #54 | a1ced31 | R6 "start X on Spotify" and "play Weather Report on Spotify" skip playRequest (music-request.ts:2-5; pre-existing, unchanged by PR) | 1 | gemini-4-neon | see R3 | |
+| 2026-12-09 | #54 | a1ced31 | N probe error or timeout spoken as "Spotify is not running." (spotify-app.ts:48-49, :71, playback.ts:118-124) | 2 | deepseek-v41-flash-1017 | see R1 | |
+| 2026-12-09 | #54 | a1ced31 | N env filtered twice (spotify-app.ts:46, :58) | 1 and 2 | gemini-4-neon, deepseek-v41-flash-1017 | see R2 | |
