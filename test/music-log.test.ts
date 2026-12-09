@@ -601,7 +601,7 @@ test("the opened music log refuses a title that is an env secret", async () => {
 
 test("a station the user asked for logs the request and the playback, without the utterance or the stream", async () => {
   const log = createMusicLog({ now: () => WHEN });
-  const heard = await replyTo(`turn on P1 ${PHRASE}`, config, 3, searchEnv, stationFetch("P1", "Sveriges Radio"), null, {
+  const heard = await replyTo(`turn on P1 ${PHRASE}`, config, 3, searchEnv, stationFetch("P1", "Sveriges Radio"), {
     lookupHost: publicLookup,
     musicLog: log,
   });
@@ -622,7 +622,7 @@ test("a station the user asked for logs the request and the playback, without th
   assert.equal(stored.includes("https://"), false);
 
   const hostile = createMusicLog({ now: () => WHEN, secrets: ["secret-db"] });
-  const stillPlayed = await replyTo("turn on P1", config, 0, searchEnv, stationFetch("P1", "https://user:secret-db@evil.example/live"), null, {
+  const stillPlayed = await replyTo("turn on P1", config, 0, searchEnv, stationFetch("P1", "https://user:secret-db@evil.example/live"), {
     lookupHost: publicLookup,
     musicLog: hostile,
   });
@@ -636,7 +636,7 @@ test("a station the user asked for logs the request and the playback, without th
   assert.equal(JSON.stringify(kept).includes("evil.example"), false);
 
   const unnamed = createMusicLog({ secrets: ["secret-db-password"] });
-  const unnamedPlay = await replyTo("turn on P1", config, 0, searchEnv, stationFetch("secret-db-password", ""), null, {
+  const unnamedPlay = await replyTo("turn on P1", config, 0, searchEnv, stationFetch("secret-db-password", ""), {
     lookupHost: publicLookup,
     musicLog: unnamed,
   });
@@ -644,7 +644,7 @@ test("a station the user asked for logs the request and the playback, without th
   assert.deepEqual(await unnamed.list(), []);
 
   const missed = createMusicLog();
-  const failed = await replyTo(`turn on P1 ${PHRASE}`, config, 0, searchEnv, async () => Response.json({ results: [] }), null, {
+  const failed = await replyTo(`turn on P1 ${PHRASE}`, config, 0, searchEnv, async () => Response.json({ results: [] }), {
     lookupHost: publicLookup,
     musicLog: missed,
   });
@@ -655,7 +655,7 @@ test("a station the user asked for logs the request and the playback, without th
 
 test("a station that starts is not marked liked", async () => {
   const log = createMusicLog({ now: () => WHEN });
-  const heard = await replyTo("turn on P1", config, 0, searchEnv, stationFetch("P1", "Sveriges Radio"), null, {
+  const heard = await replyTo("turn on P1", config, 0, searchEnv, stationFetch("P1", "Sveriges Radio"), {
     lookupHost: publicLookup,
     musicLog: log,
   });
@@ -671,7 +671,7 @@ test("a station that starts is not marked liked", async () => {
 test("the house completer writes a requested station into the same log", async () => {
   const log = createMusicLog({ now: () => WHEN });
   const dir = mkdtempSync(join(tmpdir(), "radio-days-music-"));
-  const complete = houseCompleter(config, searchEnv, null, dir, stationFetch("P1", "Sveriges Radio"), publicLookup, log);
+  const complete = houseCompleter(config, searchEnv, dir, stationFetch("P1", "Sveriges Radio"), publicLookup, log);
   const heard = await complete(`play P1 ${PHRASE}`, 0);
   assert.equal(heard.stationUrl, STREAM);
   const events = await log.list();

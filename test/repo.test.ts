@@ -371,7 +371,6 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(agent, "\u201cI don\u2019t like this\u201d forgets only that song.");
   says(agent, "There is no avoid list.");
   says(agent, "\u201cWhat is my music taste?\u201d reads the taste profile aloud.");
-  says(agent, "Voice commands change the taste profile.");
   says(agent, "The user\u2019s own edits win over anything learned from the event log.");
   says(agent, "A deleted claim is never learned again.");
   says(agent, "A nightly job proposes new taste claims.");
@@ -519,7 +518,6 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
     says(copy, "\u201cI don\u2019t like this\u201d forgets only that song.");
     says(copy, "There is no avoid list.");
     says(copy, "\u201cWhat is my music taste?\u201d reads the taste profile aloud.");
-    says(copy, "Voice commands change the taste profile.");
     says(copy, "The user\u2019s own edits win over anything learned from the event log.");
     says(copy, "A deleted claim is never learned again.");
     says(copy, "The radio asks before it saves a new pattern.");

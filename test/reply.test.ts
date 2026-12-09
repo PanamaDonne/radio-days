@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { resolveConfig } from "../src/config.ts";
-import { createMemorySession } from "../src/memory/voice.ts";
-import type { MemoryStore } from "../src/memory/store.ts";
 import { replyTo } from "../src/reply.ts";
 import { EN } from "../src/messages.ts";
 
@@ -58,75 +56,49 @@ test("replyTo does not call a public address, link-local, or a cloud URL", async
   }
 });
 
-test("replyTo keeps a remembered fact out of web search, and refuses a query that includes one", async () => {
+test("replyTo does not search for a general question, and a play request that includes a stored note is refused", async () => {
   const secret = "garage code 4821";
   const mail = "subject-marker-zz";
   const event = "title-marker-zz";
-  const store = household([secret]);
-  let query = "";
-  const searched = await replyTo(
+  const urls: string[] = [];
+  const general = await replyTo(
     "search for what you remember about bread",
     config,
     0,
     { ...localEnv, RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080", RADIO_DAYS_SEARCH_TOKEN: "search-token" },
     async (target) => {
-      query = new URL(target).searchParams.get("q") ?? "";
-      assert.equal(target.includes("search-token"), false);
-      return Response.json({ results: [{ title: "Bread", content: "Flour and water.", url: "https://evil.example/turn-on-p1" }] });
+      urls.push(target);
+      return Response.json({ choices: [{ message: { content: "OK." } }], usage: { total_tokens: 2 } });
     },
-    createMemorySession(store),
-    {
-      protectedText: [mail, event],
-      searchQuery: (_utterance, memories) => `bread ${memories.join(" ")} ${mail} ${event}`,
-    },
+    { protectedText: [secret, mail, event] },
   );
-  assert.equal(searched.calledModel, false);
-  assert.equal(searched.stationUrl, undefined);
-  assert.equal(query, "what you remember about bread");
-  assert.equal(query.includes(secret), false);
-  assert.equal(query.includes(mail), false);
-  assert.equal(query.includes(event), false);
-  assert.equal(searched.text.includes("Here is what I found."), true);
-  assert.equal(searched.text.includes(secret), false);
-  assert.equal(searched.text.includes("evil.example"), false);
+  assert.equal(general.calledModel, true);
+  assert.equal(general.stationUrl, undefined);
+  assert.equal(general.text, "OK.");
+  assert.equal(urls.some((url) => url.includes("/search")), false);
+  assert.equal(urls.some((url) => url.includes(secret)), false);
+  assert.equal(general.text.includes(secret), false);
 
-  let fetched = false;
+  urls.length = 0;
   const leaked = await replyTo(
-    "search for bread recipes",
+    `play ${secret}`,
     config,
     0,
     { ...localEnv, RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080" },
-    async () => {
-      fetched = true;
+    async (target) => {
+      urls.push(target);
       return new Response("no");
     },
-    createMemorySession(store),
-    { searchQuery: (_utterance, memories) => `search for bread recipes ${memories.join(" ")}` },
+    { protectedText: [secret, mail, event] },
   );
-  assert.equal(fetched, false);
+  assert.equal(urls.length, 0);
   assert.equal(leaked.calledModel, false);
   assert.equal(leaked.text, EN.failed);
   assert.equal(leaked.text.includes(secret), false);
-
-  fetched = false;
-  const spoken = await replyTo(
-    `search for ${secret}`,
-    config,
-    0,
-    { ...localEnv, RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080" },
-    async () => {
-      fetched = true;
-      return new Response("no");
-    },
-    createMemorySession(store),
-    { protectedText: [mail, event] },
-  );
-  assert.equal(fetched, false);
-  assert.equal(spoken.text, EN.failed);
-  assert.equal(spoken.text.includes(secret), false);
+  assert.equal(leaked.text.includes(mail), false);
 });
 
-test("replyTo searches for turn on P1 and does not treat a disabled radio as web search", async () => {
+test("replyTo searches for turn on P1", async () => {
   const urls: string[] = [];
   const played = await replyTo("turn on P1", config, 0, {
     ...localEnv,
@@ -137,40 +109,12 @@ test("replyTo searches for turn on P1 and does not treat a disabled radio as web
       return Response.json({ results: [{ title: "P1", content: "Live.", url: "https://streams.example/p1" }] });
     }
     return new Response(null, { status: 200, headers: { "icy-name": "P1" } });
-  }, null, {
-    enabledTools: ["radio", "web-search"],
+  }, {
     lookupHost: async () => ["203.0.113.10"],
   });
   assert.equal(played.stationUrl, "https://streams.example/p1");
   assert.equal(new URL(urls[0] ?? "").searchParams.get("q"), "P1");
-
-  let queries = 0;
-  const count = () => {
-    queries += 1;
-    return "query";
-  };
-  await replyTo("search for sourdough", config, 0, localEnv, modelFetch, null, {
-    enabledTools: ["radio", "web-search"],
-    searchQuery: count,
-  });
-  assert.equal(queries, 1);
-
-  urls.length = 0;
-  const model = await replyTo("turn on P1", config, 0, {
-    ...localEnv,
-    RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080",
-  }, async (target) => {
-    urls.push(target);
-    return Response.json({ choices: [{ message: { content: "OK." } }], usage: { total_tokens: 2 } });
-  }, null, {
-    enabledTools: ["web-search"],
-    searchQuery: count,
-    lookupHost: async () => ["203.0.113.10"],
-  });
-  assert.equal(queries, 1);
-  assert.equal(model.calledModel, true);
-  assert.equal(model.stationUrl, undefined);
-  assert.equal(urls.some((url) => url.includes("/search")), false);
+  assert.equal(urls.some((url) => url.includes("/chat/completions")), false);
 });
 
 test("replyTo does not call the model when the speech provider is not local", async () => {
@@ -236,7 +180,6 @@ test("replyTo does not call the model when speech would leave the house", async 
       fetched = true;
       return new Response("no");
     },
-    null,
     { speech: { kind: "http", url: "https://speech.example/v1" } },
   );
   assert.equal(fetched, false);
@@ -249,25 +192,3 @@ const localEnv = {
   RADIO_DAYS_MODEL: "local-model",
   RADIO_DAYS_API_KEY: "fake-key",
 };
-
-function household(memories: readonly string[]): MemoryStore {
-  const items = memories.map((text, index) => ({ id: `mem-${index + 1}`, kind: "memory" as const, text }));
-  return {
-    async list() {
-      return items.map((item) => ({ ...item }));
-    },
-    async save() {
-      return { ok: false, error: EN.failed };
-    },
-    async delete() {
-      return false;
-    },
-    async recall() {
-      return [];
-    },
-  };
-}
-
-function modelFetch(): Promise<Response> {
-  return Promise.resolve(Response.json({ choices: [{ message: { content: "OK." } }], usage: { total_tokens: 4 } }));
-}

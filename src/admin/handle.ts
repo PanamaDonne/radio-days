@@ -1,6 +1,3 @@
-import { randomUUID } from "node:crypto";
-
-import { applyStoredMemory, type MemoryStore } from "../memory/store.ts";
 import { EN } from "../messages.ts";
 import { scrubError } from "../secrets.ts";
 import { adminRequestAllowed, funnelFromEnv, parseAdminHostNames } from "./bind.ts";
@@ -20,9 +17,7 @@ export type AdminRuntime = {
   serveStatus: () => Promise<unknown>;
   sessions: Map<string, Session>;
   pendingCsrf: Map<string, number>;
-  newId: (prefix: string) => string;
-  memory?: MemoryStore;
-  openMemory?: () => Promise<MemoryStore | null>;
+  clearNotes?: () => Promise<void>;
 };
 
 export type AdminRequest = {
@@ -45,9 +40,7 @@ export function createAdminRuntime(input: {
   now: () => number;
   whois: (peer: string) => Promise<unknown>;
   serveStatus: () => Promise<unknown>;
-  newId?: (prefix: string) => string;
-  memory?: MemoryStore;
-  openMemory?: () => Promise<MemoryStore | null>;
+  clearNotes?: () => Promise<void>;
 }): AdminRuntime {
   return {
     env: input.env,
@@ -58,9 +51,7 @@ export function createAdminRuntime(input: {
     serveStatus: input.serveStatus,
     sessions: new Map(),
     pendingCsrf: new Map(),
-    newId: input.newId ?? ((prefix) => `${prefix}_${randomUUID()}`),
-    ...(input.memory === undefined ? {} : { memory: input.memory }),
-    ...(input.openMemory === undefined ? {} : { openMemory: input.openMemory }),
+    ...(input.clearNotes === undefined ? {} : { clearNotes: input.clearNotes }),
   };
 }
 
@@ -121,18 +112,11 @@ async function changeState(request: AdminRequest, runtime: AdminRuntime, body: R
   const session = requireSession(request, runtime);
   if (!session.ok) return session.response;
   const key = dataKeyFromEnv(runtime.env);
-  const current = loadAdminState(runtime.dataDir, key);
-  const memory = await activeMemory(runtime);
-  if (memory !== undefined && isMemoryAction(body.action)) {
-    const applied = await applyStoredMemory(memory, body);
-    if (!applied.ok) return json(400, { error: applied.error });
-    return json(200, signedInBody(session.session, await overlayMemory(current, memory)));
-  }
-  const applied = applyAdminAction(current, body, runtime.newId, hashPairingKey);
+  const current = await visibleState(runtime, loadAdminState(runtime.dataDir, key));
+  const applied = applyAdminAction(current, body, hashPairingKey);
   if (!applied.ok) return json(400, { error: applied.error });
   saveAdminState(runtime.dataDir, key, applied.state);
-  const view = memory === undefined ? applied.state : await overlayMemory(applied.state, memory);
-  return json(200, signedInBody(session.session, view));
+  return json(200, signedInBody(session.session, applied.state));
 }
 
 function signOut(request: AdminRequest, runtime: AdminRuntime): AdminResponse {
@@ -223,30 +207,9 @@ function json(status: number, body: unknown, cookies: string[] = []): AdminRespo
   return { status, cookies, body };
 }
 
-async function activeMemory(runtime: AdminRuntime): Promise<MemoryStore | undefined> {
-  if (runtime.memory !== undefined) return runtime.memory;
-  if (runtime.openMemory === undefined) return undefined;
-  const opened = await runtime.openMemory();
-  return opened ?? undefined;
-}
-
 async function visibleState(runtime: AdminRuntime, state: AdminState): Promise<AdminState> {
-  const memory = await activeMemory(runtime);
-  if (memory === undefined) return state;
-  return overlayMemory(state, memory);
-}
-
-async function overlayMemory(state: AdminState, memory: MemoryStore): Promise<AdminState> {
-  const items = await memory.list();
-  return {
-    ...state,
-    memories: items.filter((item) => item.kind === "memory").map((item) => ({ id: item.id, text: item.text })),
-    habits: items.filter((item) => item.kind === "habit").map((item) => ({ id: item.id, text: item.text })),
-  };
-}
-
-function isMemoryAction(action: unknown): boolean {
-  return action === "save-memory" || action === "delete-memory" || action === "save-habit" || action === "delete-habit";
+  if (runtime.clearNotes !== undefined) await runtime.clearNotes();
+  return state;
 }
 
 function publicError(error: unknown, secrets: readonly string[]): string {

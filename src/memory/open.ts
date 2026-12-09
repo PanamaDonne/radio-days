@@ -5,8 +5,7 @@ import { ADMIN } from "../admin/errors.ts";
 import { hostNeedsResolution, resolvedAddressesAreLocal } from "../local-url.ts";
 import { EN } from "../messages.ts";
 import { databaseSecrets, postgresQuery } from "./pg.ts";
-import { createPostgresMemoryStore, databaseUrlIsLocal, ensureMemorySchema, type MemoryStore, type SqlQuery } from "./store.ts";
-import { createMemorySession, type MemoryLogLine, type MemorySession } from "./voice.ts";
+import { databaseUrlIsLocal, ensureMemorySchema, type SqlQuery } from "./store.ts";
 
 async function defaultLookup(hostname: string): Promise<readonly string[]> {
   const records = await lookup(hostname, { all: true, verbatim: true });
@@ -42,41 +41,29 @@ export async function openLocalDatabase(
   return { query: connect(raw.trim()), key, secrets: databaseSecrets(raw) };
 }
 
-export async function openMemoryStore(
+export async function clearStoredNotes(
   env: NodeJS.ProcessEnv,
   connect: (connectionString: string) => SqlQuery = postgresQuery,
   lookupHost: (hostname: string) => Promise<readonly string[]> = defaultLookup,
-): Promise<MemoryStore | null> {
+): Promise<void> {
   const opened = await openLocalDatabase(env, connect, lookupHost);
-  if (opened === null) return null;
+  if (opened === null) return;
   await ensureMemorySchema(opened.query);
-  return createPostgresMemoryStore(opened.query, opened.key);
 }
 
-export function memoryLoader(
+export function noteClearer(
   env: NodeJS.ProcessEnv,
   connect?: (connectionString: string) => SqlQuery,
   lookupHost?: (hostname: string) => Promise<readonly string[]>,
-): () => Promise<MemoryStore | null> {
-  let pending: Promise<MemoryStore | null> | null = null;
+): () => Promise<void> {
+  let pending: Promise<void> | null = null;
   return () => {
     if (pending === null) {
-      pending = openMemoryStore(env, connect, lookupHost).catch((error: unknown) => {
+      pending = clearStoredNotes(env, connect, lookupHost).catch((error: unknown) => {
         pending = null;
         throw error;
       });
     }
     return pending;
   };
-}
-
-export async function openServerMemory(
-  env: NodeJS.ProcessEnv,
-  connect?: (connectionString: string) => SqlQuery,
-  log?: (line: MemoryLogLine) => void,
-  lookupHost?: (hostname: string) => Promise<readonly string[]>,
-): Promise<MemorySession | null> {
-  const store = await openMemoryStore(env, connect, lookupHost);
-  if (store === null) return null;
-  return createMemorySession(store, log);
 }

@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { resolve } from "node:path";
 import { parse, type UrlWithParsedQuery } from "node:url";
 
-import { memoryLoader } from "../memory/open.ts";
+import { noteClearer } from "../memory/open.ts";
 import { adminBindAllowed } from "./bind.ts";
 import { ADMIN } from "./errors.ts";
 import { createAdminRuntime, handleAdmin, type AdminRequest, type AdminResponse, type AdminRuntime } from "./handle.ts";
@@ -31,7 +31,7 @@ export function createProductionRuntime(env: NodeJS.ProcessEnv, adminPort: numbe
     now: () => Date.now(),
     whois: (peer) => tailscaleWhois(peer, env),
     serveStatus: () => tailscaleServeStatus(env),
-    openMemory: memoryLoader(env),
+    clearNotes: noteClearer(env),
   });
 }
 
