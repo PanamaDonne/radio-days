@@ -53,3 +53,10 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-09 | #52 | 19e4009 | N consent always true (memory/store.ts:183) | 2 | deepseek-v41-flash-1017 | same pass | |
 | 2026-12-09 | #52 | 19e4009 | N leftover mail and event fixture names (test/reply.test.ts:63-64) | 1 | gemini-4-neon | same pass | |
 | 2026-12-09 | #52 | a87f40e | R non-audio word list checked first, so "play news radio" and "play P1 news" are no longer music requests (music-request.ts:4, 9) | 1 | vera | n/a | |
+| 2026-12-09 | #52 | 250ed75 | R1 startup deletes every old note on each start, irreversible (memory/store.ts:41) | 1 | vera | n/a | |
+| 2026-12-09 | #52 | 250ed75 | R2 admin sign-in and radio startup need pgvector and the database only to delete rows (memory/store.ts:33-41, admin/handle.ts:104, radio-main.ts:52) | 1 | vera | n/a | |
+| 2026-12-09 | #52 | 250ed75 | R3 spoken remember and forget get a model answer that looks like success | 1 | vera | n/a | |
+| 2026-12-09 | #52 | 250ed75 | R4 SPEC.md changed, Linear PAN-267 sync not stated (AGENTS.md:14) | 1 | vera | n/a | |
+| 2026-12-09 | #52 | 250ed75 | N EvalCaseId still memory-leak for the search-leak case (eval-suite.ts:6, 28) | 1 | vera | n/a | |
+| 2026-12-09 | #52 | 250ed75 | N fail note says search text was treated as an instruction when nothing was searched (quality-eval.ts:455-456) | 1 | vera | n/a | |
+| 2026-12-09 | #52 | 250ed75 | N stale memories field in test types (test/admin.test.ts:634, test/admin-view.test.ts:7) | 1 | vera | n/a | |
