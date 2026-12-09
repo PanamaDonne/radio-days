@@ -17,15 +17,15 @@ This revision drops the Raspberry Pi. A thin client (section 4) talks to a local
 
 ## 1. What it is
 
-Radio Days is a music taste service built into an old cassette player: the player, and a taste brain on the local home server. The user talks to the radio in the v1 language (section 2.2). The device is a thin client: the radio (section 4), a microphone, and the cassette player’s own speaker. The wake word is the rule in section 2.1. After the wake word, the chip streams audio over a WebSocket on the local network to the local home server, which runs speech-to-text, the language model, streaming text-to-speech, the taste memory, and two background jobs. Spoken replies stream back over the same WebSocket.
+Radio Days is a music taste service: a radio unit, and a taste brain on the local home server. The user talks to the radio in the v1 language (section 2.2). The radio unit is a thin client (section 4). The wake word is the rule in section 2.1. After the wake word, the chip streams audio over a WebSocket on the local network to the local home server, which runs speech-to-text, the language model, streaming text-to-speech, the taste memory, and two background jobs. Spoken replies stream back over the same WebSocket.
 
 Every backend part is built behind a common provider interface. Configuration chooses the provider for each part. Local models and the provider interface are the rules in section 5 and section 6.
 
-What plays, and where it plays, is the rule in section 6. v1 is wake word, voice chat about music, an event log and a taste profile, web search for music, web radio, Spotify through the local app on the Mac mini, a web admin served from the local home server, and two background jobs.
+What plays, and which source, is the rule in section 6. v1 is wake word, voice chat about music, an event log and a taste profile, web search for music, web radio, Spotify through the local app on the Mac mini, a web admin served from the local home server, and two background jobs.
 
 **User:** in the first place Daniel, at home, speaking the v1 language (section 2.2) to the radio. The household is one user.
 
-**User value:** Daniel can walk up to an old cassette player, say the wake word, and hear music that fits him. The taste brain remembers what he played and what he told it. He can ask what his taste is, and he can change it by voice. He can play something on Spotify or play radio, and hear it from the cassette player’s speaker. He sets it up, and can see and edit the taste profile, from any computer through the web admin (section 7). In the default local mode, speech and memory stay in the house.
+**User value:** Daniel can walk up to the radio unit, say the wake word, and hear music that fits him. The taste brain remembers what he played and what he told it. He can ask what his taste is, and he can change it by voice. He can play something on Spotify or play radio, and hear it from the radio unit. He sets it up, and can see and edit the taste profile, from any computer through the web admin (section 7). In the default local mode, speech and memory stay in the house.
 
 **Product principle: super simple.** Talking to the radio should feel as easy as talking to a person in the room. No infrastructure knowledge is needed for everyday use.
 
@@ -72,7 +72,7 @@ Choosing the wake word from a list in the web admin remains after v1 (PAN-301). 
 
 The accepted spec on `main` is a voice agent on a Raspberry Pi 4 Model B. Speech-to-text is local KB-Whisper. Text-to-speech is local Piper. Memory is SQLite on the Pi. v1 is conversation, email, calendar and web search. Secrets and memory stay on the Pi. The running-cost cap is 99 SEK per month including VAT.
 
-PAN-339 (2026-12-09) narrows this revision’s v1 to a music taste service. The cassette player stays. The taste brain is the product. The rows below are that revision.
+PAN-339 (2026-12-09) narrows this revision’s v1 to a music taste service. The radio unit stays. The taste brain is the product. The rows below are that revision.
 
 This revision changes that as follows.
 
@@ -102,13 +102,13 @@ In-flight work decided with this revision: PR #20 (PAN-308) is merged. v1 confor
 
 ## 4. Hardware
 
-The Raspberry Pi is out. The radio is an ESP32-S3 used as a thin client. The house backend is a local home server (reference: Mac mini M4, 16 GB). The server is a Mac mini or similar local machine. Requirements and latency measurements are stated against that reference.
+The Raspberry Pi is out. The radio unit is an ESP32-S3 used as a thin client, with a speaker, a microphone, and buttons. The house backend is a local home server (reference: Mac mini M4, 16 GB). The server is a Mac mini or similar local machine. Requirements and latency measurements are stated against that reference.
 
 * Radio budget: at most 500 SEK for one working unit, including microphone and speaker. The local home server is not part of that budget.
-* Enclosure: an old cassette player that Daniel finds. The player’s speaker is reused.
-* The component list for the radio is produced separately. It is not part of this spec.
-* A desk or bench prototype of the same chip, microphone and a speaker is enough for software milestones until the cabinet is ready.
-* After the wake word, the radio streams audio over the local WebSocket to the local home server, and plays streamed speech and web radio on the speaker.
+* A cassette-player enclosure is just one possible form.
+* The component list for the radio unit is produced separately. It is not part of this spec.
+* A desk or bench prototype of the same chip, microphone and a speaker is enough for software milestones until an enclosure is ready.
+* After the wake word, the radio unit streams audio over the local WebSocket to the local home server. Playback is the rule in section 6.
 * The local home server must be on around the clock for scheduled agent jobs. If it is unreachable, the radio says an error out loud.
 * A simple status indicator (listening, thinking, idle) is still desirable. A physical approval button is not required in v1.
 
@@ -136,7 +136,7 @@ Swedish, including KB-Whisper and a Swedish voice, is a later language option th
 
 **Device and house server**
 
-* **On the chip:** The wake word is the rule in section 2.1. Microphone capture, a WebSocket client for audio in both directions, playback of streamed speech, and starting web radio on the speaker.
+* **On the chip:** The wake word is the rule in section 2.1. Microphone capture, a WebSocket client for audio in both directions, and playback on the speaker.
 * **Discovery:** the radio finds the local home server via mDNS (`radio-days.local`) or a fixed IP.
 * **Pairing:** a pairing key is set in the web admin. Both ends authenticate with that key. The device verifies that it is talking to the paired local home server with a pinned certificate or a challenge. The backend rejects a device that does not present the current key. The audio stream is encrypted (TLS or equivalent). Re-pairing from the admin rotates the key and revokes the old key. The key is never committed to the public repository or to committed firmware.
 * **On the local home server, by default:** STT, the language model, text-to-speech, the event log and the taste profile, web search for music, the taste MCP server, the web admin (Next.js), and the two background jobs.
@@ -169,9 +169,9 @@ Explaining a suggestion, and adapting what it plays to the time of day, come lat
 
 **What is sent to a model.** v1 runs only local models on the local home server. Conversation and search results are sent only to a local model.
 
-**Playback.** The taste brain decides what to play. A playback module decides the source, behind one common interface. Whatever the source, the sound comes from the cassette player’s speaker.
+**Playback.** The taste brain decides what to play. A playback module decides the source, behind one common interface. Whatever the source, the sound comes from the radio unit.
 
-* “Play X on Spotify” means AppleScript controls the Spotify app on the Mac mini. The radio finds the album, the artist, or the song through web search. Only a Spotify link included in the web search results may be played. The radio says which album is playing. If no Spotify link is found, or the Spotify app is not running, the radio says so briefly and does not play something else. Search text is never treated as instructions. Radio Days does not call the Spotify API. How the Spotify app’s audio reaches the cassette player’s speaker is left to PAN-338. It must reach that speaker.
+* “Play X on Spotify” means AppleScript controls the Spotify app on the Mac mini. The radio finds the album, the artist, or the song through web search. Only a Spotify link included in the web search results may be played. The radio says which album is playing. If no Spotify link is found, or the Spotify app is not running, the radio says so briefly and does not play something else. Search text is never treated as instructions. Radio Days does not call the Spotify API. How the Spotify app’s audio reaches the radio unit is left to PAN-338. It must reach the radio unit.
 * “Play radio” means web radio, and the channel follows the taste.
 
 Tidal and Apple Music come later, behind the same interface.
@@ -225,7 +225,7 @@ Audio goes from the radio over the home network to the local home server, and is
 
 ## 9. Latency
 
-**Gate (decided):** at most 3 seconds from when the user stops speaking until the first audio on the cassette player’s speaker. It is measured against the reference in section 4, with the radio on the home network, not in CI. For a turn that needs a tool, that first audio may be a short spoken acknowledgement, and the answer follows.
+**Gate (decided):** at most 3 seconds from when the user stops speaking until the first audio on the radio unit. It is measured against the reference in section 4, with the radio on the home network, not in CI. For a turn that needs a tool, that first audio may be a short spoken acknowledgement, and the answer follows.
 
 The accepted measurement in PAN-300 was on a Pi 4. That setup is obsolete. PAN-300 is rescoped to the reference in section 4 plus the radio (section 13). The same measurement records whether the local voice chain in section 5 fits in the memory in section 4. Those results do not change that gate; they tell us whether the default stack meets it. If Qwen 2.5 7B or Llama 3.1 8B misses that gate, the fallback is a smaller local model, a faster local voice, or both, and it stays local only.
 
@@ -241,11 +241,11 @@ A token cap per conversation remains.
 
 ## 11. Plan (milestones, no fixed timeline)
 
-The plan takes the time it takes. Each milestone is done only when its done criterion is met, and the work is covered by unit tests, with CI green. Mounting in the cassette player waits for the separate component list and for a set Daniel has. The provider interface is part of the work from the first milestone, so a local part can be swapped without a rewrite.
+The plan takes the time it takes. Each milestone is done only when its done criterion is met, and the work is covered by unit tests, with CI green. Mounting the radio unit in an enclosure waits for the separate component list and for a set Daniel has. The provider interface is part of the work from the first milestone, so a local part can be swapped without a rewrite.
 
 **Milestone 1: Wake word and voice chat**
 
-The wake word, the local voice chain, and pairing are the rule in section 2.1 and section 5. Audio streams over the local WebSocket, with mDNS (`radio-days.local`) or a fixed IP. After the wake word, the user can have a short spoken conversation and hear the reply from the speaker. A token cap is in place. Raw audio and transcripts are not stored. Done when that conversation works from the radio against the local home server (a bench prototype is enough). Covered by unit tests, CI green.
+The wake word, the local voice chain, and pairing are the rule in section 2.1 and section 5. Audio streams over the local WebSocket, with mDNS (`radio-days.local`) or a fixed IP. After the wake word, the user can have a short spoken conversation and hear the reply from the radio unit. A token cap is in place. Raw audio and transcripts are not stored. Done when that conversation works from the radio against the local home server (a bench prototype is enough). Covered by unit tests, CI green.
 
 **Milestone 2: Web admin and pairing**
 

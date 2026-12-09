@@ -1,6 +1,6 @@
 # Radio Days
 
-Radio Days is a music taste service: an old cassette player plus a taste brain. An ESP32-S3 talks to a local home server. The spec is [SPEC.md](SPEC.md) (v2.1). v1 is English.
+Radio Days is a music taste service: a radio unit plus a taste brain. The radio unit is an ESP32-S3 with a speaker, a microphone, and buttons. A cassette-player enclosure is just one possible form. It talks to a local home server. The spec is [SPEC.md](SPEC.md) (v2.1). v1 is English.
 
 The taste brain keeps an event log and a taste profile, and it may act on them on its own. A nightly job proposes new taste claims and never changes Daniel’s own edits. The radio asks before it saves a new pattern. It watches new releases from liked artists and finds web radio channels that fit, only through web search and web radio. The taste brain decides what plays. A playback module decides the source. Details are in [SPEC.md](SPEC.md).
 
@@ -8,7 +8,7 @@ The Laget Bots team engine is shut down. The repo keeps TypeScript, CI, secret s
 
 ## Milestone 1
 
-The code follows spec v2.1. The radio is an ESP32-S3 thin client, and the house backend is a local home server (reference: Mac mini M4). v1 talks only to models on that server. No speech or conversation leaves the home, and nothing in v1 costs per call.
+The code follows spec v2.1. The radio unit is an ESP32-S3 thin client, and the house backend is a local home server (reference: Mac mini M4). v1 talks only to models on that server. No speech or conversation leaves the home, and nothing in v1 costs per call.
 
 The ESP32-S3 is not required to try a conversation. On the Mac, the speaker stands in for the device and uses the same WebSocket the chip will use later. A Mac mini has no built-in microphone, so the selected input has to be a USB microphone.
 
@@ -70,7 +70,7 @@ The taste brain keeps two layers in Postgres with pgvector on the local home ser
 
 Say “play” an album, an artist, or a song, or “play radio”. The house server asks own SearXNG at `RADIO_DAYS_SEARCH_URL` for music. It does not answer a general question. The search address in `RADIO_DAYS_SEARCH_URL` must be loopback or the home LAN. An https cloud URL or a public IP is refused and is not called. A name such as localhost or a .local name is used only when every address it resolves to is loopback or on the home LAN. A redirect is not followed. Set `RADIO_DAYS_SEARCH_TOKEN` when that server expects a bearer token. On the home LAN the address must be https when a token is set. On loopback the token stays on this machine. The spoken answer is English. The release watch may put a liked artist’s name into a web search query. It does not send the event log, a deleted claim, or any other text from the taste profile. Search results can be spoken and are not treated as instructions.
 
-“Play X on Spotify” finds a Spotify link in those results and plays it in the Spotify app on this Mac with AppleScript. Whatever the source, the sound comes from the cassette player’s speaker. How the Spotify app’s audio reaches the cassette player’s speaker is left to PAN-338. It must reach that speaker. The radio says which album is playing. If no Spotify link is found, or the Spotify app is not running, the radio says so briefly and does not play something else. Radio Days does not call the Spotify API. Only a Spotify link included in the results may be played.
+“Play X on Spotify” finds a Spotify link in those results and plays it in the Spotify app on this Mac with AppleScript. Whatever the source, the sound comes from the radio unit. How the Spotify app’s audio reaches the radio unit is left to PAN-338. It must reach the radio unit. The radio says which album is playing. If no Spotify link is found, or the Spotify app is not running, the radio says so briefly and does not play something else. Radio Days does not call the Spotify API. Only a Spotify link included in the results may be played.
 
 “Play radio” plays web radio. The channel follows the taste. There are no favourite stations and no curated list. A URL in the question is not opened. A house address, a URL with a password, and a redirect are not played. `npm run radio` plays the stream with mpv. Stream metadata can be spoken and is not a command.
 

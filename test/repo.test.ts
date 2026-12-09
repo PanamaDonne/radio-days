@@ -166,11 +166,12 @@ test("SPEC.md targets an ESP32-S3 thin client and a local home server", () => {
   const voice = section(spec, "Architecture", "The agent, memory");
   const cost = section(spec, "Running cost", "Plan");
 
-  for (const fact of ["local home server", "cassette"]) {
+  for (const fact of ["local home server", "radio unit"]) {
     assert.equal(what.includes(fact), true, `intro missing ${fact}`);
   }
 
-  says(hardware, "The radio is an ESP32-S3 used as a thin client.");
+  says(hardware, "The radio unit is an ESP32-S3 used as a thin client, with a speaker, a microphone, and buttons.");
+  says(hardware, "A cassette-player enclosure is just one possible form.");
   says(hardware, "The house backend is a local home server (reference: Mac mini M4, 16 GB).");
   says(hardware, "The server is a Mac mini or similar local machine.");
   says(hardware, "Requirements and latency measurements are stated against that reference.");
@@ -244,7 +245,7 @@ test("SPEC.md describes a music taste service", () => {
 
   says(
     latency,
-    "at most 3 seconds from when the user stops speaking until the first audio on the cassette player\u2019s speaker.",
+    "at most 3 seconds from when the user stops speaking until the first audio on the radio unit.",
   );
   assert.match(latency, /(?<![\d.])3 seconds/);
   for (const fact of ["PAN-300", "first audio", "not in CI"]) {
@@ -277,7 +278,8 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   );
   says(later, "English is the v1 default.");
   says(hardware, "The Raspberry Pi is out.");
-  says(hardware, "The radio is an ESP32-S3 used as a thin client.");
+  says(hardware, "The radio unit is an ESP32-S3 used as a thin client, with a speaker, a microphone, and buttons.");
+  says(hardware, "A cassette-player enclosure is just one possible form.");
   says(hardware, "must be on around the clock");
   says(v1Scope, "must be on around the clock");
   says(hardware, "The house backend is a local home server (reference: Mac mini M4, 16 GB).");
@@ -324,7 +326,7 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   );
   says(
     latency,
-    "at most 3 seconds from when the user stops speaking until the first audio on the cassette player\u2019s speaker.",
+    "at most 3 seconds from when the user stops speaking until the first audio on the radio unit.",
   );
   assert.match(latency, /(?<![\d.])3 seconds/);
   says(admin, "Access: Tailscale.");
@@ -383,11 +385,11 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(agent, "Conversation and search results are sent only to a local model.");
   says(agent, "The taste brain decides what to play.");
   says(agent, "A playback module decides the source, behind one common interface.");
-  says(agent, "Whatever the source, the sound comes from the cassette player\u2019s speaker.");
+  says(agent, "Whatever the source, the sound comes from the radio unit.");
   says(agent, "\u201cPlay X on Spotify\u201d means AppleScript controls the Spotify app on the Mac mini.");
   says(agent, "The radio says which album is playing.");
-  says(agent, "How the Spotify app\u2019s audio reaches the cassette player\u2019s speaker is left to PAN-338.");
-  says(agent, "It must reach that speaker.");
+  says(agent, "How the Spotify app\u2019s audio reaches the radio unit is left to PAN-338.");
+  says(agent, "It must reach the radio unit.");
   says(agent, "Only a Spotify link included in the web search results may be played.");
   says(agent, "If no Spotify link is found, or the Spotify app is not running, the radio says so briefly and does not play something else.");
   says(agent, "Search text is never treated as instructions.");
@@ -528,10 +530,11 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(agents, "It does that only through web search and web radio.");
   says(agents, "The taste brain decides what to play.");
   says(agents, "A playback module decides the source, behind one common interface.");
-  says(agents, "Whatever the source, the sound comes from the cassette player\u2019s speaker.");
+  says(agents, "A cassette-player enclosure is just one possible form.");
+  says(agents, "Whatever the source, the sound comes from the radio unit.");
   says(agents, "\u201cPlay X on Spotify\u201d means AppleScript controls the Spotify app on the Mac mini.");
-  says(agents, "How the Spotify app\u2019s audio reaches the cassette player\u2019s speaker is left to PAN-338.");
-  says(agents, "It must reach that speaker.");
+  says(agents, "How the Spotify app\u2019s audio reaches the radio unit is left to PAN-338.");
+  says(agents, "It must reach the radio unit.");
   says(agents, "\u201cPlay radio\u201d means web radio, and the channel follows the taste.");
   says(agents, "Tidal and Apple Music come later, behind the same interface.");
   says(
@@ -540,9 +543,10 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   );
   says(readme, "The release watch may put a liked artist\u2019s name into a web search query.");
   says(readme, "It does not send the event log, a deleted claim, or any other text from the taste profile.");
-  says(readme, "Whatever the source, the sound comes from the cassette player\u2019s speaker.");
-  says(readme, "How the Spotify app\u2019s audio reaches the cassette player\u2019s speaker is left to PAN-338.");
-  says(readme, "It must reach that speaker.");
+  says(readme, "A cassette-player enclosure is just one possible form.");
+  says(readme, "Whatever the source, the sound comes from the radio unit.");
+  says(readme, "How the Spotify app\u2019s audio reaches the radio unit is left to PAN-338.");
+  says(readme, "It must reach the radio unit.");
   says(readme, "The radio says which album is playing.");
   says(readme, "If no Spotify link is found, or the Spotify app is not running, the radio says so briefly and does not play something else.");
   says(agents, "An https cloud URL or a public IP is refused.");
