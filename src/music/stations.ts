@@ -121,7 +121,7 @@ async function openStoredQuery(
     if (typeof url !== "string" || url.length === 0) continue;
     if (budget.checks >= MAX_STREAM_CHECKS) return { ok: false, stop: false };
     budget.checks += 1;
-    const opened = await openStream(url, input.fetchImpl, input.lookupHost);
+    const opened = await openStream(url, input.fetchImpl, input.lookupHost, cue);
     if (!opened.ok) continue;
     return {
       ok: true,
@@ -258,7 +258,7 @@ async function firstStation(
     for (const url of addresses(hit)) {
       if (checks >= MAX_STREAM_CHECKS) return null;
       checks += 1;
-      const opened = await openStream(url, input.fetchImpl, input.lookupHost);
+      const opened = await openStream(url, input.fetchImpl, input.lookupHost, cue);
       if (!opened.ok) continue;
       const recorded = await recordTip(input.log, { title: name, artist: "", label: cue }, now());
       if (!recorded.ok) continue;
@@ -286,9 +286,8 @@ function addresses(hit: SearchHit): string[] {
   return [hit.url];
 }
 
-async function openStream(url: string, fetchImpl: FetchImpl, lookupHost: StationLookup | undefined) {
-  if (lookupHost === undefined) return checkPlayableStream(url, fetchImpl);
-  return checkPlayableStream(url, fetchImpl, lookupHost);
+async function openStream(url: string, fetchImpl: FetchImpl, lookupHost: StationLookup | undefined, hint = "") {
+  return checkPlayableStream(url, fetchImpl, lookupHost, hint.length > 0 ? { hint } : {});
 }
 
 function cueRemoved(tombstones: readonly TasteTombstone[], cue: TasteCue, name: string): boolean {

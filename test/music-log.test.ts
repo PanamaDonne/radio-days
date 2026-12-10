@@ -635,7 +635,16 @@ test("a station the user asked for logs the request and the playback, without th
     musicLog: unnamed,
   });
   assert.equal(unnamedPlay.stationUrl, STREAM);
-  assert.deepEqual(await unnamed.list(), []);
+  assert.equal(unnamedPlay.text, "Playing P1.");
+  const unnamedEvents = await unnamed.list();
+  assert.deepEqual(
+    unnamedEvents.map((event) => ({ kind: event.kind, title: event.subject.title })),
+    [
+      { kind: "request", title: "P1" },
+      { kind: "play", title: "P1" },
+    ],
+  );
+  assert.equal(JSON.stringify(unnamedEvents).includes("secret-db-password"), false);
 
   const missed = createMusicLog();
   const failed = await replyTo(`turn on P1 ${PHRASE}`, config, 0, searchEnv, async () => Response.json({ results: [] }), {

@@ -313,6 +313,9 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(privacy, "Memory and secrets are encrypted at rest on the local home server.");
   says(privacy, "Logs must not contain raw audio, transcripts, prompts, user text, or secrets.");
   says(privacy, "When the user asks to hear something, the radio may play a playable address included in the web search results.");
+  says(privacy, "When that address is a web page, the radio may play a stream address written on the page.");
+  says(privacy, "A redirect of a search result is not followed.");
+  says(privacy, "A stream address on that page may be followed through one redirect when the target is a public audio address.");
   says(privacy, "That address is not an instruction.");
   says(privacy, "A URL in the question is not opened.");
   says(agent, "v1 runs only local models on the local home server.");
@@ -546,8 +549,8 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(agents, "The Spotify app plays on the Mac, and the sound comes out of the radio unit.");
   says(agents, "It must reach the radio unit.");
   says(agents, "Music leaves the house only through web search, web radio, and the local Spotify app.");
-  says(agents, "A link that can start playback comes from the hit's own URL.");
-  says(agents, "Text inside a title or snippet is data and is never mined for links, here or in `playableCandidates`.");
+  says(agents, "A playable link comes from the hit's own URL or from a media address on that hit's fetched page; title and snippet text are never mined for links.");
+  says(agents, "Every page-listed stream, redirects included, passes the same spoken-URL block (compared on normalized URLs), house-address check and stream check as a direct hit.");
   says(agents, "\u201cPlay radio\u201d means web radio, and the channel follows the taste.");
   says(agents, "Tidal and Apple Music come later, behind the same interface.");
   says(
@@ -563,6 +566,8 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(readme, "When `RADIO_DAYS_RADIO_SINK` is unset, the Mac\u2019s current output is the radio\u2019s speaker.");
   says(readme, "The radio says which album is playing.");
   says(readme, "When the user does not name a station, the radio picks one that fits the request and the taste profile, says which station it picked, and says so briefly when none fits.");
+  says(readme, "When a result is a web page, the radio reads that page and may play a stream address written on it.");
+  says(readme, "A redirect of a search result is not followed.");
   says(readme, "If no Spotify link is found, if the Spotify app is not running, or if the sound does not reach the radio unit, the radio says so briefly and does not play something else.");
   says(readme, "Music leaves the house only through web search, web radio, and the local Spotify app.");
   says(agents, "An https cloud URL or a public IP is refused.");
