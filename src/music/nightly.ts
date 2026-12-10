@@ -197,7 +197,7 @@ export async function runNightlyTasteJob(deps: NightlyTasteDeps): Promise<{ prop
   const existing = await deps.proposals.list();
   const drafts = await draftsFrom(fresh, existing, deps.profile, secrets);
   const added = drafts.length === 0 ? [] : await deps.proposals.add(drafts);
-  await deps.proposals.mark(cursorBeforeOpenPlay(events, fresh, cursor), now);
+  await deps.proposals.mark(cursorBeforeOpenPlay(events, fresh, cursor, now), now);
   return { proposals: added };
 }
 
@@ -308,10 +308,10 @@ async function draftsFrom(
 ): Promise<ProposalDraft[]> {
   const pending: ProposalDraft[] = [];
   for (const event of events) {
-    const label = likedTasteLabel(event, secrets);
-    if (label === null) continue;
+    const artist = likedTasteLabel(event, secrets);
+    if (artist === null) continue;
     for (const dimension of TASTE_DIMENSIONS) {
-      const draft = await oneDraft(dimension, label, secrets, profile, existing, pending);
+      const draft = await oneDraft(dimension, artist, releaseLabel(event), secrets, profile, existing, pending);
       if (draft !== null) pending.push(draft);
     }
   }
@@ -320,18 +320,20 @@ async function draftsFrom(
 
 async function oneDraft(
   dimension: TasteDimension,
-  label: string,
+  artist: string,
+  release: string | null,
   secrets: readonly string[],
   profile: TasteProfile,
   existing: readonly TasteProposal[],
   pending: readonly ProposalDraft[],
 ): Promise<ProposalDraft | null> {
-  if (dimension === "record_label") return null;
-  const text = cleanTasteText(proposalText(dimension, label), secrets);
-  if (text === null) return null;
-  const basis = readTasteBasis(tasteBasis(dimension, label));
+  const named = dimension === "record_label" ? release : artist;
+  if (named === null || (dimension === "record_label" && majorRecordLabel(named))) return null;
+  const text = cleanTasteText(proposalText(dimension, named), secrets);
+  if (text === null || (dimension === "record_label" && majorRecordLabel(text))) return null;
+  const basis = readTasteBasis(tasteBasis(dimension, named));
   if (basis === null) return null;
-  const draft: ProposalDraft = { text, dimension, label: null, basis };
+  const draft: ProposalDraft = { text, dimension, label: dimension === "record_label" ? named : null, basis };
   if (duplicates(existing, draft) || duplicates(pending, draft)) return null;
   if (!(await profile.acceptsProposal({ text, basis }))) return null;
   return draft;
@@ -344,7 +346,7 @@ function proposalText(dimension: TasteDimension, label: string): string {
     case "similar_artists":
       return `You like artists similar to ${label}`;
     case "record_label":
-      return `You like artists on the same record label as ${label}`;
+      return `You like artists on ${label}`;
     case "era":
       return `You like music from the same time as ${label}`;
     case "genre":
@@ -360,12 +362,18 @@ function duplicates(proposals: readonly ProposalDraft[], draft: ProposalDraft): 
   return proposals.some((item) => item.basis === draft.basis || sameTasteText(item.text, draft.text));
 }
 
+function releaseLabel(event: MusicEvent): string | null {
+  const label = event.subject.label;
+  return typeof label === "string" && label.length > 0 ? label : null;
+}
+
 function cursorBeforeOpenPlay(
   events: readonly MusicEvent[],
   fresh: readonly MusicEvent[],
   previous: NightlyCursor | null,
+  now: Date,
 ): NightlyCursor | null {
-  const openAt = fresh.findIndex((event) => playStillOpen(events, event));
+  const openAt = fresh.findIndex((event) => playStillOpen(events, event, now));
   const settled = openAt < 0 ? fresh : fresh.slice(0, openAt);
   const last = settled.at(-1);
   if (last === undefined) return previous;
