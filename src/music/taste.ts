@@ -5,6 +5,7 @@ import { EN } from "../messages.ts";
 import type { QueryResult, SqlQuery } from "../memory/store.ts";
 import { scrubError } from "../secrets.ts";
 import type { MusicEvent, MusicEventKind, MusicOrigin } from "./log.ts";
+import { foldText, hasControlText, isHostileText, textContainsSecret } from "./plain-text.ts";
 
 export const TASTE_SOURCES = ["log", "user"] as const;
 export type TasteSource = (typeof TASTE_SOURCES)[number];
@@ -371,7 +372,7 @@ function likedLabel(event: MusicEvent, secrets: readonly string[]): string | nul
 
 function plainLabel(value: string, secrets: readonly string[]): string | null {
   if (value.length === 0 || [...value].length > MAX_LABEL) return null;
-  if (hasControl(value) || hostile(value) || containsSecret(value, secrets)) return null;
+  if (hasControlText(value) || isHostileText(value) || textContainsSecret(value, secrets)) return null;
   return value;
 }
 
@@ -379,7 +380,7 @@ function cleanStatement(value: unknown, secrets: readonly string[]): string | nu
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   if (trimmed.length === 0 || [...trimmed].length > MAX_TEXT) return null;
-  if (hasControl(trimmed) || hostile(trimmed) || containsSecret(trimmed, secrets)) return null;
+  if (hasControlText(trimmed) || isHostileText(trimmed) || textContainsSecret(trimmed, secrets)) return null;
   return trimmed;
 }
 
@@ -533,7 +534,7 @@ function readBasis(value: unknown): string | null | undefined {
   if (typeof value !== "string" || !value.startsWith("like:")) return undefined;
   const label = value.slice("like:".length);
   if (label.length === 0 || [...label].length > MAX_LABEL) return undefined;
-  if (label !== fold(label) || hasControl(label) || hostile(label)) return undefined;
+  if (label !== fold(label) || hasControlText(label) || isHostileText(label)) return undefined;
   return value;
 }
 
@@ -593,7 +594,7 @@ function readOrigin(value: unknown): MusicOrigin | null {
 }
 
 function fold(value: string): string {
-  return value.toLocaleLowerCase("en-US");
+  return foldText(value);
 }
 
 function bySeq(left: StoredClaim, right: StoredClaim): number {
@@ -613,37 +614,6 @@ function exactKeys(record: Record<string, unknown>, allowed: readonly string[]):
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date);
-}
-
-function hasControl(value: string): boolean {
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-}
-
-function hostile(value: string): boolean {
-  const lower = value.toLowerCase();
-  if (lower.includes("://")) return true;
-  if (lower.includes("data:")) return true;
-  if (/\bbearer\s+[a-z0-9\-._~+/]{6,}/i.test(value)) return true;
-  if (lower.includes("radio_days_")) return true;
-  if (lower.includes("password=")) return true;
-  if (lower.includes("api_key") || lower.includes("api-key")) return true;
-  if (/\btoken\s*=/i.test(value)) return true;
-  if (/sk-[A-Za-z0-9]/.test(value)) return true;
-  return false;
-}
-
-function containsSecret(value: string, secrets: readonly string[]): boolean {
-  for (const secret of secrets) {
-    const trimmed = secret.trim();
-    if (trimmed.length === 0) continue;
-    if (value === secret || value === trimmed) return true;
-    if (trimmed.length >= 8 && (value.includes(secret) || value.includes(trimmed))) return true;
-  }
-  return false;
 }
 
 function stringParams(params: readonly unknown[]): string[] {

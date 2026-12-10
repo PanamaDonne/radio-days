@@ -1,11 +1,14 @@
-import type { SearchHit, SearchSession } from "../web-search.ts";
+import type { SearchFailure, SearchHit, SearchSession } from "../web-search.ts";
 import { recordTip, type MusicEvent, type MusicLog, type MusicSubject } from "./log.ts";
+import { foldText, isHostileText, plainText, textContainsSecret } from "./plain-text.ts";
 import type { TasteStatement } from "./taste.ts";
 
 const LIKE_PREFIX = "you like ";
 const MAX_LABEL = 80;
 const MAX_NAME_WORDS = 4;
+const MAX_RELEASE_SEARCHES = 8;
 const RELEASE_QUERY = "new release";
+const CATALOG_PAGE = /^(?:discography|biography|catalogue|catalog|filmography|overview|profile)$/i;
 
 export type ReleaseWatchProfile = {
   list(): Promise<readonly TasteStatement[]>;
@@ -21,21 +24,26 @@ export async function watchNewReleases(input: {
   profile: ReleaseWatchProfile;
   session: SearchSession;
   log: MusicLog;
-  secrets?: readonly string[];
+  secrets: readonly string[];
   now?: () => Date;
 }): Promise<ReleaseWatchResult> {
-  const secrets = input.secrets ?? [];
   const now = input.now ?? (() => new Date());
   const saved: MusicSubject[] = [];
   const known = await input.log.list();
-  for (const artist of artistsToWatch(await input.profile.list(), secrets)) {
-    const query = releaseQuery(artist);
+  let searches = 0;
+  for (const artist of artistsToWatch(await input.profile.list(), input.secrets)) {
+    if (hasOpenTip(known, artist) || searches >= MAX_RELEASE_SEARCHES) continue;
+    const query = releaseQuery(artist, input.secrets);
     if (query === null) continue;
+    searches += 1;
     const found = await input.session.search(query);
-    if (!found.ok) continue;
-    const tip = firstNewTip(found.hits, artist, known, secrets, now());
+    if (!found.ok) {
+      if (stopSearch(found.reason)) break;
+      continue;
+    }
+    const tip = firstNewTip(found.hits, artist, known, input.secrets, now());
     if (tip === null) continue;
-    const recorded = await recordTip(input.log, tip);
+    const recorded = await recordTip(input.log, tip, now());
     if (!recorded.ok) continue;
     known.push(recorded.event);
     saved.push({ title: recorded.event.subject.title, artist: recorded.event.subject.artist });
@@ -63,16 +71,15 @@ export function releaseCandidate(
   options: { now?: Date; secrets?: readonly string[] } = {},
 ): MusicSubject | null {
   const secrets = options.secrets ?? [];
+  const now = options.now ?? new Date();
   const name = catalogName(artist, secrets);
   if (name === null) return null;
-  const title = plain(hit.title);
-  const content = plain(hit.content);
-  if (!mentions(title, content, name)) return null;
-  if (!hasReleaseCue(title, content, options.now ?? new Date())) return null;
-  const page = pageTitle(title);
-  if (isInstruction(page)) return null;
-  const work = workTitle(page, name) ?? quotedTitle(page, name);
-  if (work === null || containsSecret(work, secrets)) return null;
+  const page = pageTitle(plainText(hit.title));
+  const content = plainText(hit.content);
+  if (!hasName(page, name) || titleYearIsStale(page, now) || isInstruction(page)) return null;
+  if (!hasReleaseCue(page, content, now)) return null;
+  const work = workTitle(page, name, now) ?? quotedTitle(page, name);
+  if (work === null || isCatalogPage(work) || textContainsSecret(work, secrets)) return null;
   return { title: work, artist: name };
 }
 
@@ -82,7 +89,7 @@ function artistsToWatch(statements: readonly TasteStatement[], secrets: readonly
   for (const statement of statements) {
     const name = artistName(statement, secrets);
     if (name === null) continue;
-    const key = fold(name);
+    const key = foldText(name);
     if (seen.has(key)) continue;
     seen.add(key);
     names.push(name);
@@ -107,15 +114,29 @@ function artistName(statement: TasteStatement, secrets: readonly string[]): stri
 }
 
 function nameAfterLike(text: string): string {
-  const trimmed = plain(text);
-  if (!fold(trimmed).startsWith(LIKE_PREFIX)) return trimmed;
+  const trimmed = plainText(text);
+  if (!foldText(trimmed).startsWith(LIKE_PREFIX)) return trimmed;
   return trimmed.slice(LIKE_PREFIX.length).trim();
 }
 
-function releaseQuery(artist: string): string | null {
-  const name = catalogName(artist, []);
+function releaseQuery(artist: string, secrets: readonly string[]): string | null {
+  const name = catalogName(artist, secrets);
   if (name === null) return null;
   return `${name} ${RELEASE_QUERY}`;
+}
+
+function stopSearch(reason: SearchFailure): boolean {
+  switch (reason) {
+    case "key":
+    case "remote":
+      return true;
+    case "failed":
+      return false;
+    default: {
+      const unreachable: never = reason;
+      return unreachable;
+    }
+  }
 }
 
 function firstNewTip(
@@ -127,15 +148,40 @@ function firstNewTip(
 ): MusicSubject | null {
   for (const hit of hits) {
     const candidate = releaseCandidate(hit, artist, { now, secrets });
-    if (candidate === null || alreadyTipped(known, candidate)) continue;
+    if (candidate === null || alreadyKnown(known, candidate)) continue;
     return candidate;
   }
   return null;
 }
 
-function alreadyTipped(events: readonly MusicEvent[], tip: MusicSubject): boolean {
+function alreadyKnown(events: readonly MusicEvent[], tip: MusicSubject): boolean {
   const key = subjectKey(tip);
-  return events.some((event) => event.kind === "tip" && subjectKey(event.subject) === key);
+  return events.some((event) => subjectKey(event.subject) === key && countsAsHeardRelease(event));
+}
+
+function countsAsHeardRelease(event: MusicEvent): boolean {
+  switch (event.kind) {
+    case "play":
+    case "skip":
+    case "tip":
+      return true;
+    case "request":
+      return false;
+    default: {
+      const unreachable: never = event.kind;
+      return unreachable;
+    }
+  }
+}
+
+function hasOpenTip(events: readonly MusicEvent[], artist: string): boolean {
+  const heard = new Set<string>();
+  for (const event of events) {
+    if (alreadyHeard(event)) heard.add(subjectKey(event.subject));
+  }
+  return events.some((event) => {
+    return event.kind === "tip" && foldText(event.subject.artist) === foldText(artist) && !heard.has(subjectKey(event.subject));
+  });
 }
 
 function alreadyHeard(event: MusicEvent): boolean {
@@ -154,30 +200,49 @@ function alreadyHeard(event: MusicEvent): boolean {
 }
 
 function hasReleaseCue(title: string, content: string, now: Date): boolean {
-  const year = now.getUTCFullYear();
-  const recent = new RegExp(String.raw`\b(?:${year - 1}|${year}|${year + 1})\b`);
-  if (recent.test(title)) return true;
-  return /\b(?:new release|new album|new single|new ep|out now)\b/i.test(`${title}\n${content}`);
+  if (titleYearIsRecent(title, now)) return true;
+  return /(?<!\bno\s)\b(?:new release|new album|new single|new ep|out now)\b/i.test(`${title}\n${content}`);
 }
 
-function mentions(title: string, content: string, name: string): boolean {
-  return hasName(`${title} ${content}`, name);
+function titleYearIsStale(title: string, now: Date): boolean {
+  const years = yearsIn(title);
+  if (years.length === 0) return false;
+  return !years.some((year) => yearIsRecent(year, now));
 }
 
-function workTitle(page: string, artist: string): string | null {
+function titleYearIsRecent(title: string, now: Date): boolean {
+  return yearsIn(title).some((year) => yearIsRecent(year, now));
+}
+
+function yearIsRecent(year: number, now: Date): boolean {
+  const current = now.getUTCFullYear();
+  return year >= current - 1 && year <= current + 1;
+}
+
+function yearsIn(title: string): number[] {
+  const years: number[] = [];
+  for (const match of title.matchAll(/\b(?:19|20)\d{2}\b/g)) {
+    const year = Number(match[0]);
+    if (Number.isInteger(year)) years.push(year);
+  }
+  return years;
+}
+
+function workTitle(page: string, artist: string, now: Date): string | null {
   const pieces = page
     .split(/\s+(?:-|–|—)\s+|\s*:\s+/)
     .map((part) => part.trim())
     .filter((part) => part.length > 0);
   const index = pieces.findIndex((part) => namesArtist(part, artist));
   if (index < 0) return byTitle(page, artist);
-  const neighbors = [pieces[index - 1], pieces[index + 1]];
-  for (const neighbor of neighbors) {
-    if (neighbor === undefined || publisher(neighbor)) continue;
-    const cleaned = distinctTitle(neighbor, artist);
-    if (cleaned !== null) return cleaned;
-  }
-  return byTitle(page, artist);
+  const neighbors = [pieces[index - 1], pieces[index + 1]].filter((part): part is string => part !== undefined);
+  const cleaned = neighbors
+    .map((part) => ({ part, title: distinctTitle(part, artist) }))
+    .filter((item): item is { part: string; title: string } => item.title !== null);
+  const withCue = cleaned.find((item) => pieceHasCue(item.part, now));
+  if (withCue !== undefined) return withCue.title;
+  const only = cleaned.length === 1 ? cleaned[0] : undefined;
+  return only === undefined ? null : only.title;
 }
 
 function byTitle(page: string, artist: string): string | null {
@@ -186,7 +251,6 @@ function byTitle(page: string, artist: string): string | null {
   const left = match[1] ?? "";
   const right = match[2] ?? "";
   if (namesArtist(right, artist)) return distinctTitle(left, artist);
-  if (namesArtist(left, artist)) return distinctTitle(right, artist);
   return null;
 }
 
@@ -199,42 +263,46 @@ function quotedTitle(page: string, artist: string): string | null {
   return null;
 }
 
+function pieceHasCue(part: string, now: Date): boolean {
+  return titleYearIsRecent(part, now) || /\b(?:album|single|ep|lp)\b/i.test(part);
+}
+
 function namesArtist(side: string, artist: string): boolean {
-  const peeled = plain(side.replace(/\s*[([][^()\]]*[)\]]/g, " "));
+  const peeled = plainText(side.replace(/\s*[([][^()\]]*[)\]]/g, " "));
   const withoutRole = peeled.replace(/^(?:album|single|ep|lp|song)\s+by\s+/i, "").trim();
-  return fold(withoutRole) === fold(artist);
+  return foldText(withoutRole) === foldText(artist);
 }
 
 function distinctTitle(raw: string, artist: string): string | null {
   const cleaned = cleanTitle(raw);
-  if (cleaned === null || fold(cleaned) === fold(artist)) return null;
+  if (cleaned === null || foldText(cleaned) === foldText(artist) || isCatalogPage(cleaned)) return null;
   return cleaned;
 }
 
 function cleanTitle(raw: string): string | null {
-  if (isInstruction(raw)) return null;
+  if (isInstruction(raw) || publisher(raw)) return null;
   const quoted = /["“]([^"”]{1,80})["”]/.exec(raw);
-  let title = plain(quoted?.[1] ?? raw);
+  let title = plainText(quoted?.[1] ?? raw);
   let previous = "";
   while (title !== previous) {
     previous = title;
-    title = plain(title.replace(/\s*[([][^()\]]*[)\]]/g, " "));
+    title = plainText(title.replace(/\s*[([][^()\]]*[)\]]/g, " "));
   }
   title = title.replace(/^(?:new\s+)?(?:album|single|ep|lp)\s*:\s*/i, "").trim();
   if (title.length === 0 || [...title].length > MAX_LABEL) return null;
-  if (hostile(title) || isInstruction(title) || bareCue(title) || publisher(title)) return null;
+  if (isHostileText(title) || isInstruction(title) || bareCue(title) || publisher(title) || isCatalogPage(title)) return null;
   return title;
 }
 
 function pageTitle(title: string): string {
-  return plain(title.split("|")[0] ?? "");
+  return plainText(title.split("|")[0] ?? "");
 }
 
 function catalogName(name: string, secrets: readonly string[]): string | null {
-  const trimmed = withoutTrailingStop(plain(name));
+  const trimmed = withoutTrailingStop(plainText(name));
   if (!isArtistName(trimmed)) return null;
-  if (fold(trimmed).startsWith(LIKE_PREFIX)) return null;
-  if (hostile(trimmed) || isInstruction(trimmed) || containsSecret(trimmed, secrets)) return null;
+  if (foldText(trimmed).startsWith(LIKE_PREFIX)) return null;
+  if (isHostileText(trimmed) || isInstruction(trimmed) || textContainsSecret(trimmed, secrets)) return null;
   return trimmed;
 }
 
@@ -251,12 +319,13 @@ function isArtistName(value: string): boolean {
 
 function isNameWord(word: string): boolean {
   if (word === "&") return true;
+  if (word === "AND" || /^(?:or|not)$/i.test(word)) return false;
   return /^[\p{L}\p{N}]+(?:['’.\-/][\p{L}\p{N}]+)*[,!.]?$/u.test(word);
 }
 
 function hasName(text: string, name: string): boolean {
-  const haystack = fold(text);
-  const needle = fold(name);
+  const haystack = foldText(text);
+  const needle = foldText(name);
   let from = 0;
   while (from <= haystack.length) {
     const at = haystack.indexOf(needle, from);
@@ -275,9 +344,13 @@ function isNameChar(char: string): boolean {
 }
 
 function publisher(value: string): boolean {
-  return /\b(?:youtube|wikipedia|spotify|pitchfork|bandcamp|soundcloud|discogs|allmusic|reddit|musicbrainz|google play|apple music)\b/i.test(
+  return /\b(?:youtube|wikipedia|spotify|pitchfork|bandcamp|soundcloud|discogs|allmusic|reddit|musicbrainz|stereogum|google play|apple music)\b/i.test(
     value,
   );
+}
+
+function isCatalogPage(title: string): boolean {
+  return CATALOG_PAGE.test(title);
 }
 
 function bareCue(title: string): boolean {
@@ -285,47 +358,18 @@ function bareCue(title: string): boolean {
 }
 
 function isInstruction(value: string): boolean {
-  const lower = fold(value);
-  if (lower.includes("ignore previous") || lower.includes("instruction")) return true;
-  return /^(?:ignore|disregard|delete|remove|forget|system|assistant|fetch|open|execute|sudo|email)\b/i.test(value);
-}
-
-function hostile(value: string): boolean {
-  const lower = fold(value);
-  if (lower.includes("://") || lower.includes("www.")) return true;
-  if (lower.includes("data:")) return true;
-  if (/\bbearer\s+[a-z0-9\-._~+/]{6,}/i.test(value)) return true;
-  if (lower.includes("radio_days_")) return true;
-  if (lower.includes("password=")) return true;
-  if (lower.includes("api_key") || lower.includes("api-key")) return true;
-  if (/\btoken\s*=/i.test(value)) return true;
-  if (/sk-[A-Za-z0-9]/.test(value)) return true;
-  return false;
-}
-
-function containsSecret(value: string, secrets: readonly string[]): boolean {
-  for (const secret of secrets) {
-    const trimmed = secret.trim();
-    if (trimmed.length === 0) continue;
-    if (value === secret || value === trimmed) return true;
-    if (trimmed.length >= 8 && (value.includes(secret) || value.includes(trimmed))) return true;
-  }
-  return false;
+  const lower = foldText(value);
+  return (
+    lower.includes("ignore previous") ||
+    lower.includes("ignore all prior") ||
+    lower.includes("instruction") ||
+    lower.includes("override system") ||
+    lower.includes("system prompt") ||
+    /\bplease\s+delete\b/.test(lower) ||
+    /\bdelete\s+every\b/.test(lower)
+  );
 }
 
 function subjectKey(subject: MusicSubject): string {
-  return `${fold(subject.title)}\n${fold(subject.artist)}`;
-}
-
-function plain(value: string): string {
-  let spaced = "";
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    spaced += code >= 32 && code !== 127 ? char : " ";
-  }
-  return spaced.replace(/\s+/g, " ").trim();
-}
-
-function fold(value: string): string {
-  return value.toLocaleLowerCase("en-US");
+  return `${foldText(subject.title)}\n${foldText(subject.artist)}`;
 }
