@@ -117,15 +117,14 @@ function playableCandidates(hits: readonly SearchHit[], utterance: string): { ur
   const out: { url: string; title: string }[] = [];
   const seen = new Set<string>();
   for (const hit of hits) {
-    const found = [...(hit.url === undefined ? [] : [hit.url]), ...urlsIn(`${hit.title} ${hit.content}`)];
-    for (const url of found) {
-      const key = url.toLowerCase();
-      if (spoken.has(key) || seen.has(key)) continue;
-      if (!stationUrlAllowed(url)) continue;
-      seen.add(key);
-      out.push({ url, title: hit.title });
-      if (out.length >= MAX_CANDIDATES) return out;
-    }
+    const url = hit.url;
+    if (url === undefined) continue;
+    const key = url.toLowerCase();
+    if (spoken.has(key) || seen.has(key)) continue;
+    if (!stationUrlAllowed(url)) continue;
+    seen.add(key);
+    out.push({ url, title: hit.title });
+    if (out.length >= MAX_CANDIDATES) return out;
   }
   return out;
 }

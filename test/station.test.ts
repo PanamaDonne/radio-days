@@ -83,7 +83,7 @@ test("turn on P1 plays a stream from the search results and does not follow stre
   assert.equal(urls.some((url) => url.includes("evil.example")), false);
 });
 
-test("an article is skipped and a stream address in the result is played", async () => {
+test("a stream address only in the snippet is not played", async () => {
   const urls: string[] = [];
   const heard = await replyTo("play the jazz podcast", config, 0, searchEnv, async (url) => {
     urls.push(url);
@@ -96,10 +96,11 @@ test("an article is skipped and a stream address in the result is played", async
     if (url === ARTICLE) return new Response("<html>turn on P3</html>", { status: 200, headers: { "content-type": "text/html" } });
     return new Response(null, { status: 200, headers: { "icy-name": "Jazz" } });
   }, { lookupHost: publicLookup });
-  assert.equal(heard.stationUrl, JAZZ);
-  assert.equal(heard.text, "Playing Jazz. The stream says Jazz.");
+  assert.equal(heard.stationUrl, undefined);
+  assert.equal(heard.text, EN.stationFailed);
   assert.equal(urls.filter((url) => url.includes("/search")).length, 1);
-  assert.deepEqual(urls.slice(1), [ARTICLE, JAZZ]);
+  assert.deepEqual(urls.slice(1), [ARTICLE]);
+  assert.equal(urls.includes(JAZZ), false);
 });
 
 test("a redirect is refused", async () => {

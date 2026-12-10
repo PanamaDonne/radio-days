@@ -165,13 +165,7 @@ function catalog(kind: string | undefined, id: string | undefined): SpotifyCatal
 }
 
 function linksIn(hit: SearchHit): string[] {
-  const text = `${hit.title} ${hit.content}`;
-  const found = [...(hit.url === undefined ? [] : [hit.url]), ...urlsInText(text)];
-  for (const match of text.matchAll(/spotify:(?:album|artist|track):[A-Za-z0-9]{22}/gi)) {
-    const raw = match[0];
-    if (raw !== undefined) found.push(raw);
-  }
-  return found;
+  return hit.url === undefined ? [] : [hit.url];
 }
 
 function spokenLinks(utterance: string): Set<string> {

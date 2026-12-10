@@ -546,6 +546,8 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(agents, "The Spotify app plays on the Mac, and the sound comes out of the radio unit.");
   says(agents, "It must reach the radio unit.");
   says(agents, "Music leaves the house only through web search, web radio, and the local Spotify app.");
+  says(agents, "A link that can start playback comes from the hit's own URL.");
+  says(agents, "Text inside a title or snippet is data and is never mined for links, here or in `playableCandidates`.");
   says(agents, "\u201cPlay radio\u201d means web radio, and the channel follows the taste.");
   says(agents, "Tidal and Apple Music come later, behind the same interface.");
   says(
