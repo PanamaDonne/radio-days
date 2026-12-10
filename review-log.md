@@ -92,3 +92,5 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-10 | #55 | 4d39b0a | N readCursorFields passes no secrets, dimension column not compared with sealed copy (nightly.ts:514, :479-486) | 1 | gemini-4-neon | see B1 | |
 | 2026-12-10 | #55 | cd3a7cf | R8 a play that never ends and is never skipped holds the nightly cursor for good, so later runs reread everything after it (log.ts:220-224, nightly.ts:363-372) | 1 | vera | not metered | |
 | 2026-12-10 | #55 | cd3a7cf | R9 the nightly job no longer proposes record-label claims; SPEC.md:164 lists record label as a proposal kind (nightly.ts:329) | 1 | vera | not metered | |
+| 2026-12-10 | #55 | 5e3fb07 | R10 nothing in production writes subject.label: noteRequestedPlay rebuilds the subject as title and artist, so label proposals cannot appear yet (log.ts:189-197, 283) | 1 | vera | not metered | |
+| 2026-12-10 | #55 | 5e3fb07 | R11 a stale open play finished after the 24h limit moved the cursor past it is never proposed (log.ts:223-229, nightly.ts:371-381) | 1 | vera | not metered | |
