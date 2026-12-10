@@ -28,8 +28,14 @@ export type TasteProposalCheck = {
   basis: string;
 };
 
+export type TasteTombstone = {
+  text: string;
+  basis: string | null;
+};
+
 export type TasteProfile = {
   list(): Promise<TasteStatement[]>;
+  tombstones(): Promise<TasteTombstone[]>;
   add(input: unknown): Promise<TasteWriteResult>;
   edit(input: unknown): Promise<TasteWriteResult>;
   remove(input: unknown): Promise<TasteRemoveResult>;
@@ -136,6 +142,9 @@ export function createTasteProfile(options: TasteProfileOptions = {}): TasteProf
     async list() {
       return visible(book.claims);
     },
+    async tombstones() {
+      return tombstoneList(book.claims);
+    },
     async add(input) {
       const applied = applyAdd(book, input, secrets, nextId);
       book = applied.book;
@@ -200,6 +209,9 @@ export function createPostgresTasteProfile(query: SqlQuery, key: Buffer, options
   return {
     async list() {
       return visible((await load()).claims);
+    },
+    async tombstones() {
+      return tombstoneList((await load()).claims);
     },
     async add(input) {
       const before = await load();
@@ -339,7 +351,10 @@ function taken(claims: readonly StoredClaim[], text: string, exceptId?: string):
   return claims.some((claim) => claim.id !== exceptId && !claim.dismissed && fold(claim.text) === folded);
 }
 
-function blocked(claims: readonly StoredClaim[], item: { basis: string; text: string }): boolean {
+export function blocked(
+  claims: readonly { dismissed: boolean; basis: string | null; text: string }[],
+  item: { basis: string; text: string },
+): boolean {
   const folded = fold(item.text);
   return claims.some((claim) => claim.dismissed && (claim.basis === item.basis || fold(claim.text) === folded));
 }
@@ -469,6 +484,10 @@ function rejectRemove(book: Book): Applied<TasteRemoveResult> {
 
 function visible(claims: readonly StoredClaim[]): TasteStatement[] {
   return claims.filter((claim) => !claim.dismissed).sort(bySeq).map(copyStatement);
+}
+
+function tombstoneList(claims: readonly StoredClaim[]): TasteTombstone[] {
+  return claims.filter((claim) => claim.dismissed).sort(bySeq).map((claim) => ({ text: claim.text, basis: claim.basis }));
 }
 
 function copyStatement(claim: StoredClaim): TasteStatement {

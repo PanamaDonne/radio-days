@@ -492,6 +492,7 @@ function brief(proposal: TasteProposal): [TasteProposal["dimension"], string] {
 function locked(profile: TasteProfile, accepts: TasteProfile["acceptsProposal"] = (input) => profile.acceptsProposal(input)): TasteProfile {
   return {
     list: () => profile.list(),
+    tombstones: () => profile.tombstones(),
     acceptsProposal: accepts,
     add: async () => {
       throw new Error("add");
