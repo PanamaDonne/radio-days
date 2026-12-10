@@ -353,17 +353,33 @@ test("a remote or key failure stops the run and a failed search does not", async
   assert.equal(queries.some((query) => query.includes("Joni")), false);
 });
 
-test("a liked artist is stored and searched as the name only", async () => {
+test("a liked artist is stored only when the whole value is a name", async () => {
+  const leaks = [
+    "Kraftwerk because Anna",
+    "Kraftwerk and Anna",
+    "Kraftwerk & Anna",
+    "Kraftwerk feat. Anna",
+    "my dad's records",
+    "everything Anna recommends",
+  ];
+  const keeps = [
+    "Kraftwerk",
+    "Simon & Garfunkel",
+    "R.E.M.",
+    "St. Vincent",
+    "Florence and the Machine",
+    "Earth, Wind & Fire",
+    "Wham!",
+    "P!nk",
+    "+44",
+  ];
   const log = createMusicLog({ now: () => WHEN });
-  await finish(log, "Autobahn", "Kraftwerk because Anna");
-  await finish(log, "Bridge", "Simon & Garfunkel");
-  await finish(log, "Losing", "R.E.M.");
-  await finish(log, "Strange", "St. Vincent");
+  for (const artist of [...leaks, ...keeps]) await finish(log, artist, artist);
   const profile = createTasteProfile();
   const statements = await profile.sync(await log.list());
   assert.deepEqual(
     statements.map((statement) => statement.text),
-    ["You like Kraftwerk", "You like Simon & Garfunkel", "You like R.E.M.", "You like St. Vincent"],
+    keeps.map((name) => `You like ${name}`),
   );
   const queries: string[] = [];
   await findTasteStations({
@@ -378,26 +394,45 @@ test("a liked artist is stored and searched as the name only", async () => {
     }),
     fetchImpl: async () => audio("NTS"),
   });
-  assert.deepEqual(queries, [
-    "kraftwerk web radio",
-    "simon & garfunkel web radio",
-    "r.e.m. web radio",
-    "st. vincent web radio",
-  ]);
+  assert.deepEqual(
+    (await profile.cues()).map((cue) => cue.name),
+    keeps.map((name) => name.toLocaleLowerCase("en-US")),
+  );
+  assert.deepEqual(
+    queries,
+    keeps.slice(0, 8).map((name) => `${name.toLocaleLowerCase("en-US")} web radio`),
+  );
+  assert.equal(queries.some((query) => /because|feat|dad|recommends|everything|anna/i.test(query)), false);
 });
 
-test("a stored label is the label name only", async () => {
+test("a record label is stored only when the whole value is a name", async () => {
+  const leaks = [
+    "Kraftwerk because Anna",
+    "Kraftwerk and Anna",
+    "Kraftwerk & Anna",
+    "Kraftwerk feat. Anna",
+    "my dad's records",
+    "everything Anna recommends",
+  ];
+  const keeps = [
+    "Kraftwerk",
+    "Simon & Garfunkel",
+    "R.E.M.",
+    "St. Vincent",
+    "Florence and the Machine",
+    "Earth, Wind & Fire",
+    "Wham!",
+    "P!nk",
+    "+44",
+  ];
   const profile = createTasteProfile();
-  const warp = await profile.add({
-    text: "You like artists on Warp",
-    dimension: "record_label",
-    label: "Warp because Anna",
-  });
-  assert.equal(warp.ok, true);
-  if (warp.ok) assert.equal(warp.statement.label, "Warp");
-  for (const label of ["Simon & Garfunkel", "R.E.M.", "St. Vincent"]) {
+  for (const label of leaks) {
     const added = await profile.add({ text: `You like artists on ${label}`, dimension: "record_label", label });
-    assert.equal(added.ok, true);
+    assert.equal(added.ok, false, label);
+  }
+  for (const label of keeps) {
+    const added = await profile.add({ text: `You like artists on ${label}`, dimension: "record_label", label });
+    assert.equal(added.ok, true, label);
     if (added.ok) assert.equal(added.statement.label, label);
   }
   const queries: string[] = [];
@@ -413,12 +448,15 @@ test("a stored label is the label name only", async () => {
     }),
     fetchImpl: async () => audio("NTS"),
   });
-  assert.deepEqual(queries, [
-    "Warp web radio",
-    "Simon & Garfunkel web radio",
-    "R.E.M. web radio",
-    "St. Vincent web radio",
-  ]);
+  assert.deepEqual(
+    (await profile.cues()).map((cue) => cue.name),
+    keeps,
+  );
+  assert.deepEqual(
+    queries,
+    keeps.slice(0, 8).map((name) => `${name} web radio`),
+  );
+  assert.equal(queries.some((query) => /because|feat|dad|recommends|everything|anna/i.test(query)), false);
 });
 
 test("a station query is the stored name", async () => {

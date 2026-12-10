@@ -737,9 +737,63 @@ function likedLabel(event: MusicEvent, secrets: readonly string[]): string | nul
 }
 
 function namedLabel(value: string, secrets: readonly string[]): string | null {
-  const named = plainName(value);
-  if (named === null) return null;
-  return plainLabel(named, secrets);
+  const trimmed = value.trim();
+  if (!isWholeName(trimmed)) return null;
+  return plainLabel(trimmed, secrets);
+}
+
+function isWholeName(value: string): boolean {
+  if (value.length === 0 || [...value].length > MAX_LABEL) return false;
+  const words = value.split(" ");
+  if (words.length > 8) return false;
+  let names = 0;
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index] ?? "";
+    if (word.length === 0) return false;
+    if (word === "&") {
+      if (index === 0 || index === words.length - 1) return false;
+      continue;
+    }
+    const token = fold(word);
+    if (token === "and") {
+      if (fold(words[index + 1] ?? "") !== "the") return false;
+      continue;
+    }
+    if (token === "the") {
+      if (fold(words[index - 1] ?? "") !== "and") return false;
+      continue;
+    }
+    if (!isNameToken(word)) return false;
+    names += 1;
+  }
+  if (names === 0) return false;
+  if (names > 2 && !words.some((word) => word === "&" || word.endsWith(","))) return false;
+  return ampersandIsName(words);
+}
+
+function isNameToken(word: string): boolean {
+  const core = word.endsWith(",") ? word.slice(0, -1) : word;
+  if (core.length === 0) return false;
+  if (/^\+\p{N}+$/u.test(core)) return true;
+  if (/^(?:\p{L}\.){2,}\p{L}?\.?$/u.test(core)) return true;
+  if (/^\p{L}{1,2}\.$/u.test(core)) return true;
+  if (/^\p{L}[\p{L}\p{N}'’-]*![\p{L}\p{N}'’-]*$/u.test(core)) return true;
+  if (/^\p{L}[\p{L}\p{N}'’-]*!$/u.test(core)) return true;
+  return /^[\p{L}\p{N}][\p{L}\p{N}'’\-/]*$/u.test(core);
+}
+
+function ampersandIsName(words: readonly string[]): boolean {
+  const at = words.indexOf("&");
+  if (at < 0) return true;
+  if (words.indexOf("&", at + 1) >= 0) return false;
+  if (words.length !== at + 2) return true;
+  if (words.some((word) => word.endsWith(","))) return true;
+  const tail = words[at + 1] ?? "";
+  let letters = 0;
+  for (const char of tail) {
+    if (/\p{L}/u.test(char)) letters += 1;
+  }
+  return letters >= 5;
 }
 
 function plainLabel(value: string, secrets: readonly string[]): string | null {
