@@ -192,13 +192,14 @@ async function resolvePlayable(
   nested: boolean,
   options: PlayableOptions,
 ): Promise<{ ok: true; url: string; metadata: string } | { ok: false }> {
-  const probed = await probe(url, fetchImpl, lookupHost, nested);
+  const blocked = blockedIdentities(options.blocked);
+  const probed = await probe(url, fetchImpl, lookupHost, nested, blocked);
   if (!probed.ok) return { ok: false };
   const entries = streamEntries(probed.body, {
     baseUrl: probed.url,
     page: probed.page,
     hint: options.hint ?? "",
-    blocked: blockedSet(options.blocked),
+    blocked,
   });
   if (entries.playlist) {
     if (nested) return { ok: false };
@@ -218,6 +219,7 @@ async function probe(
   fetchImpl: FetchImpl,
   lookupHost: StationLookup,
   followRedirect: boolean,
+  blocked: ReadonlySet<string>,
 ): Promise<{ ok: true; url: string; response: Response; body: Uint8Array; metadata: string; page: boolean } | { ok: false }> {
   if (!(await stationResolvesPublic(url, lookupHost))) return { ok: false };
   let response: Response;
@@ -234,10 +236,11 @@ async function probe(
   }
   if (response.status >= 300 && response.status < 400) {
     const location = absoluteRedirect(url, response.headers.get("location"));
-    const allowed = location !== null && (await stationResolvesPublic(location, lookupHost));
+    const identity = location === null ? null : streamIdentity(location);
+    const allowed = identity !== null && !blocked.has(identity) && (await stationResolvesPublic(location ?? "", lookupHost));
     await response.body?.cancel().catch(() => undefined);
     if (followRedirect && allowed && location !== null && !sameUrl(location, url)) {
-      return probe(location, fetchImpl, lookupHost, false);
+      return probe(location, fetchImpl, lookupHost, false, blocked);
     }
     return { ok: false };
   }
@@ -330,8 +333,8 @@ function pageEntries(
   const add = (raw: string, force: boolean): void => {
     const absolute = absoluteHttp(scan.baseUrl, raw);
     if (absolute === null) return;
-    const key = absolute.toLowerCase();
-    if (seen.has(key) || scan.blocked.has(key)) return;
+    const key = streamIdentity(absolute);
+    if (key === null || seen.has(key) || scan.blocked.has(key)) return;
     if (!stationUrlAllowed(absolute)) return;
     if (!force && !looksLikeStream(absolute)) return;
     seen.add(key);
@@ -352,19 +355,83 @@ function pageTexts(bytes: Uint8Array): string[] {
   return playlistTexts(bytes).map((text) => text.replaceAll("\u00a0", " ").replaceAll("&amp;", "&"));
 }
 
+const MEDIA_TAGS = new Set(["audio", "source", "embed", "video"]);
+const MAX_TAG_CHARS = 2_048;
+
 function mediaSrcs(text: string): string[] {
   const found: string[] = [];
-  const tags = /<(?:audio|source|embed|video)\b[^>]*\bsrc\s*=\s*["']?([^"'>\s]+)/gi;
-  for (const match of text.matchAll(tags)) {
-    const raw = match[1];
-    if (raw !== undefined && raw.length > 0) found.push(raw);
-  }
-  const data = /data-stream-url\s*=\s*["']([^"']+)["']/gi;
-  for (const match of text.matchAll(data)) {
-    const raw = match[1];
-    if (raw !== undefined && raw.length > 0) found.push(raw);
+  let cursor = 0;
+  while (cursor < text.length) {
+    const start = text.indexOf("<", cursor);
+    if (start < 0 || start + 1 >= text.length) break;
+    const end = boundedIndex(text, ">", start + 1, MAX_TAG_CHARS);
+    if (end < 0) {
+      cursor = start + 1;
+      continue;
+    }
+    const tag = text.slice(start + 1, end);
+    const nameEnd = tag.search(/[\s/>]/);
+    const name = (nameEnd < 0 ? tag : tag.slice(0, nameEnd)).toLowerCase();
+    if (MEDIA_TAGS.has(name)) {
+      const src = attributeValue(tag, "src");
+      if (src !== null) found.push(src);
+    }
+    if (tag.toLowerCase().includes("data-stream-url")) {
+      const stream = attributeValue(tag, "data-stream-url");
+      if (stream !== null) found.push(stream);
+    }
+    cursor = end + 1;
   }
   return found;
+}
+
+function boundedIndex(text: string, needle: string, from: number, max: number): number {
+  const end = Math.min(text.length, from + max);
+  for (let i = from; i < end; i += 1) {
+    if (text[i] === needle) return i;
+  }
+  return -1;
+}
+
+function attributeValue(tag: string, name: string): string | null {
+  const wanted = name.toLowerCase();
+  let i = 0;
+  while (i < tag.length) {
+    while (i < tag.length && !isAttrSpace(tag.charCodeAt(i))) i += 1;
+    while (i < tag.length && isAttrSpace(tag.charCodeAt(i))) i += 1;
+    if (i >= tag.length) return null;
+    const start = i;
+    while (i < tag.length) {
+      const code = tag.charCodeAt(i);
+      if (code === 61 || code === 47 || isAttrSpace(code)) break;
+      i += 1;
+    }
+    const attr = tag.slice(start, i).toLowerCase();
+    while (i < tag.length && isAttrSpace(tag.charCodeAt(i))) i += 1;
+    if (i >= tag.length || tag.charCodeAt(i) !== 61) continue;
+    i += 1;
+    while (i < tag.length && isAttrSpace(tag.charCodeAt(i))) i += 1;
+    if (i >= tag.length) return null;
+    let value: string;
+    const quote = tag.charCodeAt(i);
+    if (quote === 34 || quote === 39) {
+      const mark = tag[i] ?? "";
+      const stop = tag.indexOf(mark, i + 1);
+      if (stop < 0) return null;
+      value = tag.slice(i + 1, stop);
+      i = stop + 1;
+    } else {
+      const valueStart = i;
+      while (i < tag.length && !isAttrSpace(tag.charCodeAt(i))) i += 1;
+      value = tag.slice(valueStart, i);
+    }
+    if (attr === wanted && value.length > 0) return value;
+  }
+  return null;
+}
+
+function isAttrSpace(code: number): boolean {
+  return code === 9 || code === 10 || code === 12 || code === 13 || code === 32;
 }
 
 function bareHttp(text: string): string[] {
@@ -467,8 +534,33 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function blockedSet(blocked: readonly string[] | undefined): ReadonlySet<string> {
-  return new Set((blocked ?? []).map((url) => url.trim().toLowerCase()).filter((url) => url.length > 0));
+function blockedIdentities(blocked: readonly string[] | undefined): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const raw of blocked ?? []) {
+    const key = streamIdentity(raw);
+    if (key !== null) keys.add(key);
+  }
+  return keys;
+}
+
+function streamIdentity(raw: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.username.length > 0 || url.password.length > 0) return null;
+  url.hash = "";
+  url.hostname = url.hostname.toLowerCase();
+  if ((url.protocol === "https:" && url.port === "443") || (url.protocol === "http:" && url.port === "80")) url.port = "";
+  try {
+    url.pathname = decodeURIComponent(url.pathname);
+  } catch {
+    return null;
+  }
+  return url.href;
 }
 
 function isBlocked(url: string, blocked: readonly string[] | undefined): boolean {

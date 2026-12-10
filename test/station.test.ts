@@ -250,11 +250,140 @@ test("Radio Banana FM stays not found when the page has no stream", async () => 
   assert.equal(heard.text.includes("evil.example"), false);
 });
 
-test("a missing host lookup uses the shared default and does not throw", async () => {
-  const opened = await checkPlayableStream("https://streams.example/p1.mp3", async () => {
+test("a host lookup is injected before a stream opens, and a house answer is not", async () => {
+  const stream = "https://streams.example/p1.mp3";
+  const looked: string[] = [];
+  const fetched: string[] = [];
+  const opened = await checkPlayableStream(stream, async (url) => {
+    fetched.push(url);
+    return new Response(Uint8Array.of(0xff, 0xfb, 0x90, 0x00), { status: 200, headers: { "content-type": "audio/mpeg" } });
+  }, async (host) => {
+    looked.push(host);
+    return ["203.0.113.10"];
+  });
+  assert.equal(opened.ok, true);
+  assert.deepEqual(looked, ["streams.example"]);
+  assert.deepEqual(fetched, [stream]);
+
+  const houseFetched: string[] = [];
+  const refused = await checkPlayableStream(stream, async (url) => {
+    houseFetched.push(url);
+    return new Response(Uint8Array.of(0xff, 0xfb, 0x90, 0x00), { status: 200, headers: { "content-type": "audio/mpeg" } });
+  }, async () => ["10.1.1.1"]);
+  assert.equal(refused.ok, false);
+  assert.deepEqual(houseFetched, []);
+
+  const direct = await checkPlayableStream("https://203.0.113.10/p1.mp3", async () => {
     return new Response(Uint8Array.of(0xff, 0xfb, 0x90, 0x00), { status: 200, headers: { "content-type": "audio/mpeg" } });
   });
-  assert.equal(typeof opened.ok, "boolean");
+  assert.equal(direct.ok, true);
+});
+
+test("a spoken URL on a page is not opened in another spelling", async () => {
+  const page = "https://news.example/p1";
+  const cases = [
+    { utterance: "turn on P1 https://evil.example", link: "https://evil.example/" },
+    { utterance: "turn on P1 https://evil.example:443/p1.mp3", link: "https://evil.example/p1.mp3" },
+    { utterance: "turn on P1 https://evil.example/p1.mp3#live", link: "https://evil.example/p1.mp3" },
+    { utterance: "turn on P1 https://evil.example/a%20b.mp3", link: "https://evil.example/a b.mp3" },
+  ];
+  for (const item of cases) {
+    const urls: string[] = [];
+    const heard = await replyTo(item.utterance, config, 0, searchEnv, async (url) => {
+      urls.push(url);
+      if (url.includes("/search")) return Response.json({ results: [{ title: "P1", content: "Live.", url: page }] });
+      if (url === page) {
+        const html = `<html><body><audio src="${item.link}"></audio></body></html>`;
+        return new Response(html, { status: 200, headers: { "content-type": "text/html" } });
+      }
+      return new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), { status: 200, headers: { "content-type": "audio/mpeg" } });
+    }, { lookupHost: publicLookup });
+    assert.equal(urls.some((url) => url.includes("evil.example")), false, item.utterance);
+    assert.equal(heard.stationUrl, undefined, item.utterance);
+    assert.equal(heard.text, EN.stationFailed, item.utterance);
+  }
+});
+
+test("a page stream does not redirect to a spoken URL", async () => {
+  const page = "https://news.example/p1";
+  const listed = "https://live.example/p1-mp3-96";
+  const spoken = "https://evil.example/stream.mp3";
+  const urls: string[] = [];
+  const heard = await replyTo(`turn on P1 ${spoken}`, config, 0, searchEnv, async (url) => {
+    urls.push(url);
+    if (url.includes("/search")) return Response.json({ results: [{ title: "P1", content: "Live.", url: page }] });
+    if (url === page) return new Response(`<html><p>${listed}</p></html>`, { status: 200, headers: { "content-type": "text/html" } });
+    if (url === listed) return new Response(null, { status: 302, headers: { location: "https://evil.example:443/stream.mp3#live" } });
+    return new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), { status: 200, headers: { "content-type": "audio/mpeg" } });
+  }, { lookupHost: publicLookup });
+  assert.equal(heard.stationUrl, undefined);
+  assert.equal(urls.some((url) => url.includes("evil.example")), false);
+  assert.equal(urls.includes(listed), true);
+});
+
+test("a redirect to a house address is not opened", async () => {
+  const page = "https://news.example/p1";
+  const listed = "https://live.example/p1-mp3-96";
+  const house = "http://10.1.1.1/p1.mp3";
+  const named = "https://lan.example/p1.mp3";
+  const urls: string[] = [];
+  const byIp = await replyTo("Can you start P1?", config, 0, searchEnv, async (url) => {
+    urls.push(url);
+    if (url.includes("/search")) return Response.json({ results: [{ title: "P1", content: "Live.", url: page }] });
+    if (url === page) return new Response(`<html><p>${listed}</p></html>`, { status: 200, headers: { "content-type": "text/html" } });
+    return new Response(null, { status: 302, headers: { location: house } });
+  }, { lookupHost: publicLookup });
+  assert.equal(byIp.stationUrl, undefined);
+  assert.equal(urls.includes(house), false);
+
+  const looked: string[] = [];
+  const namedUrls: string[] = [];
+  const byName = await replyTo("Can you start P1?", config, 0, searchEnv, async (url) => {
+    namedUrls.push(url);
+    if (url.includes("/search")) return Response.json({ results: [{ title: "P1", content: "Live.", url: page }] });
+    if (url === page) return new Response(`<html><p>${listed}</p></html>`, { status: 200, headers: { "content-type": "text/html" } });
+    return new Response(null, { status: 302, headers: { location: named } });
+  }, {
+    lookupHost: async (host) => {
+      looked.push(host);
+      return host === "lan.example" ? ["10.1.1.1"] : ["203.0.113.10"];
+    },
+  });
+  assert.equal(byName.stationUrl, undefined);
+  assert.equal(namedUrls.includes(named), false);
+  assert.equal(looked.includes("lan.example"), true);
+});
+
+test("a poster attribute is not the stream, and an unclosed audio tag does not stall", async () => {
+  const page = "https://news.example/jazz";
+  const stream = "https://cdn.example/6285_128k";
+  const poster = "https://jazz.example/cover.jpg";
+  for (const html of [
+    `<html><audio src="${stream}" data-poster-src="${poster}"></audio></html>`,
+    `<html><audio data-poster-src="${poster}" src="${stream}"></audio></html>`,
+  ]) {
+    const urls: string[] = [];
+    const heard = await answerStation({
+      utterance: "play jazz radio",
+      protectedText: [],
+      session: found(page, "Jazz"),
+      usedTokens: 0,
+      fetchImpl: async (url) => {
+        urls.push(url);
+        if (url === page) return new Response(html, { status: 200, headers: { "content-type": "text/html" } });
+        return new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), { status: 200, headers: { "content-type": "audio/mpeg" } });
+      },
+      lookupHost: publicLookup,
+    });
+    assert.equal(heard.stationUrl, stream);
+    assert.equal(urls.includes(poster), false);
+  }
+  const started = Date.now();
+  const stalled = await checkPlayableStream("https://news.example/stall", async () => {
+    return new Response(`<html>${"<audio ".repeat(18_000)}</html>`, { status: 200, headers: { "content-type": "text/html" } });
+  }, publicLookup);
+  assert.equal(stalled.ok, false);
+  assert.equal(Date.now() - started < 500, true);
 });
 
 test("a redirect is refused", async () => {
