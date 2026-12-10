@@ -101,15 +101,16 @@ export function stepDevice(
 }
 
 export type DeviceFrame =
-  | { type: "audio"; pcmBase64: string }
-  | { type: "end" }
-  | { type: "cancel" };
+  | { type: "audio"; pcmBase64: string; answerId?: string }
+  | { type: "end"; answerId?: string }
+  | { type: "cancel"; answerId?: string }
+  | { type: "ready"; answerId: string };
 
 export type ServerFrame =
   | { type: "speech"; pcmBase64: string; sampleRateHz: number }
   | { type: "station"; url: string }
   | { type: "done"; latencyMs: number | null }
-  | { type: "listening" }
+  | { type: "listening"; answerId?: string }
   | { type: "error"; code: "failed" };
 
 export async function runDeviceLoop(input: {
@@ -131,6 +132,7 @@ export async function runDeviceLoop(input: {
   const playback = { active: false };
   const follow = { up: false };
   const stopped = { mic: false };
+  let answerId: string | undefined;
   let state = emptyDeviceState();
   let wakeAudio: WakeAudio = emptyWakeAudio();
   let speechEndedAt = 0;
@@ -166,15 +168,16 @@ export async function runDeviceLoop(input: {
         await input.suspend();
         wakeAudio = emptyWakeAudio();
       }
+      const tag = answerId;
       if (stepped.effect.kind === "forward") {
-        input.send({ type: "audio", pcmBase64: stepped.effect.pcm.toString("base64") });
+        input.send(tag === undefined ? { type: "audio", pcmBase64: stepped.effect.pcm.toString("base64") } : { type: "audio", pcmBase64: stepped.effect.pcm.toString("base64"), answerId: tag });
       } else if (stepped.effect.kind === "end") {
         speechEndedAt = now();
         follow.up = false;
-        input.send({ type: "end" });
+        input.send(tag === undefined ? { type: "end" } : { type: "end", answerId: tag });
       } else if (stepped.effect.kind === "cancel") {
         follow.up = false;
-        input.send({ type: "cancel" });
+        input.send(tag === undefined ? { type: "cancel" } : { type: "cancel", answerId: tag });
       } else if (stepped.effect.kind === "idle") {
         continue;
       } else {
@@ -207,11 +210,18 @@ export async function runDeviceLoop(input: {
       }
       if (reply.type === "listening") {
         follow.up = true;
+        if (reply.answerId !== undefined) {
+          answerId = reply.answerId;
+          state = { phase: "hold", armedAt: now(), pending: Buffer.alloc(0), sent: 0 };
+        }
         continue;
       }
       if (reply.type === "done" || reply.type === "error") {
+        const tag = answerId;
         state = emptyDeviceState();
         follow.up = false;
+        answerId = undefined;
+        if (tag !== undefined) input.send({ type: "ready", answerId: tag });
         finish();
         continue;
       }

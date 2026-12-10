@@ -495,6 +495,8 @@ function locked(profile: TasteProfile, accepts: TasteProfile["acceptsProposal"] 
     cues: () => profile.cues(),
     tombstones: () => profile.tombstones(),
     acceptsProposal: accepts,
+    considerProposal: (input) => profile.considerProposal(input),
+    confirmProposal: (input) => profile.confirmProposal(input),
     add: async () => {
       throw new Error("add");
     },

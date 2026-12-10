@@ -417,6 +417,14 @@ test("a saved statement is sealed on the local table and the user's edit survive
   assert.equal(rebuilt[0]?.id, kraftwerk.id);
   const removed = await restarted.remove({ id: rebuilt[1]?.id });
   assert.equal(removed.ok, true);
+  const blockedAgain = await restarted.considerProposal({
+    text: "You like the band Björk",
+    dimension: "artist",
+    label: null,
+    basis: "like:björk",
+  });
+  assert.equal(blockedAgain.decision, "skip");
+  if (blockedAgain.decision === "skip") assert.equal(blockedAgain.reason, "blocked");
   const afterRemoval = createPostgresTasteProfile(table.query, KEY);
   const kept = await afterRemoval.sync([liked("Björk", LATER), liked("Kraftwerk", WHEN)]);
   assert.equal(kept.some((statement) => statement.text === "You like Björk"), false);
