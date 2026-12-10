@@ -4,6 +4,7 @@ import { openBytes, sealBytes } from "../admin/crypto.ts";
 import { EN } from "../messages.ts";
 import { scrubError } from "../secrets.ts";
 import type { QueryResult, SqlQuery } from "../memory/store.ts";
+import { hasControlText, isHostileText, plainText, textContainsSecret } from "./plain-text.ts";
 
 export const MUSIC_EVENT_KINDS = ["play", "skip", "request", "tip"] as const;
 export const MUSIC_ORIGINS = ["request", "tip"] as const;
@@ -14,6 +15,7 @@ export type MusicOrigin = (typeof MUSIC_ORIGINS)[number];
 export type MusicSubject = {
   title: string;
   artist: string;
+  label?: string;
 };
 
 export type MusicEvent = {
@@ -39,7 +41,9 @@ export type MusicLogOptions = {
 const MAX_LABEL = 80;
 const DRAFT_KEYS = ["kind", "origin", "subject", "at"] as const;
 const FINISH_KEYS = ["subject", "origin"] as const;
-const SUBJECT_KEYS = ["title", "artist"] as const;
+const SUBJECT_KEYS = ["title", "artist", "label"] as const;
+// An open play older than a day is no longer still going, so the nightly cursor can move past it.
+const OPEN_PLAY_MS = 24 * 60 * 60 * 1000;
 
 export const MUSIC_SQL = {
   insert: "INSERT INTO music_event (id, kind, origin, at, sealed) VALUES ($1, $2, $3, $4, $5)",
@@ -217,6 +221,14 @@ function planFinish(input: unknown, secrets: readonly string[]): { subject: Musi
   return { origin, subject };
 }
 
+export function playStillOpen(events: readonly MusicEvent[], event: MusicEvent, now: Date): boolean {
+  if (event.kind !== "play" || event.liked) return false;
+  const at = Date.parse(event.at);
+  if (!Number.isFinite(at) || now.getTime() - at > OPEN_PLAY_MS) return false;
+  const open = openPlay(events, event.subject, event.origin);
+  return open !== null && open.id === event.id;
+}
+
 function openPlay(events: readonly MusicEvent[], subject: MusicSubject, origin: MusicOrigin): MusicEvent | null {
   let candidate: MusicEvent | null = null;
   let closed = false;
@@ -261,7 +273,12 @@ function catalogSubject(value: unknown, secrets: readonly string[]): MusicSubjec
   const title = catalogLabel(value.title, secrets);
   const artist = catalogLabel(value.artist, secrets);
   if (title === null || artist === null || (title.length === 0 && artist.length === 0)) return null;
-  return { title, artist };
+  if (!Object.hasOwn(value, "label")) return { title, artist };
+  if (typeof value.label !== "string") return null;
+  const label = catalogLabel(value.label, secrets);
+  if (label === null) return null;
+  if (label.length === 0) return { title, artist };
+  return { title, artist, label };
 }
 
 function sameSubject(left: MusicSubject, right: MusicSubject): boolean {
@@ -316,58 +333,22 @@ function catalogLabel(value: string, secrets: readonly string[]): string | null 
   const trimmed = value.trim();
   if (trimmed.length === 0) return "";
   if (trimmed.length > MAX_LABEL) return null;
-  if (hasControl(trimmed)) return null;
-  if (hostile(trimmed) || containsSecret(trimmed, secrets)) return null;
+  if (hasControlText(trimmed)) return null;
+  if (isHostileText(trimmed) || textContainsSecret(trimmed, secrets)) return null;
   return trimmed;
 }
 
 function musicLabel(value: string): string | null {
-  if (hostile(value)) return null;
+  if (isHostileText(value)) return null;
   const clipped = clipLabel(value);
-  if (hostile(clipped)) return null;
+  if (isHostileText(clipped)) return null;
   return clipped;
 }
 
-function hasControl(value: string): boolean {
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-}
-
 function clipLabel(value: string): string {
-  let spaced = "";
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    spaced += code >= 32 && code !== 127 ? char : " ";
-  }
-  const cleaned = spaced.replace(/\s+/g, " ").trim();
+  const cleaned = plainText(value);
   if (cleaned.length <= MAX_LABEL) return cleaned;
   return cleaned.slice(0, MAX_LABEL).trim();
-}
-
-function hostile(value: string): boolean {
-  const lower = value.toLowerCase();
-  if (lower.includes("://")) return true;
-  if (lower.includes("data:")) return true;
-  if (/\bbearer\s+[a-z0-9\-._~+/]{6,}/i.test(value)) return true;
-  if (lower.includes("radio_days_")) return true;
-  if (lower.includes("password=")) return true;
-  if (lower.includes("api_key") || lower.includes("api-key")) return true;
-  if (/\btoken\s*=/i.test(value)) return true;
-  if (/sk-[A-Za-z0-9]/.test(value)) return true;
-  return false;
-}
-
-function containsSecret(value: string, secrets: readonly string[]): boolean {
-  for (const secret of secrets) {
-    const trimmed = secret.trim();
-    if (trimmed.length === 0) continue;
-    if (value === secret || value === trimmed) return true;
-    if (trimmed.length >= 8 && (value.includes(secret) || value.includes(trimmed))) return true;
-  }
-  return false;
 }
 
 function readStoredEvent(row: unknown, key: Buffer): StoredEvent | null {

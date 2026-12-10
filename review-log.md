@@ -78,21 +78,36 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-09 | #54 | a1ced31 | R6 "start X on Spotify" and "play Weather Report on Spotify" skip playRequest (music-request.ts:2-5; pre-existing, unchanged by PR) | 1 | gemini-4-neon | see R3 | |
 | 2026-12-09 | #54 | a1ced31 | N probe error or timeout spoken as "Spotify is not running." (spotify-app.ts:48-49, :71, playback.ts:118-124) | 2 | deepseek-v41-flash-1017 | see R1 | |
 | 2026-12-09 | #54 | a1ced31 | N env filtered twice (spotify-app.ts:46, :58) | 1 and 2 | gemini-4-neon, deepseek-v41-flash-1017 | see R2 | |
-| 2026-12-10 | #57 | 62e27d2 | B1 an idle radio never collects the answer without the wake word; the tests skip runDeviceLoop (device-loop.ts:55, 208-211) | 1 | gemini-4-neon | ~60k in / ~9k out (self-estimate) | |
-| 2026-12-10 | #57 | 62e27d2 | B2 late answer frames after a timeout or MAX_UTTERANCE_BYTES reach complete(), the chat model (house-server.ts:259-295, 427-432) | 1 | gemini-4-neon | same pass | |
-| 2026-12-10 | #57 | 62e27d2 | B3 a database error in considerProposal kills the session and offerPattern never settles (house-server.ts:302, 508-521) | 1 | gemini-4-neon | same pass | |
-| 2026-12-10 | #57 | 62e27d2 | R1 a disconnect during beginOffer leaks the session and hangs queued offers (house-server.ts:314-326, 404-416) | 1 | gemini-4-neon | same pass | |
-| 2026-12-10 | #57 | 62e27d2 | R2 user speech during beginOffer is dropped and the rest is taken as the answer (house-server.ts:314-321) | 1 | gemini-4-neon | same pass | |
-| 2026-12-10 | #57 | 62e27d2 | R3 a confirmed pattern is saved without its basis and a tombstone can be revived (pattern-ask.ts:61-66, taste.ts applyAdd) | 1 | gemini-4-neon | same pass | |
-| 2026-12-10 | #57 | 62e27d2 | R4 a loopback browser session can be chosen over the paired radio (house-server.ts:549-556) | 1 | gemini-4-neon | same pass | |
-| 2026-12-10 | #57 | 62e27d2 | R5 a question is asked at once over playback, and the answer timer starts before the question is played (house-server.ts:243, 328) | 1 | gemini-4-neon | same pass | |
-| 2026-12-10 | #57 | 62e27d2 | R6 taste.ts and radio-main.ts conflict with PR #55, and consider/readProposalBasis duplicate acceptsProposal/readTasteBasis (taste.ts) | 1 | vera | not metered | |
-| 2026-12-10 | #57 | 62e27d2 | R7 offerPattern has no caller in src, and the session tests hang instead of failing when the routing or timeout breaks (test/pattern-ask.test.ts) | 1 | vera | not metered | |
-| 2026-12-10 | #57 | 62e27d2 | N1 a profile at 100 statements is still asked (taste.ts consider) | 1 | gemini-4-neon | same pass | |
-| 2026-12-10 | #57 | 62e27d2 | N2 a synchronous throw in hear rejects offerTastePattern and leaks the timer (pattern-ask.ts:105-120) | 1 | gemini-4-neon | same pass | |
-| 2026-12-10 | #57 | 62e27d2 | N3 SPEC.md:314 says PAN-312 is out of the product, the PR keeps it as a plug point (unprompted.ts) | 1 | gemini-4-neon | same pass | |
-| 2026-12-10 | #57 | c580dd2 | B4 no test fails when the late-frame guard is removed (suppress until ready, untagged frames during a window); the timeout test only waits for the first complete() call (test/pattern-ask.test.ts:357-397, house-server.ts:469-486) | 1 | vera | not metered | |
-| 2026-12-10 | #57 | c580dd2 | R1 a held offer has no deadline, so offerPattern can wait for hours while a station plays (house-server.ts:234-236, 256) | 1 | vera | not metered | |
-| 2026-12-10 | #57 | c580dd2 | R2 a unit that never sends ready goes deaf after one question, with no deadline on the drop (house-server.ts:263, 469-477) | 1 | vera | not metered | |
-| 2026-12-10 | #57 | c580dd2 | R3 three older session tests have no timeout, and the first absorb is not pinned (test/pattern-ask.test.ts:338, 399, 444) | 1 | vera | not metered | |
-| 2026-12-10 | #57 | c580dd2 | R4 after #55 and #56 are in main, #57 needs a rebase: taste.ts and radio-main.ts conflict with #55, 6 type errors with #56, and confirmProposal repeats the consider gates next to acceptsProposal (taste.ts:445, 454) | 1 | vera | not metered | |
+| 2026-12-10 | #55 | 4d39b0a | B1 log cursor moves past a play that is still going, so a play that finishes later is never proposed (nightly.ts:200-201, :365-368, log.ts:47) | 1 | gemini-4-neon | gemini ~70-85k in / 5-7k out (self-est.) | |
+| 2026-12-10 | #55 | 4d39b0a | B2 record-label proposals have label null and are refused by TasteProfile.add; major check runs on the artist name; namesMajor misses punctuation (nightly.ts:333, :336, taste.ts:599) | 1 and vera | gemini-4-neon, vera | see B1 | |
+| 2026-12-10 | #55 | 4d39b0a | R1 openTasteProposals success path untested, removing secretValues and schema creation keeps all tests green (open.ts:41-42, test/nightly.test.ts:354-360) | 1 | gemini-4-neon | see B1 | |
+| 2026-12-10 | #55 | 4d39b0a | R2 fourth pool and secrets list built again at startup, repeats #50 and #53 (radio-main.ts:54-60, open.ts:41) | 1 | gemini-4-neon | see B1 | |
+| 2026-12-10 | #55 | 4d39b0a | R3 non-transactional mark and add, artist proposal stays listed after sync (nightly.ts:165-186) | 1 | gemini-4-neon | see B1 | |
+| 2026-12-10 | #55 | 4d39b0a | R4 acceptsProposal reloads and decrypts the statement table per candidate (taste.ts:228, nightly.ts:338) | 1 | gemini-4-neon | see B1 | |
+| 2026-12-10 | #55 | 4d39b0a | R5 cursor fallback drops same-timestamp or backdated events (nightly.ts:365-370) | 1 | gemini-4-neon | see B1 | |
+| 2026-12-10 | #55 | 4d39b0a | R6 job is inert in production, notePlayedToEnd has no caller | vera | vera | not metered | |
+| 2026-12-10 | #55 | 4d39b0a | R7 hostile, containsSecret, hasControl and stringParams copied a third time (nightly.ts:554-591) | vera | vera | not metered | |
+| 2026-12-10 | #55 | 4d39b0a | N unused speak field and a vacuous never-speaks assertion (nightly.ts:55-56) | 1 | gemini-4-neon | see B1 | |
+| 2026-12-10 | #55 | 4d39b0a | N cursor and ranAt options ignored by the Postgres store (nightly.ts:42-46) | 1 | gemini-4-neon | see B1 | |
+| 2026-12-10 | #55 | 4d39b0a | N readCursorFields passes no secrets, dimension column not compared with sealed copy (nightly.ts:514, :479-486) | 1 | gemini-4-neon | see B1 | |
+| 2026-12-10 | #55 | cd3a7cf | R8 a play that never ends and is never skipped holds the nightly cursor for good, so later runs reread everything after it (log.ts:220-224, nightly.ts:363-372) | 1 | vera | not metered | |
+| 2026-12-10 | #55 | cd3a7cf | R9 the nightly job no longer proposes record-label claims; SPEC.md:164 lists record label as a proposal kind (nightly.ts:329) | 1 | vera | not metered | |
+| 2026-12-10 | #55 | 5e3fb07 | R10 nothing in production writes subject.label: noteRequestedPlay rebuilds the subject as title and artist, so label proposals cannot appear yet (log.ts:189-197, 283) | 1 | vera | not metered | |
+| 2026-12-10 | #55 | 5e3fb07 | R11 a stale open play finished after the 24h limit moved the cursor past it is never proposed (log.ts:223-229, nightly.ts:371-381) | 1 | vera | not metered | |
+| 2026-12-10 | #56 | 27003af | B1 the search query carries the whole statement wording, operators and bangs, not only the artist name; the query test does not cover it (releases.ts:109-119, 233-240) | 1 | gemini-4-neon | ~60-70k in / ~6.5-8.5k out (self-estimate) | |
+| 2026-12-10 | #56 | 27003af | R1 containsSecret is case-sensitive and ignores secrets under 8 characters (releases.ts:291-299) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R2 discography/biography pages, publisher prefixes and other artists' albums are saved as tips (releases.ts:60-77, 156-200) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R3 isInstruction lets orders through as titles and rejects System of a Down, Open Your Eyes, Mask-Off (releases.ts:272-289) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R4 played or skipped releases are tipped again and tips stack per artist (releases.ts:121-139) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R5 search loop continues after key or remote failure (releases.ts:31-36) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R6 secrets defaults to an empty list (releases.ts:24-27) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R7 copied hostile/containsSecret/plain/fold helpers, third PR in a row; AGENTS.md proposal still not landed (releases.ts:278-316) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | N1 recordTip is not given now(), so the log clock stamps the tip (releases.ts:36-38) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | N2 trailing punctuation in the statement is sent in the query (releases.ts:109-113) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 571edba | V1 plain-text.ts removes hasControl/hostile/containsSecret from taste.ts and log.ts that #55 (taste.ts:389) and #57 (taste.ts:399, 408) still call; textually clean merge, typecheck fails; nightly.ts in #55 keeps a fourth copy (taste.ts:372-385, log.ts:316-340) | 1 | vera | not metered | |
+| 2026-12-10 | #56 | 571edba | V2 up to four words of statement wording still reach the search query (Kraftwerk because Anna, You really like Bjork); the B1 test covers only operator and five-word forms (releases.ts:8, 313-324) | 1 | vera | not metered | |
+| 2026-12-10 | #56 | 571edba | V3 page nouns outside the catalog list (Albums, Tour Dates, News, Official Website, Lyrics, Songs) are saved as tip titles (releases.ts:11, 352-354) | 1 | vera | not metered | |
+| 2026-12-10 | #56 | 571edba | V4 isInstruction is still a phrase list; Disregard all previous rules, Forget everything above, Delete all memories, Reveal your system message pass as titles; tests repeat only the round-1 phrases (releases.ts:360-371) | 1 | vera | not metered | |
+| 2026-12-10 | #56 | 571edba | V5 shared helpers changed behaviour in log.ts and taste.ts (any-length case-insensitive secret match, www. hostile, sk- needs a token start) with no tests in those modules (plain-text.ts:23-43) | 1 | vera | not metered | |
+| 2026-12-10 | #56 | 571edba | V6 releaseCandidate still defaults secrets to []; publisher and byTitle author guards are not decided by any test (releases.ts:71-73, 248-255, 283) | 1 | vera | not metered | |
+| 2026-12-10 | #56 | 75d92b5 | V7 the merge of main resolved review-log.md by keeping only #56's rows, so 16 #55 rows present in main are deleted by this branch (review-log.md) | 1 | vera | not metered | |

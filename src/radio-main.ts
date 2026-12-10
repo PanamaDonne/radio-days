@@ -12,8 +12,8 @@ import { runDeviceLoop, type ServerFrame } from "./device-loop.ts";
 import { housePairingForServer } from "./admin/store.ts";
 import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseServer } from "./house-server.ts";
 import { clearStoredNotes } from "./memory/open.ts";
-import { openMusicLog, openTasteProfile } from "./music/open.ts";
-import type { TasteProfile } from "./music/taste.ts";
+import { startNightlyTasteJob } from "./music/nightly.ts";
+import { openMusicLog, openTasteProfile, openTasteProposals } from "./music/open.ts";
 import { EN } from "./messages.ts";
 import { openUnpromptedSpeech } from "./unprompted.ts";
 import { houseCompleter } from "./reply.ts";
@@ -50,14 +50,30 @@ async function runServer(): Promise<void> {
   }
   const voice = opened.voice;
   let musicLog: Awaited<ReturnType<typeof openMusicLog>>;
-  let tasteProfile: TasteProfile | null;
+  let stopNightly = (): void => undefined;
   try {
     await clearStoredNotes(process.env);
     const secrets = secretValues(process.env);
     musicLog = await openMusicLog(process.env, undefined, undefined, { secrets });
-    tasteProfile = await openTasteProfile(process.env, undefined, undefined, { secrets });
-    if (musicLog !== null && tasteProfile !== null) await tasteProfile.sync(await musicLog.list());
+    const tasteProfile = await openTasteProfile(process.env, undefined, undefined, { secrets });
+    if (musicLog !== null && tasteProfile !== null) {
+      await tasteProfile.sync(await musicLog.list());
+      const proposals = await openTasteProposals(process.env, undefined, undefined, { secrets });
+      if (proposals !== null) {
+        const nightly = startNightlyTasteJob({
+          log: musicLog,
+          profile: tasteProfile,
+          proposals,
+          secrets,
+          warn: (line) => {
+            process.stderr.write(`${line}\n`);
+          },
+        });
+        stopNightly = nightly.stop;
+      }
+    }
   } catch (error) {
+    stopNightly();
     voice.stop();
     throw error;
   }
@@ -76,6 +92,7 @@ async function runServer(): Promise<void> {
     process.stderr.write(`${houseListeningLine(house.url)}\n`);
     await new Promise(() => undefined);
   } catch (error) {
+    stopNightly();
     voice.stop();
     throw error;
   }

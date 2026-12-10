@@ -182,7 +182,7 @@ test("a record-label claim is kept only for a small indie label", async () => {
   const sentence = "You like artists on the same record label as Kraftwerk";
   const unnamed = await profile.add({ text: sentence, dimension: "record_label" });
   assert.equal(unnamed.ok, false);
-  for (const label of ["Warner", "Sony Music", "Universal", "EMI", "Def Jam", "Columbia Records"]) {
+  for (const label of ["Warner", "Sony Music", "Universal", "EMI", "Def Jam", "Columbia Records", "Warner.", "Sony/BMG", "Sony, Inc"]) {
     const major = await profile.add({ text: sentence, dimension: "record_label", label });
     assert.equal(major.ok, false, label);
     if (!major.ok) assert.equal(major.error, EN.tasteRefused);

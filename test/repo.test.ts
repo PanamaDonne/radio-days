@@ -378,6 +378,11 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(agent, "A deleted claim is never learned again.");
   says(agent, "A nightly job proposes new taste claims.");
   says(agent, "That job never changes the user\u2019s own edits.");
+  says(agent, "The job runs every night on the local home server.");
+  says(agent, "It reads only log rows added since its last run.");
+  says(agent, "It creates proposals and does not save them into the taste profile.");
+  says(agent, "The job says nothing out loud.");
+  says(agent, "A proposal can be about an artist, similar artists, a record label, an era, or a genre.");
   says(agent, "The radio asks before it saves a new pattern.");
   says(agent, "A no, or no answer, does not save it.");
   says(agent, "It watches for new releases from artists the user likes, and it finds web radio channels that fit the taste.");

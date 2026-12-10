@@ -5,6 +5,7 @@ import { EN } from "../messages.ts";
 import type { QueryResult, SqlQuery } from "../memory/store.ts";
 import { scrubError } from "../secrets.ts";
 import type { MusicEvent, MusicEventKind, MusicOrigin } from "./log.ts";
+import { foldText, hasControlText, isHostileText, textContainsSecret } from "./plain-text.ts";
 
 export const TASTE_SOURCES = ["log", "user"] as const;
 export type TasteSource = (typeof TASTE_SOURCES)[number];
@@ -23,9 +24,10 @@ export type TasteStatement = {
 export type TasteWriteResult = { ok: true; statement: TasteStatement } | { ok: false; error: string };
 export type TasteRemoveResult = { ok: true } | { ok: false; error: string };
 
-export type ProposalConsideration =
-  | { decision: "ask"; text: string; dimension: TasteDimension; label: string | null; subject: string; basis: string }
-  | { decision: "skip"; reason: "blocked" | "duplicate" | "invalid" };
+export type TasteProposalCheck = {
+  text: string;
+  basis: string;
+};
 
 export type TasteProfile = {
   list(): Promise<TasteStatement[]>;
@@ -33,8 +35,7 @@ export type TasteProfile = {
   edit(input: unknown): Promise<TasteWriteResult>;
   remove(input: unknown): Promise<TasteRemoveResult>;
   sync(events: readonly MusicEvent[]): Promise<TasteStatement[]>;
-  considerProposal(input: unknown): Promise<ProposalConsideration>;
-  confirmProposal(input: unknown): Promise<TasteWriteResult>;
+  acceptsProposal(input: TasteProposalCheck): Promise<boolean>;
 };
 
 export type TasteProfileOptions = {
@@ -155,13 +156,8 @@ export function createTasteProfile(options: TasteProfileOptions = {}): TasteProf
       book = applySync(book, events, secrets, nextId);
       return visible(book.claims);
     },
-    async considerProposal(input) {
-      return consider(book, input, secrets);
-    },
-    async confirmProposal(input) {
-      const applied = applyConfirm(book, input, secrets, nextId);
-      book = applied.book;
-      return applied.result;
+    async acceptsProposal(input) {
+      return proposalAccepted(book.claims, input, secrets);
     },
   };
 }
@@ -230,14 +226,8 @@ export function createPostgresTasteProfile(query: SqlQuery, key: Buffer, options
       await persist(before, after);
       return visible((await load()).claims);
     },
-    async considerProposal(input) {
-      return consider(await load(), input, secrets);
-    },
-    async confirmProposal(input) {
-      const before = await load();
-      const applied = applyConfirm(before, input, secrets, nextId);
-      await persist(before, applied.book);
-      return applied.result;
+    async acceptsProposal(input) {
+      return proposalAccepted((await load()).claims, input, secrets);
     },
   };
 }
@@ -370,87 +360,48 @@ function blocked(claims: readonly StoredClaim[], item: { basis: string; text: st
   return claims.some((claim) => claim.dismissed && (claim.basis === item.basis || fold(claim.text) === folded));
 }
 
-const PROPOSAL_KEYS = ["text", "dimension", "label", "basis"] as const;
-const PROPOSAL_OPTIONAL = ["id"] as const;
-
-function consider(book: Book, input: unknown, secrets: readonly string[]): ProposalConsideration {
-  if (!isRecord(input) || !keysFit(input, PROPOSAL_KEYS, PROPOSAL_OPTIONAL)) return skipProposal("invalid");
-  if (input.label !== null && typeof input.label !== "string") return skipProposal("invalid");
-  if (typeof input.basis !== "string" || !readProposalId(input.id, secrets)) return skipProposal("invalid");
-  const addInput =
-    input.label === null
-      ? { text: input.text, dimension: input.dimension }
-      : { text: input.text, dimension: input.dimension, label: input.label };
-  const draft = readAdd(addInput, secrets);
-  const basis = readProposalBasis(input.basis, secrets);
-  if (draft === null || basis === null || !basis.startsWith(basisPrefix(draft.dimension))) return skipProposal("invalid");
-  if (blocked(book.claims, { text: draft.text, basis })) return skipProposal("blocked");
-  if (taken(book.claims, draft.text) || book.claims.some((claim) => !claim.dismissed && claim.basis === basis)) {
-    return skipProposal("duplicate");
-  }
-  if (activeCount(book.claims) >= MAX_STATEMENTS) return skipProposal("invalid");
-  const subject = patternSubject(draft.text);
-  if (subject === null) return skipProposal("invalid");
-  return { decision: "ask", text: draft.text, dimension: draft.dimension, label: draft.label, subject, basis };
+function proposalAccepted(claims: readonly StoredClaim[], input: TasteProposalCheck, secrets: readonly string[]): boolean {
+  if (typeof input.text !== "string" || typeof input.basis !== "string") return false;
+  const text = cleanStatement(input.text, secrets);
+  const basis = readTasteBasis(input.basis);
+  if (text === null || basis === null) return false;
+  if (blocked(claims, { text, basis })) return false;
+  if (taken(claims, text)) return false;
+  return !claims.some((claim) => !claim.dismissed && claim.basis === basis);
 }
 
-const CONFIRM_KEYS = ["text", "dimension", "label", "basis"] as const;
-
-function applyConfirm(book: Book, input: unknown, secrets: readonly string[], nextId: () => string): Applied<TasteWriteResult> {
-  if (!isRecord(input) || !exactKeys(input, CONFIRM_KEYS)) return rejectWrite(book);
-  const draft = readAdd(
-    input.label === null
-      ? { text: input.text, dimension: input.dimension }
-      : { text: input.text, dimension: input.dimension, label: input.label },
-    secrets,
-  );
-  const basis = typeof input.basis === "string" ? readProposalBasis(input.basis, secrets) : null;
-  if (draft === null || basis === null || !basis.startsWith(basisPrefix(draft.dimension))) return rejectWrite(book);
-  if (blocked(book.claims, { text: draft.text, basis })) return rejectWrite(book);
-  if (taken(book.claims, draft.text) || book.claims.some((claim) => !claim.dismissed && claim.basis === basis)) {
-    return rejectWrite(book);
-  }
-  if (activeCount(book.claims) >= MAX_STATEMENTS) return rejectWrite(book);
-  const claim: StoredClaim = {
-    seq: book.seq + 1,
-    id: nextId(),
-    text: draft.text,
-    source: "user",
-    dimension: draft.dimension,
-    label: draft.label,
-    basis,
-    dismissed: false,
-  };
-  return {
-    book: { seq: claim.seq, claims: [...book.claims, claim] },
-    result: { ok: true, statement: copyStatement(claim) },
-  };
+export function cleanTasteText(value: unknown, secrets: readonly string[] = []): string | null {
+  return cleanStatement(value, secrets);
 }
 
-function skipProposal(reason: "blocked" | "duplicate" | "invalid"): ProposalConsideration {
-  return { decision: "skip", reason };
+export function likedTasteLabel(event: MusicEvent, secrets: readonly string[] = []): string | null {
+  if (!isMusicEvent(event)) return null;
+  return likedLabel(event, secrets);
 }
 
-function patternSubject(text: string): string | null {
-  const prefix = LIKE_PREFIX.toLocaleLowerCase("en-US");
-  const subject = fold(text).startsWith(prefix) ? text.slice(prefix.length).trim() : text.trim();
-  if (subject.length === 0) return null;
-  return subject;
+export function sameTasteText(left: string, right: string): boolean {
+  return fold(left) === fold(right);
 }
 
-function readProposalId(value: unknown, secrets: readonly string[]): boolean {
-  if (value === undefined) return true;
-  if (typeof value !== "string" || value.length === 0 || [...value].length > MAX_LABEL) return false;
-  if (hasControl(value) || hostile(value) || containsSecret(value, secrets)) return false;
-  return true;
+export function majorRecordLabel(value: string): boolean {
+  return namesMajor(value);
 }
 
-function readProposalBasis(value: string, secrets: readonly string[]): string | null {
-  const prefix = (["like:", "similar:", "label:", "era:", "genre:"] as const).find((item) => value.startsWith(item));
+export function tasteBasisPrefix(dimension: TasteDimension): string {
+  return basisPrefix(dimension);
+}
+
+export function tasteBasis(dimension: TasteDimension, label: string): string {
+  return `${tasteBasisPrefix(dimension)}${fold(label)}`;
+}
+
+export function readTasteBasis(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const prefix = TASTE_DIMENSIONS.map((dimension) => basisPrefix(dimension)).find((item) => value.startsWith(item));
   if (prefix === undefined) return null;
   const label = value.slice(prefix.length);
   if (label.length === 0 || [...label].length > MAX_LABEL) return null;
-  if (label !== fold(label) || hasControl(label) || hostile(label) || containsSecret(label, secrets)) return null;
+  if (label !== fold(label) || hasControlText(label) || isHostileText(label)) return null;
   return value;
 }
 
@@ -484,7 +435,7 @@ function labelsFrom(events: readonly MusicEvent[], secrets: readonly string[]): 
   for (const item of ordered) {
     const label = likedLabel(item.event, secrets);
     if (label === null) continue;
-    const basis = `like:${fold(label)}`;
+    const basis = tasteBasis("artist", label);
     if (seen.has(basis)) continue;
     const text = cleanStatement(`${LIKE_PREFIX}${label}`, secrets);
     if (text === null) continue;
@@ -512,7 +463,7 @@ function likedLabel(event: MusicEvent, secrets: readonly string[]): string | nul
 
 function plainLabel(value: string, secrets: readonly string[]): string | null {
   if (value.length === 0 || [...value].length > MAX_LABEL) return null;
-  if (hasControl(value) || hostile(value) || containsSecret(value, secrets)) return null;
+  if (hasControlText(value) || isHostileText(value) || textContainsSecret(value, secrets)) return null;
   return value;
 }
 
@@ -520,7 +471,7 @@ function cleanStatement(value: unknown, secrets: readonly string[]): string | nu
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   if (trimmed.length === 0 || [...trimmed].length > MAX_TEXT) return null;
-  if (hasControl(trimmed) || hostile(trimmed) || containsSecret(trimmed, secrets)) return null;
+  if (hasControlText(trimmed) || isHostileText(trimmed) || textContainsSecret(trimmed, secrets)) return null;
   return trimmed;
 }
 
@@ -662,9 +613,12 @@ function readSealedLabel(value: unknown, secrets: readonly string[]): string | n
 }
 
 function namesMajor(value: string): boolean {
-  const folded = fold(value);
+  const words = fold(value)
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 0);
+  const joined = words.join(" ");
   for (const major of MAJOR_LABELS) {
-    if (folded === major || folded.startsWith(`${major} `) || folded.endsWith(` ${major}`) || folded.includes(` ${major} `)) return true;
+    if (joined === major || joined.startsWith(`${major} `) || joined.endsWith(` ${major}`) || joined.includes(` ${major} `)) return true;
   }
   return false;
 }
@@ -674,7 +628,7 @@ function readBasis(value: unknown): string | null | undefined {
   if (typeof value !== "string" || !value.startsWith("like:")) return undefined;
   const label = value.slice("like:".length);
   if (label.length === 0 || [...label].length > MAX_LABEL) return undefined;
-  if (label !== fold(label) || hasControl(label) || hostile(label)) return undefined;
+  if (label !== fold(label) || hasControlText(label) || isHostileText(label)) return undefined;
   return value;
 }
 
@@ -734,7 +688,7 @@ function readOrigin(value: unknown): MusicOrigin | null {
 }
 
 function fold(value: string): string {
-  return value.toLocaleLowerCase("en-US");
+  return foldText(value);
 }
 
 function bySeq(left: StoredClaim, right: StoredClaim): number {
@@ -754,37 +708,6 @@ function exactKeys(record: Record<string, unknown>, allowed: readonly string[]):
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date);
-}
-
-function hasControl(value: string): boolean {
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-}
-
-function hostile(value: string): boolean {
-  const lower = value.toLowerCase();
-  if (lower.includes("://")) return true;
-  if (lower.includes("data:")) return true;
-  if (/\bbearer\s+[a-z0-9\-._~+/]{6,}/i.test(value)) return true;
-  if (lower.includes("radio_days_")) return true;
-  if (lower.includes("password=")) return true;
-  if (lower.includes("api_key") || lower.includes("api-key")) return true;
-  if (/\btoken\s*=/i.test(value)) return true;
-  if (/sk-[A-Za-z0-9]/.test(value)) return true;
-  return false;
-}
-
-function containsSecret(value: string, secrets: readonly string[]): boolean {
-  for (const secret of secrets) {
-    const trimmed = secret.trim();
-    if (trimmed.length === 0) continue;
-    if (value === secret || value === trimmed) return true;
-    if (trimmed.length >= 8 && (value.includes(secret) || value.includes(trimmed))) return true;
-  }
-  return false;
 }
 
 function stringParams(params: readonly unknown[]): string[] {
