@@ -441,16 +441,85 @@ function subjectFromText(dimension: TasteDimension, text: string): string | null
   if (trimmed.length === 0) return null;
   const folded = fold(trimmed);
   const specific = wordingPrefix(dimension);
-  if (folded.startsWith(specific)) {
-    const rest = trimmed.slice(specific.length).trim();
-    return rest.length > 0 ? rest : null;
+  for (const prefix of [specific, specific.replace(/^you like /, "i like ")]) {
+    if (folded.startsWith(prefix)) return plainName(trimmed.slice(prefix.length));
   }
-  if (folded.startsWith("you like ")) {
-    const rest = trimmed.slice("you like ".length).trim();
-    return rest.length > 0 ? rest : null;
+  for (const prefix of ["you like ", "i like "]) {
+    if (folded.startsWith(prefix)) return plainName(trimmed.slice(prefix.length));
   }
-  if (dimension === "artist") return trimmed;
+  if (dimension === "artist") return plainName(trimmed);
   return null;
+}
+
+const CLAUSE_WORDS = new Set([
+  "about",
+  "after",
+  "although",
+  "as",
+  "at",
+  "because",
+  "before",
+  "but",
+  "by",
+  "for",
+  "from",
+  "if",
+  "in",
+  "into",
+  "of",
+  "on",
+  "or",
+  "over",
+  "play",
+  "played",
+  "since",
+  "so",
+  "than",
+  "that",
+  "them",
+  "then",
+  "they",
+  "though",
+  "to",
+  "when",
+  "where",
+  "which",
+  "while",
+  "who",
+  "with",
+]);
+const ARTICLE_WORDS = new Set(["a", "an", "the"]);
+
+function plainName(value: string): string | null {
+  const kept: string[] = [];
+  for (const word of value.trim().split(" ")) {
+    if (word.length === 0) continue;
+    const token = fold(word).replace(/[^a-z0-9]+/g, "");
+    if (token.length === 0 || CLAUSE_WORDS.has(token)) break;
+    if (ARTICLE_WORDS.has(token)) {
+      if (kept.length > 0) break;
+      kept.push(word);
+      continue;
+    }
+    if (token === "and" || word === "&") {
+      if (kept.length === 0) break;
+      kept.push(word);
+      continue;
+    }
+    if (!/^[\p{L}\p{N}]+(?:['’.\-/][\p{L}\p{N}]+)*\.?$/u.test(word)) break;
+    kept.push(word);
+  }
+  while (kept.length > 0) {
+    const last = kept[kept.length - 1] ?? "";
+    const token = fold(last).replace(/[^a-z0-9]+/g, "");
+    if (token === "and" || last === "&" || (ARTICLE_WORDS.has(token) && kept.length === 1)) {
+      kept.pop();
+      continue;
+    }
+    break;
+  }
+  if (kept.length === 0) return null;
+  return kept.join(" ");
 }
 
 function subjectFromBasis(dimension: TasteDimension, basis: string | null): string | null {

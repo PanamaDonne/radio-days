@@ -360,6 +360,26 @@ test("a remote or key failure stops the run and a failed search does not", async
   assert.equal(queries.some((query) => query.includes("Joni")), false);
 });
 
+test("a station query contains only the plain taste name", async () => {
+  const profile = createTasteProfile();
+  assert.equal((await profile.add({ text: "I like Kraftwerk because Anna played them", dimension: "artist" })).ok, true);
+  assert.equal((await profile.add({ text: "You like Björk because Anna", dimension: "artist" })).ok, true);
+  const queries: string[] = [];
+  await findTasteStations({
+    profile,
+    log: createMusicLog({ now: () => WHEN }),
+    secrets: [],
+    now: () => WHEN,
+    lookupHost: PUBLIC,
+    session: search((query) => {
+      queries.push(query);
+      return [];
+    }),
+    fetchImpl: async () => audio("NTS"),
+  });
+  assert.deepEqual(queries, ["Kraftwerk web radio", "Björk web radio"]);
+});
+
 test("nightly wording is searched as the short name", async () => {
   const profile = createTasteProfile();
   const lines: { text: string; dimension: TasteDimension }[] = [
