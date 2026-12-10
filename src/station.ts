@@ -509,8 +509,8 @@ function streamRank(value: string, hint: readonly string[]): number {
 function titleFor(hitTitle: string, utterance: string, streamUrl: string, metadata: string): string {
   const phrase = hintPhrase(utterance);
   if (phrase.length === 0 || hasWord(hitTitle, phrase)) return hitTitle;
-  const hay = `${hitTitle}\n${metadata}\n${streamUrl}`.toLowerCase();
-  if (phrase.split(" ").every((word) => hay.includes(word.toLowerCase()))) return phrase;
+  const hay = `${hitTitle}\n${metadata}\n${streamUrl}`;
+  if (phrase.split(" ").every((word) => wordOnBoundary(hay, word))) return phrase;
   return hitTitle;
 }
 
@@ -528,6 +528,39 @@ function hintTokens(utterance: string): string[] {
 
 function hasWord(text: string, phrase: string): boolean {
   return phrase.split(" ").every((token) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(token)}(?:[^\\p{L}\\p{N}]|$)`, "iu").test(text));
+}
+
+// A separator, or a change between a letter and a digit, bounds the word.
+// Jazz24 matches jazz. mp128, pop1, top100, and p10 do not match p1.
+function wordOnBoundary(text: string, token: string): boolean {
+  const needle = token.toLowerCase();
+  if (needle.length === 0) return false;
+  const hay = text.toLowerCase();
+  let from = 0;
+  while (from <= hay.length - needle.length) {
+    const at = hay.indexOf(needle, from);
+    if (at < 0) return false;
+    const before = at === 0 ? "" : (hay[at - 1] ?? "");
+    const after = at + needle.length >= hay.length ? "" : (hay[at + needle.length] ?? "");
+    const head = needle[0] ?? "";
+    const tail = needle[needle.length - 1] ?? "";
+    if (boundaryBetween(before, head) && boundaryBetween(tail, after)) return true;
+    from = at + 1;
+  }
+  return false;
+}
+
+function boundaryBetween(left: string, right: string): boolean {
+  if (left.length === 0 || right.length === 0) return true;
+  const leftKind = symbolKind(left);
+  const rightKind = symbolKind(right);
+  return leftKind === "mark" || rightKind === "mark" || leftKind !== rightKind;
+}
+
+function symbolKind(char: string): "letter" | "digit" | "mark" {
+  if (/\p{L}/u.test(char)) return "letter";
+  if (/\p{N}/u.test(char)) return "digit";
+  return "mark";
 }
 
 function escapeRegExp(value: string): string {
