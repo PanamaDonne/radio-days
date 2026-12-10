@@ -353,6 +353,74 @@ test("a remote or key failure stops the run and a failed search does not", async
   assert.equal(queries.some((query) => query.includes("Joni")), false);
 });
 
+test("a liked artist is stored and searched as the name only", async () => {
+  const log = createMusicLog({ now: () => WHEN });
+  await finish(log, "Autobahn", "Kraftwerk because Anna");
+  await finish(log, "Bridge", "Simon & Garfunkel");
+  await finish(log, "Losing", "R.E.M.");
+  await finish(log, "Strange", "St. Vincent");
+  const profile = createTasteProfile();
+  const statements = await profile.sync(await log.list());
+  assert.deepEqual(
+    statements.map((statement) => statement.text),
+    ["You like Kraftwerk", "You like Simon & Garfunkel", "You like R.E.M.", "You like St. Vincent"],
+  );
+  const queries: string[] = [];
+  await findTasteStations({
+    profile,
+    log: createMusicLog({ now: () => WHEN }),
+    secrets: [],
+    now: () => WHEN,
+    lookupHost: PUBLIC,
+    session: search((query) => {
+      queries.push(query);
+      return [];
+    }),
+    fetchImpl: async () => audio("NTS"),
+  });
+  assert.deepEqual(queries, [
+    "kraftwerk web radio",
+    "simon & garfunkel web radio",
+    "r.e.m. web radio",
+    "st. vincent web radio",
+  ]);
+});
+
+test("a stored label is the label name only", async () => {
+  const profile = createTasteProfile();
+  const warp = await profile.add({
+    text: "You like artists on Warp",
+    dimension: "record_label",
+    label: "Warp because Anna",
+  });
+  assert.equal(warp.ok, true);
+  if (warp.ok) assert.equal(warp.statement.label, "Warp");
+  for (const label of ["Simon & Garfunkel", "R.E.M.", "St. Vincent"]) {
+    const added = await profile.add({ text: `You like artists on ${label}`, dimension: "record_label", label });
+    assert.equal(added.ok, true);
+    if (added.ok) assert.equal(added.statement.label, label);
+  }
+  const queries: string[] = [];
+  await findTasteStations({
+    profile,
+    log: createMusicLog({ now: () => WHEN }),
+    secrets: [],
+    now: () => WHEN,
+    lookupHost: PUBLIC,
+    session: search((query) => {
+      queries.push(query);
+      return [];
+    }),
+    fetchImpl: async () => audio("NTS"),
+  });
+  assert.deepEqual(queries, [
+    "Warp web radio",
+    "Simon & Garfunkel web radio",
+    "R.E.M. web radio",
+    "St. Vincent web radio",
+  ]);
+});
+
 test("a station query is the stored name", async () => {
   const profile = await profileFromArtists(["Kraftwerk"]);
   const kraftwerk = (await profile.list()).find((statement) => statement.text === "You like Kraftwerk");

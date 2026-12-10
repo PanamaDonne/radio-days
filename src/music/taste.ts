@@ -616,6 +616,11 @@ function plainName(value: string): string | null {
   const kept: string[] = [];
   for (const word of value.trim().split(" ")) {
     if (word.length === 0) continue;
+    if (word === "&") {
+      if (kept.length === 0) break;
+      kept.push(word);
+      continue;
+    }
     const token = fold(word).replace(/[^a-z0-9]+/g, "");
     if (token.length === 0 || CLAUSE_WORDS.has(token)) break;
     if (ARTICLE_WORDS.has(token)) {
@@ -623,7 +628,7 @@ function plainName(value: string): string | null {
       kept.push(word);
       continue;
     }
-    if (token === "and" || word === "&") {
+    if (token === "and") {
       if (kept.length === 0) break;
       kept.push(word);
       continue;
@@ -715,8 +720,11 @@ function labelsFrom(events: readonly MusicEvent[], secrets: readonly string[]): 
 function likedLabel(event: MusicEvent, secrets: readonly string[]): string | null {
   if (event.liked !== true) return null;
   switch (event.kind) {
-    case "play":
-      return plainLabel(event.subject.artist.trim() || event.subject.title.trim(), secrets);
+    case "play": {
+      const artist = event.subject.artist.trim();
+      if (artist.length > 0) return namedLabel(artist, secrets);
+      return plainLabel(event.subject.title.trim(), secrets);
+    }
     case "skip":
     case "request":
     case "tip":
@@ -726,6 +734,12 @@ function likedLabel(event: MusicEvent, secrets: readonly string[]): string | nul
       return unreachable;
     }
   }
+}
+
+function namedLabel(value: string, secrets: readonly string[]): string | null {
+  const named = plainName(value);
+  if (named === null) return null;
+  return plainLabel(named, secrets);
 }
 
 function plainLabel(value: string, secrets: readonly string[]): string | null {
@@ -897,8 +911,7 @@ function labelFits(dimension: TasteDimension, text: string, label: string | null
 
 function cleanIndieLabel(value: unknown, secrets: readonly string[]): string | null {
   if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  const cleaned = plainLabel(trimmed, secrets);
+  const cleaned = namedLabel(value.trim(), secrets);
   if (cleaned === null || namesMajor(cleaned)) return null;
   return cleaned;
 }
