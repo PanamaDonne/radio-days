@@ -597,9 +597,12 @@ function readSealedLabel(value: unknown, secrets: readonly string[]): string | n
 }
 
 function namesMajor(value: string): boolean {
-  const folded = fold(value);
+  const words = fold(value)
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 0);
+  const joined = words.join(" ");
   for (const major of MAJOR_LABELS) {
-    if (folded === major || folded.startsWith(`${major} `) || folded.endsWith(` ${major}`) || folded.includes(` ${major} `)) return true;
+    if (joined === major || joined.startsWith(`${major} `) || joined.endsWith(` ${major}`) || joined.includes(` ${major} `)) return true;
   }
   return false;
 }

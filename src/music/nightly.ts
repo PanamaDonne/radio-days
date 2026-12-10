@@ -4,7 +4,7 @@ import { openBytes, sealBytes } from "../admin/crypto.ts";
 import { EN } from "../messages.ts";
 import type { QueryResult, SqlQuery } from "../memory/store.ts";
 import { scrubError } from "../secrets.ts";
-import type { MusicEvent, MusicLog } from "./log.ts";
+import { playStillOpen, type MusicEvent, type MusicLog } from "./log.ts";
 import {
   TASTE_DIMENSIONS,
   cleanTasteText,
@@ -197,9 +197,7 @@ export async function runNightlyTasteJob(deps: NightlyTasteDeps): Promise<{ prop
   const existing = await deps.proposals.list();
   const drafts = await draftsFrom(fresh, existing, deps.profile, secrets);
   const added = drafts.length === 0 ? [] : await deps.proposals.add(drafts);
-  const last = fresh.at(-1);
-  const nextCursor = last === undefined ? cursor : { at: last.at, id: last.id };
-  await deps.proposals.mark(nextCursor, now);
+  await deps.proposals.mark(cursorBeforeOpenPlay(events, fresh, cursor), now);
   return { proposals: added };
 }
 
@@ -328,9 +326,9 @@ async function oneDraft(
   existing: readonly TasteProposal[],
   pending: readonly ProposalDraft[],
 ): Promise<ProposalDraft | null> {
+  if (dimension === "record_label") return null;
   const text = cleanTasteText(proposalText(dimension, label), secrets);
   if (text === null) return null;
-  if (dimension === "record_label" && (majorRecordLabel(text) || majorRecordLabel(label))) return null;
   const basis = readTasteBasis(tasteBasis(dimension, label));
   if (basis === null) return null;
   const draft: ProposalDraft = { text, dimension, label: null, basis };
@@ -362,6 +360,18 @@ function duplicates(proposals: readonly ProposalDraft[], draft: ProposalDraft): 
   return proposals.some((item) => item.basis === draft.basis || sameTasteText(item.text, draft.text));
 }
 
+function cursorBeforeOpenPlay(
+  events: readonly MusicEvent[],
+  fresh: readonly MusicEvent[],
+  previous: NightlyCursor | null,
+): NightlyCursor | null {
+  const openAt = fresh.findIndex((event) => playStillOpen(events, event));
+  const settled = openAt < 0 ? fresh : fresh.slice(0, openAt);
+  const last = settled.at(-1);
+  if (last === undefined) return previous;
+  return { at: last.at, id: last.id };
+}
+
 function eventsAfter(events: readonly MusicEvent[], cursor: NightlyCursor | null): MusicEvent[] {
   if (cursor === null) return [...events];
   const index = events.findIndex((event) => event.id === cursor.id);
@@ -376,9 +386,9 @@ function prepareDraft(input: unknown, secrets: readonly string[]): ProposalDraft
   const basis = readTasteBasis(input.basis);
   if (dimension === null || text === null || basis === null || text !== input.text) return null;
   if (!basis.startsWith(tasteBasisPrefix(dimension))) return null;
-  if (dimension === "record_label" && majorRecordLabel(text)) return null;
   const label = readProposalLabel(input.label, dimension, secrets);
   if (label === undefined) return null;
+  if (dimension === "record_label" && (label === null || majorRecordLabel(label) || majorRecordLabel(text))) return null;
   return { text, dimension, label, basis };
 }
 

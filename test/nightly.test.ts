@@ -28,7 +28,7 @@ const LATER = new Date("2026-12-09T07:16:00.000Z");
 const NIGHT = new Date("2026-12-10T02:00:00.000Z");
 const BEFORE_NIGHT = new Date("2026-12-10T01:59:00.000Z");
 
-test("a finished song proposes every taste dimension and saves nothing", async () => {
+test("a finished song proposes taste patterns and saves nothing", async () => {
   const spoken: string[] = [];
   const { result, profile, proposals, log } = await runWith({ artist: "Kraftwerk", title: "Autobahn", spoken });
   assert.deepEqual(Object.keys(result), ["proposals"]);
@@ -38,7 +38,6 @@ test("a finished song proposes every taste dimension and saves nothing", async (
     [
       ["artist", "You like Kraftwerk"],
       ["similar_artists", "You like artists similar to Kraftwerk"],
-      ["record_label", "You like artists on the same record label as Kraftwerk"],
       ["era", "You like music from the same time as Kraftwerk"],
       ["genre", "You like the same kind of music as Kraftwerk"],
     ],
@@ -49,15 +48,16 @@ test("a finished song proposes every taste dimension and saves nothing", async (
   }
   assert.equal(JSON.stringify(result).includes("Autobahn"), false);
   assert.deepEqual(await profile.list(), []);
-  assert.equal((await proposals.list()).length, 5);
+  assert.equal((await proposals.list()).length, 4);
+  assert.equal(result.proposals.some((proposal) => proposal.dimension === "record_label"), false);
 
   const again = await runNightlyTasteJob(depsOf(profile, proposals, spoken, log));
   assert.deepEqual(again.proposals, []);
-  assert.equal((await proposals.list()).length, 5);
+  assert.equal((await proposals.list()).length, 4);
   assert.deepEqual(spoken, []);
 });
 
-test("a skip, a request, a tip, or a play that is still going proposes nothing", async () => {
+test("a skip, a request, or a tip proposes nothing, and an open play is proposed once it finishes", async () => {
   const log = createMusicLog({ now: () => WHEN });
   await recordSkip(log, { title: "Autobahn", artist: "Kraftwerk" }, "request", WHEN);
   await recordRequest(log, { title: "Blue", artist: "Joni Mitchell" }, WHEN);
@@ -67,6 +67,25 @@ test("a skip, a request, a tip, or a play that is still going proposes nothing",
   const proposals = createTasteProposalStore();
   const result = await runNightlyTasteJob({ log, profile: locked(profile), proposals, now: () => NIGHT });
   assert.deepEqual(result.proposals, []);
+  const cursor = await proposals.cursor();
+  const play = (await log.list()).find((event) => event.kind === "play");
+  assert.ok(cursor);
+  assert.ok(play);
+  assert.notEqual(cursor.id, play.id);
+
+  const ended = await notePlayedToEnd(log, { title: "Innervisions", artist: "Stevie Wonder" }, "request");
+  assert.equal(ended.ok, true);
+  const finished = await runNightlyTasteJob({ log, profile: locked(profile), proposals, now: () => NIGHT });
+  assert.deepEqual(
+    finished.proposals.map((proposal) => proposal.text),
+    [
+      "You like Stevie Wonder",
+      "You like artists similar to Stevie Wonder",
+      "You like music from the same time as Stevie Wonder",
+      "You like the same kind of music as Stevie Wonder",
+    ],
+  );
+  assert.equal(finished.proposals.some((proposal) => proposal.dimension === "record_label"), false);
   assert.deepEqual(await profile.list(), []);
 });
 
@@ -134,7 +153,7 @@ test("the nightly job reads only log rows added since its last run", async () =>
   const profile = createTasteProfile();
   const firstStore = createTasteProposalStore();
   const first = await runNightlyTasteJob({ log, profile: locked(profile), proposals: firstStore, now: () => NIGHT });
-  assert.equal(first.proposals.length, 5);
+  assert.equal(first.proposals.length, 4);
   const cursor = await firstStore.cursor();
   assert.ok(cursor);
 
@@ -147,22 +166,56 @@ test("the nightly job reads only log rows added since its last run", async () =>
   const second = await runNightlyTasteJob({ log, profile: locked(profile), proposals: resumed, now: () => NIGHT });
   assert.deepEqual(second.proposals.map((proposal) => proposal.text).filter((text) => text.includes("Kraftwerk")), []);
   assert.equal(second.proposals.some((proposal) => proposal.text === "You like Joni Mitchell"), true);
-  assert.equal(second.proposals.length, 5);
+  assert.equal(second.proposals.length, 4);
   assert.deepEqual(await profile.list(), []);
 });
 
-test("a major label is not proposed as a record-label claim", async () => {
-  const log = createMusicLog({ now: () => WHEN });
-  await finish(log, { title: "Songs", artist: "Warner" }, WHEN);
-  const result = await runNightlyTasteJob({
-    log,
+test("a play that is still going stays in front of the cursor until it finishes", async () => {
+  const alone = createMusicLog({ now: () => WHEN });
+  const startedAlone = await recordPlay(alone, { title: "Autobahn", artist: "Kraftwerk" }, "request", WHEN);
+  assert.equal(startedAlone.ok, true);
+  const waiting = createTasteProposalStore();
+  const held = await runNightlyTasteJob({
+    log: alone,
     profile: locked(createTasteProfile()),
-    proposals: createTasteProposalStore(),
+    proposals: waiting,
     now: () => NIGHT,
   });
-  assert.equal(result.proposals.some((proposal) => proposal.dimension === "record_label"), false);
-  assert.equal(result.proposals.some((proposal) => proposal.text === "You like Warner"), true);
-  assert.equal(JSON.stringify(result.proposals).includes("record label"), false);
+  assert.deepEqual(held.proposals, []);
+  assert.equal(await waiting.cursor(), null);
+  const endedAlone = await notePlayedToEnd(alone, { title: "Autobahn", artist: "Kraftwerk" }, "request");
+  assert.equal(endedAlone.ok, true);
+  const later = await runNightlyTasteJob({
+    log: alone,
+    profile: locked(createTasteProfile()),
+    proposals: waiting,
+    now: () => NIGHT,
+  });
+  assert.equal(later.proposals.some((proposal) => proposal.text === "You like Kraftwerk"), true);
+
+  const log = createMusicLog({ now: () => WHEN });
+  await finish(log, { title: "Autobahn", artist: "Kraftwerk" }, WHEN);
+  const started = await recordPlay(log, { title: "Blue", artist: "Joni Mitchell" }, "request", LATER);
+  assert.equal(started.ok, true);
+  const proposals = createTasteProposalStore();
+  const profile = createTasteProfile();
+  const first = await runNightlyTasteJob({ log, profile: locked(profile), proposals, now: () => NIGHT });
+  assert.equal(first.proposals.some((proposal) => proposal.text === "You like Kraftwerk"), true);
+  assert.equal(first.proposals.some((proposal) => proposal.text.includes("Joni")), false);
+  const cursor = await proposals.cursor();
+  const joni = (await log.list()).find((event) => event.subject.artist === "Joni Mitchell");
+  const kraftwerk = (await log.list()).find((event) => event.kind === "play" && event.subject.artist === "Kraftwerk");
+  assert.ok(cursor);
+  assert.ok(joni);
+  assert.ok(kraftwerk);
+  assert.equal(cursor.id, kraftwerk.id);
+
+  const ended = await notePlayedToEnd(log, { title: "Blue", artist: "Joni Mitchell" }, "request");
+  assert.equal(ended.ok, true);
+  const second = await runNightlyTasteJob({ log, profile: locked(profile), proposals, now: () => NIGHT });
+  assert.equal(second.proposals.some((proposal) => proposal.text === "You like Joni Mitchell"), true);
+  assert.equal(second.proposals.some((proposal) => proposal.text === "You like Kraftwerk"), false);
+  assert.equal(second.proposals.some((proposal) => proposal.dimension === "record_label"), false);
 });
 
 test("a secret in the log is not proposed and is not spoken", async () => {
@@ -258,10 +311,10 @@ test("the job runs once a night on the home server clock and says nothing", asyn
   assert.equal((await proposals.list()).length, 0);
   clock.at = NIGHT;
   assert.equal(await started.tick(), "ran");
-  assert.equal((await proposals.list()).length, 5);
+  assert.equal((await proposals.list()).length, 4);
   clock.at = new Date("2026-12-10T15:00:00.000Z");
   assert.equal(await started.tick(), "wait");
-  assert.equal((await proposals.list()).length, 5);
+  assert.equal((await proposals.list()).length, 4);
   await finish(log, { title: "Blue", artist: "Joni Mitchell" }, LATER);
   assert.equal(await started.tick(), "wait");
   assert.equal((await proposals.list()).some((proposal) => proposal.text === "You like Joni Mitchell"), false);
@@ -285,7 +338,7 @@ test("the first spelling is kept when the same artist is liked twice", async () 
   });
   const artists = result.proposals.filter((proposal) => proposal.dimension === "artist");
   assert.deepEqual(artists.map((proposal) => proposal.text), ["You like kraftwerk"]);
-  assert.equal(result.proposals.length, 5);
+  assert.equal(result.proposals.length, 4);
 });
 
 test("a saved proposal is sealed on the local table and the cursor survives a restart", async () => {
@@ -302,7 +355,7 @@ test("a saved proposal is sealed on the local table and the cursor survives a re
     secrets: ["secret-db"],
     now: () => NIGHT,
   });
-  assert.equal(first.proposals.length, 5);
+  assert.equal(first.proposals.length, 4);
   assert.equal(table.statements.some((sql) => sql === PROPOSAL_SQL.insert), true);
   assert.equal(tasteProposalSchemaStatements().every((statement) => table.statements.includes(statement)), true);
   assertSealed(table.proposalRows);
@@ -315,7 +368,7 @@ test("a saved proposal is sealed on the local table and the cursor survives a re
   assert.equal((await restarted.cursor())?.id, (await log.list()).at(-1)?.id);
   const second = await runNightlyTasteJob({ log, profile: locked(profile), proposals: restarted, now: () => NIGHT });
   assert.deepEqual(second.proposals, []);
-  assert.equal((await restarted.list()).length, 5);
+  assert.equal((await restarted.list()).length, 4);
   assert.deepEqual(await profile.list(), []);
 });
 

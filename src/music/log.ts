@@ -217,6 +217,12 @@ function planFinish(input: unknown, secrets: readonly string[]): { subject: Musi
   return { origin, subject };
 }
 
+export function playStillOpen(events: readonly MusicEvent[], event: MusicEvent): boolean {
+  if (event.kind !== "play" || event.liked) return false;
+  const open = openPlay(events, event.subject, event.origin);
+  return open !== null && open.id === event.id;
+}
+
 function openPlay(events: readonly MusicEvent[], subject: MusicSubject, origin: MusicOrigin): MusicEvent | null {
   let candidate: MusicEvent | null = null;
   let closed = false;
