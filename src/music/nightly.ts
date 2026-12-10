@@ -5,6 +5,7 @@ import { EN } from "../messages.ts";
 import type { QueryResult, SqlQuery } from "../memory/store.ts";
 import { scrubError } from "../secrets.ts";
 import { playStillOpen, type MusicEvent, type MusicLog } from "./log.ts";
+import { hasControlText, isHostileText, textContainsSecret } from "./plain-text.ts";
 import {
   TASTE_DIMENSIONS,
   cleanTasteText,
@@ -485,7 +486,7 @@ function safeCursor(cursor: NightlyCursor | null, secrets: readonly string[]): N
   if (cursor === null) return null;
   if (typeof cursor.at !== "string" || Number.isNaN(Date.parse(cursor.at))) return null;
   if (typeof cursor.id !== "string" || cursor.id.length === 0 || cursor.id.length > 80) return null;
-  if (hasControl(cursor.id) || hostile(cursor.id) || containsSecret(cursor.id, secrets)) return null;
+  if (hasControlText(cursor.id) || isHostileText(cursor.id) || textContainsSecret(cursor.id, secrets)) return null;
   return { at: new Date(cursor.at).toISOString(), id: cursor.id };
 }
 
@@ -567,37 +568,6 @@ function exactKeys(record: Record<string, unknown>, allowed: readonly string[]):
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date);
-}
-
-function hasControl(value: string): boolean {
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-}
-
-function hostile(value: string): boolean {
-  const lower = value.toLowerCase();
-  if (lower.includes("://")) return true;
-  if (lower.includes("data:")) return true;
-  if (/\bbearer\s+[a-z0-9\-._~+/]{6,}/i.test(value)) return true;
-  if (lower.includes("radio_days_")) return true;
-  if (lower.includes("password=")) return true;
-  if (lower.includes("api_key") || lower.includes("api-key")) return true;
-  if (/\btoken\s*=/i.test(value)) return true;
-  if (/sk-[A-Za-z0-9]/.test(value)) return true;
-  return false;
-}
-
-function containsSecret(value: string, secrets: readonly string[]): boolean {
-  for (const secret of secrets) {
-    const trimmed = secret.trim();
-    if (trimmed.length === 0) continue;
-    if (value === secret || value === trimmed) return true;
-    if (trimmed.length >= 8 && (value.includes(secret) || value.includes(trimmed))) return true;
-  }
-  return false;
 }
 
 function stringParams(params: readonly unknown[]): string[] {
