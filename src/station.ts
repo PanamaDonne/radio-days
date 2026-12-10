@@ -81,7 +81,7 @@ export async function answerStation(input: {
   if (found.hits.length === 0) return { text: EN.webSearchEmpty, calledModel: false, usedTokens: input.usedTokens };
   const lookupHost = input.lookupHost ?? defaultLookup;
   for (const candidate of playableCandidates(found.hits, input.utterance)) {
-    const opened = await resolvePlayable(candidate.url, input.fetchImpl, lookupHost, false);
+    const opened = await checkPlayableStream(candidate.url, input.fetchImpl, lookupHost);
     if (!opened.ok) continue;
     return {
       text: playingLine(candidate.title, opened.metadata),
@@ -129,6 +129,16 @@ function urlsIn(text: string): string[] {
     if (raw.length > 0) found.push(raw);
   }
   return found;
+}
+
+// The one stream check. A station is played, or saved as a tip, only after this returns ok.
+// PAN-335 is not in the code yet. Harden playlist and redirect handling here, not in a second check.
+export async function checkPlayableStream(
+  url: string,
+  fetchImpl: FetchImpl,
+  lookupHost: StationLookup = defaultLookup,
+): Promise<{ ok: true; url: string; metadata: string } | { ok: false }> {
+  return resolvePlayable(url, fetchImpl, lookupHost, false);
 }
 
 async function resolvePlayable(
