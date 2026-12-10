@@ -5,7 +5,7 @@ import { isIP } from "node:net";
 import { stationUrlAllowed } from "./admin/state.ts";
 import { isHouseAddress, normalizeHost } from "./local-url.ts";
 import { EN } from "./messages.ts";
-import { noteRequestedPlay, type MusicLog } from "./music/log.ts";
+import type { MusicSubject } from "./music/log.ts";
 import { scrubError } from "./secrets.ts";
 import { outboundAudioQuery, searchFailureText, type SearchHit, type SearchSession } from "./web-search.ts";
 import { envForLocalModels } from "./worker-env.ts";
@@ -70,8 +70,7 @@ export async function answerStation(input: {
   usedTokens: number;
   fetchImpl: FetchImpl;
   lookupHost?: StationLookup;
-  musicLog?: MusicLog | null;
-}): Promise<{ text: string; calledModel: false; usedTokens: number; stationUrl?: string }> {
+}): Promise<{ text: string; calledModel: false; usedTokens: number; stationUrl?: string; subject?: MusicSubject }> {
   const query = outboundAudioQuery(input.utterance, input.protectedText);
   if (!query.ok) {
     const text = query.reason === "protected" ? EN.failed : EN.stationFailed;
@@ -84,18 +83,12 @@ export async function answerStation(input: {
   for (const candidate of playableCandidates(found.hits, input.utterance)) {
     const opened = await resolvePlayable(candidate.url, input.fetchImpl, lookupHost, false);
     if (!opened.ok) continue;
-    if (input.musicLog != null) {
-      try {
-        await noteRequestedPlay(input.musicLog, { title: candidate.title, artist: "" });
-      } catch {
-        process.stderr.write(`${EN.memoryFailed}\n`);
-      }
-    }
     return {
       text: playingLine(candidate.title, opened.metadata),
       calledModel: false,
       usedTokens: input.usedTokens,
       stationUrl: opened.url,
+      subject: { title: candidate.title, artist: "" },
     };
   }
   return { text: EN.stationFailed, calledModel: false, usedTokens: input.usedTokens };
