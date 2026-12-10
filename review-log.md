@@ -111,3 +111,22 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-10 | #56 | 571edba | V5 shared helpers changed behaviour in log.ts and taste.ts (any-length case-insensitive secret match, www. hostile, sk- needs a token start) with no tests in those modules (plain-text.ts:23-43) | 1 | vera | not metered | |
 | 2026-12-10 | #56 | 571edba | V6 releaseCandidate still defaults secrets to []; publisher and byTitle author guards are not decided by any test (releases.ts:71-73, 248-255, 283) | 1 | vera | not metered | |
 | 2026-12-10 | #56 | 75d92b5 | V7 the merge of main resolved review-log.md by keeping only #56's rows, so 16 #55 rows present in main are deleted by this branch (review-log.md) | 1 | vera | not metered | |
+| 2026-12-10 | #57 | 62e27d2 | B1 an idle radio never collects the answer without the wake word; the tests skip runDeviceLoop (device-loop.ts:55, 208-211) | 1 | gemini-4-neon | ~60k in / ~9k out (self-estimate) | |
+| 2026-12-10 | #57 | 62e27d2 | B2 late answer frames after a timeout or MAX_UTTERANCE_BYTES reach complete(), the chat model (house-server.ts:259-295, 427-432) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | B3 a database error in considerProposal kills the session and offerPattern never settles (house-server.ts:302, 508-521) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | R1 a disconnect during beginOffer leaks the session and hangs queued offers (house-server.ts:314-326, 404-416) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | R2 user speech during beginOffer is dropped and the rest is taken as the answer (house-server.ts:314-321) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | R3 a confirmed pattern is saved without its basis and a tombstone can be revived (pattern-ask.ts:61-66, taste.ts applyAdd) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | R4 a loopback browser session can be chosen over the paired radio (house-server.ts:549-556) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | R5 a question is asked at once over playback, and the answer timer starts before the question is played (house-server.ts:243, 328) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | R6 taste.ts and radio-main.ts conflict with PR #55, and consider/readProposalBasis duplicate acceptsProposal/readTasteBasis (taste.ts) | 1 | vera | not metered | |
+| 2026-12-10 | #57 | 62e27d2 | R7 offerPattern has no caller in src, and the session tests hang instead of failing when the routing or timeout breaks (test/pattern-ask.test.ts) | 1 | vera | not metered | |
+| 2026-12-10 | #57 | 62e27d2 | N1 a profile at 100 statements is still asked (taste.ts consider) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | N2 a synchronous throw in hear rejects offerTastePattern and leaks the timer (pattern-ask.ts:105-120) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | N3 SPEC.md:314 says PAN-312 is out of the product, the PR keeps it as a plug point (unprompted.ts) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | c580dd2 | B4 no test fails when the late-frame guard is removed (suppress until ready, untagged frames during a window); the timeout test only waits for the first complete() call (test/pattern-ask.test.ts:357-397, house-server.ts:469-486) | 1 | vera | not metered | |
+| 2026-12-10 | #57 | c580dd2 | R1 a held offer has no deadline, so offerPattern can wait for hours while a station plays (house-server.ts:234-236, 256) | 1 | vera | not metered | |
+| 2026-12-10 | #57 | c580dd2 | R2 a unit that never sends ready goes deaf after one question, with no deadline on the drop (house-server.ts:263, 469-477) | 1 | vera | not metered | |
+| 2026-12-10 | #57 | c580dd2 | R3 three older session tests have no timeout, and the first absorb is not pinned (test/pattern-ask.test.ts:338, 399, 444) | 1 | vera | not metered | |
+| 2026-12-10 | #57 | c580dd2 | R4 after #55 and #56 are in main, #57 needs a rebase: taste.ts and radio-main.ts conflict with #55, 6 type errors with #56, and confirmProposal repeats the consider gates next to acceptsProposal (taste.ts:445, 454) | 1 | vera | not metered | |
+| 2026-12-10 | #57 | 12b0f5c | R5 no test fails when ready with any id releases the drop; a wrong-id ready then lets untagged speech reach complete() (house-server.ts:472-473) | 1 | vera | not metered | |

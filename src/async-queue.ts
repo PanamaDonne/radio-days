@@ -3,11 +3,16 @@ export class AsyncQueue<T> {
   private readonly waiters: Array<(result: IteratorResult<T>) => void> = [];
   private closed = false;
 
-  push(value: T): void {
-    if (this.closed) return;
+  push(value: T): boolean {
+    if (this.closed) return false;
     const waiter = this.waiters.shift();
     if (waiter !== undefined) waiter({ value, done: false });
     else this.items.push(value);
+    return true;
+  }
+
+  pullReady(): T[] {
+    return this.items.splice(0, this.items.length);
   }
 
   close(): void {

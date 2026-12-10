@@ -29,6 +29,10 @@ export type TasteProposalCheck = {
   basis: string;
 };
 
+export type ProposalConsideration =
+  | { decision: "ask"; text: string; dimension: TasteDimension; label: string | null; subject: string; basis: string }
+  | { decision: "skip"; reason: "blocked" | "duplicate" | "invalid" };
+
 export type TasteProfile = {
   list(): Promise<TasteStatement[]>;
   add(input: unknown): Promise<TasteWriteResult>;
@@ -36,6 +40,8 @@ export type TasteProfile = {
   remove(input: unknown): Promise<TasteRemoveResult>;
   sync(events: readonly MusicEvent[]): Promise<TasteStatement[]>;
   acceptsProposal(input: TasteProposalCheck): Promise<boolean>;
+  considerProposal(input: unknown): Promise<ProposalConsideration>;
+  confirmProposal(input: unknown): Promise<TasteWriteResult>;
 };
 
 export type TasteProfileOptions = {
@@ -159,6 +165,14 @@ export function createTasteProfile(options: TasteProfileOptions = {}): TasteProf
     async acceptsProposal(input) {
       return proposalAccepted(book.claims, input, secrets);
     },
+    async considerProposal(input) {
+      return consider(book, input, secrets);
+    },
+    async confirmProposal(input) {
+      const applied = applyConfirm(book, input, secrets, nextId);
+      book = applied.book;
+      return applied.result;
+    },
   };
 }
 
@@ -229,30 +243,54 @@ export function createPostgresTasteProfile(query: SqlQuery, key: Buffer, options
     async acceptsProposal(input) {
       return proposalAccepted((await load()).claims, input, secrets);
     },
+    async considerProposal(input) {
+      return consider(await load(), input, secrets);
+    },
+    async confirmProposal(input) {
+      const before = await load();
+      const applied = applyConfirm(before, input, secrets, nextId);
+      await persist(before, applied.book);
+      return applied.result;
+    },
   };
 }
 
 function applyAdd(book: Book, input: unknown, secrets: readonly string[], nextId: () => string): Applied<TasteWriteResult> {
-  if (!isRecord(input) || !keysFit(input, ADD_REQUIRED, ADD_OPTIONAL)) return rejectWrite(book);
-  const dimension = readDimension(input.dimension);
-  const text = cleanStatement(input.text, secrets);
-  if (dimension === null || text === null) return rejectWrite(book);
-  const label = recordLabel(dimension, text, input, null, secrets);
-  if (label === undefined) return rejectWrite(book);
-  const folded = fold(text);
+  const draft = readAdd(input, secrets);
+  if (draft === null) return rejectWrite(book);
+  const folded = fold(draft.text);
   if (book.claims.some((claim) => !claim.dismissed && fold(claim.text) === folded)) return rejectWrite(book);
   const tombstone = book.claims.find((claim) => claim.dismissed && fold(claim.text) === folded);
   if (tombstone !== undefined) {
     if (activeCount(book.claims) >= MAX_STATEMENTS) return rejectWrite(book);
-    const revived: StoredClaim = { ...tombstone, text, source: "user", dimension, label, dismissed: false };
+    const revived: StoredClaim = { ...tombstone, text: draft.text, source: "user", dimension: draft.dimension, label: draft.label, dismissed: false };
     return { book: { ...book, claims: replace(book.claims, revived) }, result: { ok: true, statement: copyStatement(revived) } };
   }
   if (activeCount(book.claims) >= MAX_STATEMENTS) return rejectWrite(book);
-  const claim: StoredClaim = { seq: book.seq + 1, id: nextId(), text, source: "user", dimension, label, basis: null, dismissed: false };
+  const claim: StoredClaim = {
+    seq: book.seq + 1,
+    id: nextId(),
+    text: draft.text,
+    source: "user",
+    dimension: draft.dimension,
+    label: draft.label,
+    basis: null,
+    dismissed: false,
+  };
   return {
     book: { seq: claim.seq, claims: [...book.claims, claim] },
     result: { ok: true, statement: copyStatement(claim) },
   };
+}
+
+function readAdd(input: unknown, secrets: readonly string[]): { text: string; dimension: TasteDimension; label: string | null } | null {
+  if (!isRecord(input) || !keysFit(input, ADD_REQUIRED, ADD_OPTIONAL)) return null;
+  const dimension = readDimension(input.dimension);
+  const text = cleanStatement(input.text, secrets);
+  if (dimension === null || text === null) return null;
+  const label = recordLabel(dimension, text, input, null, secrets);
+  if (label === undefined) return null;
+  return { text, dimension, label };
 }
 
 function applyEdit(book: Book, input: unknown, secrets: readonly string[]): Applied<TasteWriteResult> {
@@ -343,6 +381,77 @@ function taken(claims: readonly StoredClaim[], text: string, exceptId?: string):
 function blocked(claims: readonly StoredClaim[], item: { basis: string; text: string }): boolean {
   const folded = fold(item.text);
   return claims.some((claim) => claim.dismissed && (claim.basis === item.basis || fold(claim.text) === folded));
+}
+
+const PROPOSAL_KEYS = ["text", "dimension", "label", "basis"] as const;
+const PROPOSAL_OPTIONAL = ["id"] as const;
+const CONFIRM_KEYS = ["text", "dimension", "label", "basis"] as const;
+
+function consider(book: Book, input: unknown, secrets: readonly string[]): ProposalConsideration {
+  const draft = readProposal(input, secrets);
+  if (draft === null) return { decision: "skip", reason: "invalid" };
+  if (blocked(book.claims, draft)) return { decision: "skip", reason: "blocked" };
+  if (!proposalAccepted(book.claims, draft, secrets)) return { decision: "skip", reason: "duplicate" };
+  if (activeCount(book.claims) >= MAX_STATEMENTS) return { decision: "skip", reason: "invalid" };
+  const subject = patternSubject(draft.text);
+  if (subject === null) return { decision: "skip", reason: "invalid" };
+  return { decision: "ask", text: draft.text, dimension: draft.dimension, label: draft.label, subject, basis: draft.basis };
+}
+
+function applyConfirm(book: Book, input: unknown, secrets: readonly string[], nextId: () => string): Applied<TasteWriteResult> {
+  const draft = readProposal(input, secrets, true);
+  if (draft === null || !proposalAccepted(book.claims, draft, secrets)) return rejectWrite(book);
+  if (activeCount(book.claims) >= MAX_STATEMENTS) return rejectWrite(book);
+  const claim: StoredClaim = {
+    seq: book.seq + 1,
+    id: nextId(),
+    text: draft.text,
+    source: "user",
+    dimension: draft.dimension,
+    label: draft.label,
+    basis: draft.basis,
+    dismissed: false,
+  };
+  return {
+    book: { seq: claim.seq, claims: [...book.claims, claim] },
+    result: { ok: true, statement: copyStatement(claim) },
+  };
+}
+
+function readProposal(
+  input: unknown,
+  secrets: readonly string[],
+  exact = false,
+): { text: string; dimension: TasteDimension; label: string | null; basis: string } | null {
+  if (!isRecord(input)) return null;
+  if (exact) {
+    if (!exactKeys(input, CONFIRM_KEYS)) return null;
+  } else if (!keysFit(input, PROPOSAL_KEYS, PROPOSAL_OPTIONAL) || !readProposalId(input.id, secrets)) {
+    return null;
+  }
+  if (input.label !== null && typeof input.label !== "string") return null;
+  const addInput =
+    input.label === null
+      ? { text: input.text, dimension: input.dimension }
+      : { text: input.text, dimension: input.dimension, label: input.label };
+  const draft = readAdd(addInput, secrets);
+  const basis = readTasteBasis(input.basis);
+  if (draft === null || basis === null || !basis.startsWith(tasteBasisPrefix(draft.dimension))) return null;
+  return { text: draft.text, dimension: draft.dimension, label: draft.label, basis };
+}
+
+function readProposalId(value: unknown, secrets: readonly string[]): boolean {
+  if (value === undefined) return true;
+  if (typeof value !== "string" || value.length === 0 || [...value].length > MAX_LABEL) return false;
+  if (hasControlText(value) || isHostileText(value) || textContainsSecret(value, secrets)) return false;
+  return true;
+}
+
+function patternSubject(text: string): string | null {
+  const prefix = LIKE_PREFIX.toLocaleLowerCase("en-US");
+  const subject = fold(text).startsWith(prefix) ? text.slice(prefix.length).trim() : text.trim();
+  if (subject.length === 0) return null;
+  return subject;
 }
 
 function proposalAccepted(claims: readonly StoredClaim[], input: TasteProposalCheck, secrets: readonly string[]): boolean {

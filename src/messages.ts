@@ -29,3 +29,7 @@ export const EN = {
   spotifyNotRunning: "Spotify is not running.",
   spotifyFailed: "I could not play that on Spotify.",
 } as const;
+
+export function patternQuestion(subject: string): string {
+  return `I notice you've liked a lot of ${subject} lately. Shall I add that?`;
+}
