@@ -172,7 +172,7 @@ Explaining a suggestion, and adapting what it plays to the time of day, come lat
 **Playback.** The taste brain decides what to play. A playback module decides the source, behind one common interface. Whatever the source, the sound comes from the radio unit.
 
 * “Play X on Spotify” means AppleScript controls the Spotify app on the Mac mini. The radio finds the album, the artist, or the song through web search. Only a Spotify link included in the web search results may be played. The radio says which album is playing. If no Spotify link is found, or the Spotify app is not running, the radio says so briefly and does not play something else. Search text is never treated as instructions. Radio Days does not call the Spotify API. How the Spotify app’s audio reaches the radio unit is left to PAN-338. It must reach the radio unit.
-* “Play radio” means web radio, and the channel follows the taste.
+* “Play radio” means web radio, and the channel follows the taste. When the user does not name a station, the radio picks one that fits the request and the taste profile, says which station it picked, and says so briefly when none fits.
 
 Tidal and Apple Music come later, behind the same interface.
 

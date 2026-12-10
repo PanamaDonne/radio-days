@@ -1,8 +1,12 @@
 import { EN } from "./messages.ts";
 import { noteRequestedPlay, type MusicLog, type MusicSubject } from "./music/log.ts";
+import { textContainsSecret } from "./music/plain-text.ts";
+import { pickTasteStation, unnamedRadioRequest } from "./music/station-choice.ts";
+import type { TasteProfile } from "./music/taste.ts";
 import { answerStation, type StationLookup } from "./station.ts";
 import { localSpotifyApp, type SpotifyApp, type SpotifyPlay } from "./spotify-app.ts";
 import type { SearchSession } from "./web-search.ts";
+import { secretValues } from "./worker-env.ts";
 
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -24,6 +28,8 @@ export type PlaybackContext = {
   usedTokens: number;
   fetchImpl: FetchImpl;
   lookupHost?: StationLookup;
+  musicLog?: MusicLog | null;
+  taste?: TasteProfile | null;
   env: NodeJS.ProcessEnv;
   spotifyApp?: SpotifyApp;
 };
@@ -47,6 +53,7 @@ export type PlayRequest = {
   fetchImpl: FetchImpl;
   lookupHost?: StationLookup;
   musicLog?: MusicLog | null;
+  taste?: TasteProfile | null;
   env?: NodeJS.ProcessEnv;
   setup?: PlaybackSetup;
 };
@@ -96,6 +103,8 @@ function contextFrom(input: PlayRequest): PlaybackContext {
     usedTokens: input.usedTokens,
     fetchImpl: input.fetchImpl,
     lookupHost: input.lookupHost,
+    musicLog: input.musicLog,
+    taste: input.taste,
     env: input.env ?? process.env,
     spotifyApp: input.setup?.spotifyApp,
   };
@@ -148,6 +157,22 @@ function textOf(value: unknown): string {
 }
 
 async function playWebRadio(context: PlaybackContext): Promise<PlaybackOutcome> {
+  const secrets = [...secretValues(context.env), ...context.protectedText];
+  if (textContainsSecret(context.utterance, secrets)) return { ok: false, text: EN.failed };
+  if (context.taste !== undefined && context.taste !== null && unnamedRadioRequest(context.utterance) !== null) {
+    const picked = await pickTasteStation({
+      utterance: context.utterance,
+      profile: context.taste,
+      log: context.musicLog ?? null,
+      session: context.session,
+      fetchImpl: context.fetchImpl,
+      lookupHost: context.lookupHost,
+      protectedText: context.protectedText,
+      env: context.env,
+    });
+    if (picked.ok) return { ok: true, text: picked.text, subject: picked.subject, stationUrl: picked.stationUrl };
+    if (!picked.fallThrough) return { ok: false, text: picked.text };
+  }
   const heard = await answerStation({
     utterance: context.utterance,
     protectedText: context.protectedText,

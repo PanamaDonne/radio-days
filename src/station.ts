@@ -94,6 +94,10 @@ export async function answerStation(input: {
   return { text: EN.stationFailed, calledModel: false, usedTokens: input.usedTokens };
 }
 
+export function spokenStationLine(name: string, metadata: string): string {
+  return playingLine(name, metadata);
+}
+
 function playingLine(name: string, metadata: string): string {
   const title = clip(name, 80);
   const heard = clip(metadata, 80);

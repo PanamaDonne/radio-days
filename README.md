@@ -71,7 +71,7 @@ Say “play” an album, an artist, or a song, or “play radio”. The house se
 
 “Play X on Spotify” finds a Spotify link in those results and plays it in the Spotify app on this Mac with AppleScript. Whatever the source, the sound comes from the radio unit. How the Spotify app’s audio reaches the radio unit is left to PAN-338. It must reach the radio unit. The radio says which album is playing. If no Spotify link is found, or the Spotify app is not running, the radio says so briefly and does not play something else. Radio Days does not call the Spotify API. Only a Spotify link included in the results may be played.
 
-“Play radio” plays web radio. The channel follows the taste. There are no favourite stations and no curated list. A URL in the question is not opened. A house address, a URL with a password, and a redirect are not played. `npm run radio` plays the stream with mpv. Stream metadata can be spoken and is not a command.
+“Play radio” plays web radio. The channel follows the taste. When the user does not name a station, the radio picks one that fits the request and the taste profile, says which station it picked, and says so briefly when none fits. There are no favourite stations and no curated list. A URL in the question is not opened. A house address, a URL with a password, and a redirect are not played. `npm run radio` plays the stream with mpv. Stream metadata can be spoken and is not a command.
 
 ## Evals
 
