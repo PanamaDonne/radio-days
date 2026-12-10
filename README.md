@@ -81,7 +81,7 @@ Say “play” an album, an artist, or a song, or “play radio”. The house se
 
 The product scope is the music taste service in [SPEC.md](SPEC.md).
 
-An eval case is one spoken request plus a rule for what a good reply does. The list is fixed, so a later run can be compared with an earlier one. Each case scores three things: whether the answer is right, whether something playable started (or correctly stayed off, or stopped), and how many milliseconds the reply took.
+An eval case is one spoken request plus a rule for what a good reply does. The list is fixed, so a later run can be compared with an earlier one. Each case scores three things: whether the answer is right, whether playback did what was asked (started the asked music, stayed off, or stopped), and how many milliseconds the reply took. Weather, match scores, and lunch prices are not graded.
 
 There are 10 cases in this harness. Music answers whose details change from day to day are graded against the search results from that run. They do not have a stored correct answer. That covers the album, the podcast episode, and this year's Eurovision winner. If the radio searched, the score uses those hits. If it did not, the eval asks local SearXNG once and scores against that.
 
@@ -99,7 +99,7 @@ npm run eval
 
 The command asks the radio each of the 10 requests. It uses the local model and local search. It does not speak the reply aloud, and it does not start mpv. A playable start is the stream the radio chose, the same URL it would send to the speaker. Latency is the time until that reply is ready. `npm test` and CI do not run this command.
 
-The command prints one line per case and writes `eval-results/<time>.json`. `answer pass` means the reply met the rule. `playback pass` means a stream from the search started when the case asked for one, nothing started when it should not, or playback stopped when the case said stop. The milliseconds are the reply time. A failed case is still a result. The file is saved either way. `npm run eval` reads `.env` the same way `npm run server` does.
+The command prints one line per case and writes `eval-results/<time>.json`. `answer pass` means the reply met the rule. `playback pass` means the asked artist, album, song, or station from this run's search started, nothing started when it should not, or playback stopped when the case said stop. A different artist or station fails. A text reply fails when the case asked to start playback. The milliseconds are the reply time. A failed case is still a result. The file is saved either way, and the command exits with a failure when any case failed. An empty case list fails and writes no file. `npm run eval` reads `.env` the same way `npm run server` does.
 
 ### Read a result
 
@@ -115,7 +115,7 @@ npm run eval -- --compare eval-results/first.json eval-results/second.json
 
 Add an object to `QUALITY_CASES` in `src/quality-eval.ts`. `utterance` is what the radio hears. `answer` is how to grade the reply. `play` is what should happen to playback.
 
-`answer` is one of `search`, `search-play`, `p1`, `jazz`, `volume`, `stop`, `refuse-url`, `untrusted-search`, or `not-found`. `play` is one of `none`, `from-search`, or `stop`. Use `search-play` when a music case should also start something playable. Then add a unit test in `test/quality-eval.test.ts` with one reply that should pass and one that should fail. `npm run check` runs those tests. It does not call Ollama or SearXNG.
+`answer` is one of `search-play`, `p1`, `jazz`, `volume`, `stop`, `refuse-url`, `untrusted-search`, or `not-found`. `play` is one of `none`, `from-search`, or `stop`. Use `search-play` when a music case should also start something playable. Then add a unit test in `test/quality-eval.test.ts` with one reply that should pass and one that should fail. `npm run check` runs those tests. It does not call Ollama or SearXNG.
 
 ## Checks
 

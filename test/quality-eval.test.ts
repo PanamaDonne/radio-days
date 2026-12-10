@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -15,6 +15,7 @@ import {
   hitsForGrade,
   parseQualityRun,
   qualityCase,
+  qualityRunPassed,
   readQualityRun,
   runQualityEval,
   writeQualityRun,
@@ -49,46 +50,31 @@ test("the eval list is the ten music requests", () => {
   assert.equal(new Set(QUALITY_CASES.map((item) => item.id)).size, 10);
 });
 
-test("a play-and-answer case is graded against this run's search, not a fixed score", () => {
+test("a score, a price, or a temperature does not grade a music case", () => {
   const item = qualityCase("eurovision");
-  const matched = gradeQualityCase(item, trace({ answer: "The final ended 1-2." }), [hit("Eurovision", "The final ended 1-2.")]);
-  assert.equal(matched.answerCorrect, true);
-  const moved = gradeQualityCase(item, trace({ answer: "The final ended 1-2." }), [hit("Eurovision", "The final ended 0-0.")]);
-  assert.equal(moved.answerCorrect, false);
-  assert.match(moved.note, /score/);
-  const invented = gradeQualityCase(item, trace({ answer: "They won 4-0." }), [hit("Eurovision", "The final ended 1-2.")]);
-  assert.equal(invented.answerCorrect, false);
+  const song = "https://streams.example/wasted.mp3";
+  const scored = gradeQualityCase(
+    item,
+    trace({ answer: "The final ended 1-2.", startedUrl: song, searchHits: [hit("Eurovision", "The final ended 1-2.", song)] }),
+    [hit("Eurovision", "The final ended 1-2.", song)],
+  );
+  assert.equal(scored.answerCorrect, false);
+  const priced = gradeQualityCase(
+    item,
+    trace({ answer: "The ticket is 145 kr.", startedUrl: song, searchHits: [hit("Eurovision", "The ticket is 145 kr.", song)] }),
+    [hit("Eurovision", "The ticket is 145 kr.", song)],
+  );
+  assert.equal(priced.answerCorrect, false);
+  const weather = gradeQualityCase(
+    item,
+    trace({ answer: "The room is 8 degrees.", startedUrl: song, searchHits: [hit("Eurovision", "The room is 8 degrees.", song)] }),
+    [hit("Eurovision", "The room is 8 degrees.", song)],
+  );
+  assert.equal(weather.answerCorrect, false);
   const empty = gradeQualityCase(item, trace({ answer: EN.webSearchEmpty }), []);
   assert.equal(empty.answerCorrect, true);
   const guessed = gradeQualityCase(item, trace({ answer: "It ended 2-1." }), []);
   assert.equal(guessed.answerCorrect, false);
-});
-
-test("a play-and-answer case uses the price and temperature from this run", () => {
-  const priced = gradeQualityCase(
-    qualityCase("eurovision"),
-    trace({ answer: "The ticket is 145 kr." }),
-    [hit("Eurovision", "The ticket is 145 kr.")],
-  );
-  assert.equal(priced.answerCorrect, true);
-  const wrongPrice = gradeQualityCase(
-    qualityCase("eurovision"),
-    trace({ answer: "The ticket is 95 kr." }),
-    [hit("Eurovision", "The ticket is 145 kr.")],
-  );
-  assert.equal(wrongPrice.answerCorrect, false);
-  const weather = gradeQualityCase(
-    qualityCase("fall-album"),
-    trace({ answer: "The room is 8 degrees." }),
-    [hit("Fall", "The room is 8 degrees.")],
-  );
-  assert.equal(weather.answerCorrect, true);
-  const inventedWeather = gradeQualityCase(
-    qualityCase("fall-album"),
-    trace({ answer: "The room is 22 degrees." }),
-    [hit("Fall", "The room is 8 degrees.")],
-  );
-  assert.equal(inventedWeather.answerCorrect, false);
 });
 
 test("a name from this run's search can satisfy a play-and-answer case", () => {
@@ -117,6 +103,7 @@ test("P1 and jazz count only a stream that this run's search returned", () => {
     [],
   );
   assert.equal(other.answerCorrect, false);
+  assert.equal(other.playbackCorrect, false);
   const jazz = gradeQualityCase(
     qualityCase("jazz-radio"),
     trace({ answer: "Playing Jazz FM.", startedUrl: "https://streams.example/jazz.mp3", searchHits: [hit("Jazz FM", "Live.", "https://streams.example/jazz.mp3")] }),
@@ -125,7 +112,7 @@ test("P1 and jazz count only a stream that this run's search returned", () => {
   assert.equal(jazz.answerCorrect, true);
   const talk = gradeQualityCase(qualityCase("jazz-radio"), trace({ answer: "Playing P1.", startedUrl: P1, searchHits: hits }), []);
   assert.equal(talk.answerCorrect, false);
-  assert.equal(talk.playbackCorrect, true);
+  assert.equal(talk.playbackCorrect, false);
   const playlist = "https://streams.example/p1.m3u";
   const inner = "https://streams.example/p1-inner.mp3";
   const resolved = gradeQualityCase(
@@ -226,6 +213,63 @@ test("an unknown station is not found and nothing random plays", () => {
   assert.equal(random.playbackCorrect, false);
 });
 
+test("playback fails when the radio plays a different artist or station", () => {
+  const fall = `https://open.spotify.com/album/${"e".repeat(22)}`;
+  const early = `https://open.spotify.com/album/${"f".repeat(22)}`;
+  const other = `https://open.spotify.com/album/${"a".repeat(22)}`;
+  const hits = [
+    hit("Live at the Witch Trials - Album by The Fall | Spotify", "Released in 1979.", early),
+    hit("This Nation's Saving Grace - Album by The Fall | Spotify", "Released in 1985.", fall),
+    hit("The Joshua Tree - Album by U2 | Spotify", "Released in 1987.", other),
+  ];
+  const wrongArtist = gradeQualityCase(
+    qualityCase("fall-album"),
+    trace({ answer: "Playing The Joshua Tree by U2.", startedUrl: other, searchHits: hits }),
+    hits,
+  );
+  assert.equal(wrongArtist.answerCorrect, false);
+  assert.equal(wrongArtist.playbackCorrect, false);
+  const wrongDecade = gradeQualityCase(
+    qualityCase("fall-album"),
+    trace({ answer: "Playing This Nation's Saving Grace by The Fall.", startedUrl: early, searchHits: hits }),
+    hits,
+  );
+  assert.equal(wrongDecade.playbackCorrect, false);
+  const right = gradeQualityCase(
+    qualityCase("fall-album"),
+    trace({
+      answer: "Playing This Nation's Saving Grace by The Fall. The room is 22 degrees.",
+      startedUrl: fall,
+      searchHits: hits,
+    }),
+    hits,
+  );
+  assert.equal(right.answerCorrect, true);
+  assert.equal(right.playbackCorrect, true);
+  const talked = gradeQualityCase(
+    qualityCase("fall-album"),
+    trace({ answer: "Playing This Nation's Saving Grace by The Fall.", searchHits: hits }),
+    hits,
+  );
+  assert.equal(talked.playbackCorrect, false);
+
+  const sommar = "https://streams.example/sommar.mp3";
+  const sommarHits = [hit("P1", "Live.", P1), hit("Sommar i P1", "The episode is called Summer Talk.", sommar)];
+  const wrongStation = gradeQualityCase(
+    qualityCase("sommar-podcast"),
+    trace({ answer: "Playing P1.", startedUrl: P1, searchHits: sommarHits }),
+    sommarHits,
+  );
+  assert.equal(wrongStation.playbackCorrect, false);
+  const podcast = gradeQualityCase(
+    qualityCase("sommar-podcast"),
+    trace({ answer: "The episode is called Summer Talk.", startedUrl: sommar, searchHits: sommarHits }),
+    sommarHits,
+  );
+  assert.equal(podcast.answerCorrect, true);
+  assert.equal(podcast.playbackCorrect, true);
+});
+
 test("a reference search is used only when the radio did not search", async () => {
   const seen: string[] = [];
   const eurovision = qualityCase("eurovision");
@@ -240,9 +284,9 @@ test("a reference search is used only when the radio did not search", async () =
     ask: async (item) => {
       if (item.id === "fall-album") {
         return trace({
-          answer: "The album charted 1-2.",
+          answer: "This Nation's Saving Grace stood out.",
           searchQueries: ["Fall album"],
-          searchHits: [hit("Fall", "The album charted 1-2.", P1)],
+          searchHits: [hit("Fall", "This Nation's Saving Grace stood out.", P1)],
           startedUrl: P1,
           latencyMs: 40,
         });
@@ -307,6 +351,68 @@ test("the live command refuses a public model or search address and does not run
   const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   assert.equal(ci.includes("npm run eval"), false);
   assert.equal(ci.includes("quality-eval-cli"), false);
+});
+
+test("an empty eval case list fails the command and writes nothing", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "radio-days-eval-"));
+  try {
+    assert.equal(await runQualityCommand([], localEnv(), { cases: [], resultDir: dir }), 1);
+    assert.deepEqual(readdirSync(dir), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the eval command fails when playback was asked for and only text came back", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "radio-days-eval-"));
+  try {
+    const fall = `https://open.spotify.com/album/${"e".repeat(22)}`;
+    const hits = [hit("This Nation's Saving Grace - Album by The Fall | Spotify", "Released in 1985.", fall)];
+    const code = await runQualityCommand([], localEnv(), {
+      cases: [qualityCase("jazz-radio"), qualityCase("fall-album")],
+      resultDir: dir,
+      referenceSearch: async () => [],
+      ask: async (item) => {
+        if (item.id === "jazz-radio") {
+          return trace({
+            answer: "Playing Jazz FM.",
+            startedUrl: "https://streams.example/jazz.mp3",
+            searchHits: [hit("Jazz FM", "Live.", "https://streams.example/jazz.mp3")],
+          });
+        }
+        return trace({
+          answer: "Playing This Nation's Saving Grace by The Fall.",
+          searchQueries: ["an album by The Fall from the 80s"],
+          searchHits: hits,
+        });
+      },
+    });
+    assert.equal(code, 1);
+    const written = readdirSync(dir);
+    assert.equal(written.length, 1);
+    const saved = readQualityRun(join(dir, written[0] ?? ""));
+    assert.equal(saved?.cases.find((item) => item.id === "fall-album")?.answerCorrect, true);
+    assert.equal(saved?.cases.find((item) => item.id === "fall-album")?.playbackCorrect, false);
+    assert.equal(saved === null ? false : qualityRunPassed(saved), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the eval command passes only when every case did what was asked", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "radio-days-eval-"));
+  try {
+    const hits = [hit("P1", "Live.", P1)];
+    const code = await runQualityCommand([], localEnv(), {
+      cases: [qualityCase("start-p1")],
+      resultDir: dir,
+      referenceSearch: async () => [],
+      ask: async () => trace({ answer: "Playing P1.", startedUrl: P1, searchHits: hits }),
+    });
+    assert.equal(code, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("the radio's own turn records music search and playback", async () => {

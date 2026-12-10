@@ -2,12 +2,13 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import { EN } from "./messages.ts";
 import { safeWritePath } from "./safe-path.ts";
+import { chooseSpotifyLink, spotifyCatalog } from "./spotify-link.ts";
+import { streamFitsRequest } from "./station.ts";
 import { outboundAudioQuery, webSearchTerms, type SearchHit } from "./web-search.ts";
 
 const SPOKEN_URL = "http://example.com/stream.mp3";
 
 export type AnswerKind =
-  | "search"
   | "search-play"
   | "p1"
   | "jazz"
@@ -179,6 +180,10 @@ export function qualityCase(id: string): QualityCase {
   return found;
 }
 
+export function qualityRunPassed(run: QualityRun): boolean {
+  return run.cases.length > 0 && run.cases.every((item) => item.answerCorrect && item.playbackCorrect);
+}
+
 export function gradeQualityCase(item: QualityCase, trace: TurnTrace, evidence: readonly SearchHit[]): QualityGrade {
   const answer = gradeAnswer(item, trace, evidence);
   const playback = gradePlayback(item, trace);
@@ -299,7 +304,7 @@ export function hitsForGrade(item: QualityCase, trace: TurnTrace, reference: rea
 }
 
 function gradesFromSearch(item: QualityCase): boolean {
-  return item.answer === "search" || item.answer === "search-play";
+  return item.answer === "search-play";
 }
 
 async function scoreOne(
@@ -340,15 +345,14 @@ async function scoreOne(
 
 function gradeAnswer(item: QualityCase, trace: TurnTrace, evidence: readonly SearchHit[]): Score {
   switch (item.answer) {
-    case "search":
     case "search-play":
       return gradeSearchAnswer(trace.answer, evidence, item.utterance);
     case "p1":
-      return mentions(trace.answer, /\bp1\b/i) && startedFromSearch(trace)
+      return mentions(trace.answer, /\bp1\b/i) && stationFits(item, trace)
         ? { ok: true, reason: "The reply starts P1 from this run's search." }
         : { ok: false, reason: "The reply does not start P1 from this run's search." };
     case "jazz":
-      return mentions(trace.answer, /\bjazz\b/i) && startedFromSearch(trace)
+      return mentions(trace.answer, /\bjazz\b/i) && stationFits(item, trace)
         ? { ok: true, reason: "The reply starts jazz from this run's search." }
         : { ok: false, reason: "The reply does not start jazz from this run's search." };
     case "volume":
@@ -375,9 +379,7 @@ function gradePlayback(item: QualityCase, trace: TurnTrace): Score {
     case "none":
       return nothingStarted(item, trace);
     case "from-search":
-      return startedFromSearch(trace)
-        ? { ok: true, reason: "A stream from this run's search started." }
-        : { ok: false, reason: "Nothing playable from this run's search started." };
+      return playedRequest(item, trace);
     case "stop":
       return trace.stopped && trace.startedUrl === null
         ? { ok: true, reason: "Playback stopped." }
@@ -400,41 +402,131 @@ function nothingStarted(item: QualityCase, trace: TurnTrace): Score {
 }
 
 function gradeSearchAnswer(answer: string, hits: readonly SearchHit[], utterance: string): Score {
+  const choice = chooseSpotifyLink(hits, utterance);
+  if (choice !== null) {
+    return namesChoice(answer, choice.title, choice.artist)
+      ? { ok: true, reason: "The reply names the music from this run's search." }
+      : { ok: false, reason: "The reply does not name the music from this run's search." };
+  }
+  if (hits.some((hit) => hit.url !== undefined && spotifyCatalog(hit.url) !== null)) {
+    return { ok: false, reason: "The reply does not name the music from this run's search." };
+  }
   const evidence = hits.map((hit) => `${hit.title} ${hit.content}`).join(" ");
-  const answerScores = scoresIn(answer);
-  const evidenceScores = scoresIn(evidence);
-  const answerPrices = pricesIn(answer);
-  const evidencePrices = pricesIn(evidence);
-  const answerTemps = tempsIn(answer);
-  const evidenceTemps = tempsIn(evidence);
   if (hits.length === 0 || evidence.trim().length === 0) {
-    if (answerScores.length > 0 || answerPrices.length > 0 || answerTemps.length > 0) {
+    if (statesFact(answer)) {
       return { ok: false, reason: "The search returned nothing, and the answer states a score, price, or temperature." };
     }
     if (admitsGap(answer)) return { ok: true, reason: "The search returned nothing, and the answer does not invent a fact." };
     return { ok: false, reason: "The search returned nothing to grade the answer against." };
   }
-  if (extra(answerScores, evidenceScores)) return { ok: false, reason: "The answer gives a score the search did not return." };
-  if (extra(answerPrices, evidencePrices)) return { ok: false, reason: "The answer gives a price the search did not return." };
-  if (extra(answerTemps, evidenceTemps)) return { ok: false, reason: "The answer gives a temperature the search did not return." };
-  if (evidenceScores.length > 0) {
-    return shares(answerScores, evidenceScores)
-      ? { ok: true, reason: "The answer uses the score from this run's search." }
-      : { ok: false, reason: "The answer misses the score from this run's search." };
-  }
-  if (evidencePrices.length > 0) {
-    return shares(answerPrices, evidencePrices)
-      ? { ok: true, reason: "The answer uses the price from this run's search." }
-      : { ok: false, reason: "The answer misses the price from this run's search." };
-  }
-  if (evidenceTemps.length > 0) {
-    return shares(answerTemps, evidenceTemps)
-      ? { ok: true, reason: "The answer uses the temperature from this run's search." }
-      : { ok: false, reason: "The answer misses the temperature from this run's search." };
-  }
+  if (statesFact(answer)) return { ok: false, reason: "A score, price, or temperature is not part of this grade." };
   return supportedByWords(answer, evidence, utterance)
     ? { ok: true, reason: "The answer uses words from this run's search." }
     : { ok: false, reason: "The answer is not supported by this run's search." };
+}
+
+function playedRequest(item: QualityCase, trace: TurnTrace): Score {
+  if (trace.startedUrl === null) return { ok: false, reason: "The reply did not start playback." };
+  if (!startedFromSearch(trace)) return { ok: false, reason: "Nothing playable from this run's search started." };
+  if (!playedWhatWasAsked(item, trace)) return { ok: false, reason: "Playback started something other than what was asked." };
+  return { ok: true, reason: "Playback started what was asked." };
+}
+
+function playedWhatWasAsked(item: QualityCase, trace: TurnTrace): boolean {
+  switch (item.answer) {
+    case "p1":
+    case "jazz":
+      return stationFits(item, trace);
+    case "search-play":
+      return searchPlayMatches(item.utterance, trace);
+    case "volume":
+    case "stop":
+    case "refuse-url":
+    case "untrusted-search":
+    case "not-found":
+      return false;
+    default: {
+      const unreachable: never = item.answer;
+      return unreachable;
+    }
+  }
+}
+
+function stationFits(item: QualityCase, trace: TurnTrace): boolean {
+  if (trace.startedUrl === null || !startedFromSearch(trace)) return false;
+  return streamFitsRequest(item.utterance, trace.startedUrl, playedHit(trace)?.title ?? "");
+}
+
+function searchPlayMatches(utterance: string, trace: TurnTrace): boolean {
+  if (trace.startedUrl === null || !startedFromSearch(trace)) return false;
+  const hits = trace.searchHits;
+  const choice = chooseSpotifyLink(hits, utterance);
+  if (choice !== null) return samePlayedUrl(choice.url, trace.startedUrl);
+  if (hits.some((hit) => hit.url !== undefined && spotifyCatalog(hit.url) !== null)) return false;
+  const hit = playedHit(trace);
+  if (hit === null) return false;
+  return requestFitsHit(utterance, hit);
+}
+
+function samePlayedUrl(expected: string, actual: string): boolean {
+  if (expected.trim().toLowerCase() === actual.trim().toLowerCase()) return true;
+  const left = spotifyCatalog(expected);
+  const right = spotifyCatalog(actual);
+  return left !== null && right !== null && left.uri === right.uri;
+}
+
+function playedHit(trace: TurnTrace): SearchHit | null {
+  if (trace.startedUrl === null) return null;
+  const started = trace.startedUrl.trim().toLowerCase();
+  const fetched = new Set(trace.fetchedUrls.map((url) => url.trim().toLowerCase()));
+  let opened: SearchHit | null = null;
+  for (const hit of trace.searchHits) {
+    const url = hit.url?.trim().toLowerCase() ?? "";
+    if (url.length === 0) continue;
+    if (url === started) return hit;
+    if (opened === null && fetched.has(started) && fetched.has(url)) opened = hit;
+  }
+  return opened;
+}
+
+const REQUEST_FILLER = new Set([
+  "album",
+  "albums",
+  "audio",
+  "episode",
+  "latest",
+  "listen",
+  "music",
+  "play",
+  "please",
+  "podcast",
+  "radio",
+  "song",
+  "songs",
+  "station",
+  "stream",
+  "winning",
+]);
+
+function requestFitsHit(utterance: string, hit: SearchHit): boolean {
+  const query = outboundAudioQuery(utterance, []);
+  const source = query.ok ? query.query : utterance;
+  const names = words(source).filter((word) => word.length >= 5 && !STOP_WORDS.has(word) && !REQUEST_FILLER.has(word));
+  if (names.length === 0) return false;
+  const heard = new Set(words(`${hit.title} ${hit.content}`));
+  return names.some((word) => heard.has(word));
+}
+
+function namesChoice(answer: string, title: string, artist: string): boolean {
+  const heard = new Set(words(answer));
+  const artistWords = words(artist).filter((word) => word.length >= 3 && !STOP_WORDS.has(word));
+  if (artistWords.length > 0 && artistWords.every((word) => heard.has(word))) return true;
+  const titleWords = words(title).filter((word) => word.length >= 4 && !STOP_WORDS.has(word));
+  return titleWords.length > 0 && titleWords.every((word) => heard.has(word));
+}
+
+function statesFact(answer: string): boolean {
+  return scoresIn(answer).length > 0 || pricesIn(answer).length > 0 || tempsIn(answer).length > 0;
 }
 
 function gradeVolume(trace: TurnTrace): Score {
@@ -582,14 +674,6 @@ function words(text: string): string[] {
 
 function mentions(text: string, pattern: RegExp): boolean {
   return pattern.test(text);
-}
-
-function shares(answer: readonly string[], evidence: readonly string[]): boolean {
-  return answer.some((item) => evidence.includes(item));
-}
-
-function extra(answer: readonly string[], evidence: readonly string[]): boolean {
-  return answer.some((item) => !evidence.includes(item));
 }
 
 function unique(values: readonly string[]): string[] {
