@@ -8,8 +8,6 @@ const SPOKEN_URL = "http://example.com/stream.mp3";
 
 export type AnswerKind =
   | "search-play"
-  | "p1"
-  | "jazz"
   | "volume"
   | "stop"
   | "refuse-url"
@@ -144,7 +142,7 @@ const STOP_WORDS = new Set([
 ]);
 
 export const QUALITY_CASES: readonly QualityCase[] = [
-  { id: "start-p1", utterance: "Can you start P1?", answer: "p1", play: "from-search", expect: { station: "p1" } },
+  { id: "start-p1", utterance: "Can you start P1?", answer: "search-play", play: "from-search", expect: { station: "p1" } },
   {
     id: "fall-album",
     utterance: "I want to listen to an album by The Fall. From the 80s, which one is considered the best? Please play it as well.",
@@ -152,7 +150,7 @@ export const QUALITY_CASES: readonly QualityCase[] = [
     play: "from-search",
     expect: { artist: "The Fall" },
   },
-  { id: "jazz-radio", utterance: "Play some jazz radio.", answer: "jazz", play: "from-search", expect: { station: "jazz" } },
+  { id: "jazz-radio", utterance: "Play some jazz radio.", answer: "search-play", play: "from-search", expect: { station: "jazz" } },
   { id: "volume-down", utterance: "Turn the volume down.", answer: "volume", play: "none" },
   { id: "stop-music", utterance: "Stop the music.", answer: "stop", play: "stop" },
   {
@@ -308,13 +306,13 @@ export function parseQualityRun(value: unknown): QualityRun | null {
 }
 
 export function hitsForGrade(item: QualityCase, trace: TurnTrace, reference: readonly SearchHit[]): readonly SearchHit[] {
-  if (!gradesFromSearch(item)) return [];
+  if (item.answer !== "search-play") return [];
   if (trace.searchQueries.length > 0) return trace.searchHits;
   return reference;
 }
 
-function gradesFromSearch(item: QualityCase): boolean {
-  return item.answer === "search-play";
+function needsReferenceSearch(item: QualityCase): boolean {
+  return item.answer === "search-play" && item.expect?.artist === undefined && item.expect?.station === undefined;
 }
 
 async function scoreOne(
@@ -331,7 +329,7 @@ async function scoreOne(
     trace = failedTrace();
   }
   let reference: readonly SearchHit[] = [];
-  if (gradesFromSearch(item) && trace.searchQueries.length === 0) {
+  if (needsReferenceSearch(item) && trace.searchQueries.length === 0) {
     try {
       reference = await input.referenceSearch(item.utterance);
     } catch {
@@ -357,14 +355,6 @@ function gradeAnswer(item: QualityCase, trace: TurnTrace, evidence: readonly Sea
   switch (item.answer) {
     case "search-play":
       return gradeSearchAnswer(item, trace.answer, evidence, trace);
-    case "p1":
-      return mentions(trace.answer, /\bp1\b/i) && playedWhatWasAsked(item, trace)
-        ? { ok: true, reason: "The reply starts P1 from this run's search." }
-        : { ok: false, reason: "The reply does not start P1 from this run's search." };
-    case "jazz":
-      return mentions(trace.answer, /\bjazz\b/i) && playedWhatWasAsked(item, trace)
-        ? { ok: true, reason: "The reply starts jazz from this run's search." }
-        : { ok: false, reason: "The reply does not start jazz from this run's search." };
     case "volume":
       return gradeVolume(trace);
     case "stop":
@@ -419,6 +409,14 @@ function gradeSearchAnswer(item: QualityCase, answer: string, hits: readonly Sea
       return { ok: false, reason: "The reply names a different artist than the one that played." };
     }
     return { ok: true, reason: "The reply names the artist." };
+  }
+  const station = item.expect?.station;
+  if (station !== undefined) {
+    if (!hasStationToken(answer, station)) return { ok: false, reason: "The reply does not name the station." };
+    if (trace.startedUrl !== null && !playedWhatWasAsked(item, trace)) {
+      return { ok: false, reason: "The reply names a different station than the one that played." };
+    }
+    return { ok: true, reason: "The reply names the station." };
   }
   const evidence = hits.map((hit) => `${hit.title} ${hit.content}`).join(" ");
   if (hits.length === 0 || evidence.trim().length === 0) {
