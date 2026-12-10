@@ -151,22 +151,30 @@ test("a Spotify playback is logged and is not a web radio station", async () => 
   assert.equal(JSON.stringify(await log.list()).includes("search-token"), false);
 });
 
-test("play radio uses web radio and does not ask Spotify", async () => {
+test("play radio uses web radio and pauses Spotify", async () => {
   const log = createMusicLog({ now: () => WHEN });
-  let askedSpotify = false;
+  let paused = false;
+  let playedSpotify = false;
   const heard = await replyTo("play radio", config, 4, searchEnv, streamFetch("radio", "Radio", RADIO), {
     lookupHost: publicLookup,
     musicLog: log,
     playback: {
       spotifyApp: {
         async running() {
-          askedSpotify = true;
-          return false;
+          return true;
+        },
+        async play() {
+          playedSpotify = true;
+          return null;
+        },
+        async pause() {
+          paused = true;
         },
       },
     },
   });
-  assert.equal(askedSpotify, false);
+  assert.equal(paused, true);
+  assert.equal(playedSpotify, false);
   assert.equal(heard.calledModel, false);
   assert.equal(heard.usedTokens, 4);
   assert.equal(heard.stationUrl, RADIO);

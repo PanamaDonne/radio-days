@@ -195,6 +195,7 @@ async function radioHears(app: SpotifyApp): Promise<boolean> {
 async function pauseSpotify(app: SpotifyApp): Promise<void> {
   if (app.pause === undefined) return;
   try {
+    if (!(await app.running())) return;
     await app.pause();
   } catch {
     return;
@@ -205,6 +206,7 @@ async function playWebRadio(context: PlaybackContext): Promise<PlaybackOutcome> 
   if (!musicNetworkAllows("web-radio")) return { ok: false, text: EN.stationFailed };
   const secrets = [...secretValues(context.env), ...context.protectedText];
   if (textContainsSecret(context.utterance, secrets)) return { ok: false, text: EN.failed };
+  const app = context.spotifyApp ?? localSpotifyApp(context.env);
   if (context.taste !== undefined && context.taste !== null && unnamedRadioRequest(context.utterance) !== null) {
     const picked = await pickTasteStation({
       utterance: context.utterance,
@@ -216,7 +218,10 @@ async function playWebRadio(context: PlaybackContext): Promise<PlaybackOutcome> 
       protectedText: context.protectedText,
       env: context.env,
     });
-    if (picked.ok) return { ok: true, text: picked.text, subject: picked.subject, stationUrl: picked.stationUrl };
+    if (picked.ok) {
+      await pauseSpotify(app);
+      return { ok: true, text: picked.text, subject: picked.subject, stationUrl: picked.stationUrl };
+    }
     if (!picked.fallThrough) return { ok: false, text: picked.text };
   }
   const heard = await answerStation({
@@ -228,6 +233,7 @@ async function playWebRadio(context: PlaybackContext): Promise<PlaybackOutcome> 
     lookupHost: context.lookupHost,
   });
   if (heard.stationUrl === undefined || heard.subject === undefined) return { ok: false, text: heard.text };
+  await pauseSpotify(app);
   return { ok: true, text: heard.text, subject: heard.subject, stationUrl: heard.stationUrl };
 }
 

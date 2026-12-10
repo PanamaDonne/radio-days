@@ -57,7 +57,7 @@ export function spotifyStatusCommand(): { command: string; args: string[] } {
       "-e",
       "set sep to character id 31",
       "-e",
-      'return "playing" & sep & (album of current track) & sep & (artist of current track)',
+      'return "playing" & sep & (name of current track) & sep & (album of current track) & sep & (artist of current track) & sep & (id of current track)',
       "-e",
       "end tell",
     ],
@@ -114,10 +114,17 @@ export async function spotifyPlay(
   const secrets = secretValues(env);
   try {
     const started = await spawnImpl(launch.command, launch.args, childEnv);
-    if (started.code !== 0 || textContainsSecret(started.stdout, secrets)) return null;
-    const status = await spawnImpl(spotifyStatusCommand().command, spotifyStatusCommand().args, childEnv);
-    const names = playingNames(status, secrets);
-    if (names === null) return null;
+    if (started.code !== 0 || textContainsSecret(started.stdout, secrets)) {
+      if (started.code === 0) await pausePlayed(env, spawnImpl);
+      return null;
+    }
+    const statusLaunch = spotifyStatusCommand();
+    const status = await spawnImpl(statusLaunch.command, statusLaunch.args, childEnv);
+    const names = confirmedSubject(target, status, secrets);
+    if (names === null) {
+      await pausePlayed(env, spawnImpl);
+      return null;
+    }
     return { text: "", subject: names };
   } catch {
     return null;
@@ -131,8 +138,9 @@ export async function spotifyReachesRadio(
   const childEnv = envForLocalModels(env);
   const secrets = secretValues(env);
   try {
-    const status = await spawnImpl(spotifyStatusCommand().command, spotifyStatusCommand().args, childEnv);
-    if (playingNames(status, secrets) === null) return false;
+    const statusLaunch = spotifyStatusCommand();
+    const status = await spawnImpl(statusLaunch.command, statusLaunch.args, childEnv);
+    if (!isPlaying(status, secrets)) return false;
     const report = await spawnImpl(spotifyOutputCommand().command, spotifyOutputCommand().args, childEnv);
     if (report.code !== 0 || textContainsSecret(report.stdout, secrets)) return false;
     const current = defaultOutputDevice(report.stdout);
@@ -170,14 +178,58 @@ export function defaultOutputDevice(report: string): string | null {
   return null;
 }
 
-function playingNames(
+function pausePlayed(env: NodeJS.ProcessEnv, spawnImpl: SpotifySpawn): Promise<void> {
+  return spotifyPause(env, spawnImpl);
+}
+
+function isPlaying(result: SpotifyCommandResult, secrets: readonly string[]): boolean {
+  if (result.code !== 0 || textContainsSecret(result.stdout, secrets)) return false;
+  return result.stdout.trim().split("\u001f")[0] === "playing";
+}
+
+function confirmedSubject(
+  target: SpotifyTarget,
   result: SpotifyCommandResult,
   secrets: readonly string[],
 ): { title: string; artist: string } | null {
-  if (result.code !== 0 || textContainsSecret(result.stdout, secrets)) return null;
+  if (!isPlaying(result, secrets)) return null;
   const parts = result.stdout.trim().split("\u001f");
-  if (parts.length !== 3 || parts[0] !== "playing") return null;
-  return { title: plainText(parts[1] ?? ""), artist: plainText(parts[2] ?? "") };
+  const now = {
+    track: plainText(parts[1] ?? ""),
+    album: plainText(parts[2] ?? ""),
+    artist: plainText(parts[3] ?? ""),
+    id: plainText(parts[4] ?? ""),
+  };
+  if (!sameItem(target, now)) return null;
+  const kind = target.uri.split(":")[1];
+  const title = kind === "track" ? now.track : kind === "artist" ? now.artist : now.album;
+  if (title.length === 0) return null;
+  return { title, artist: now.artist };
+}
+
+function sameItem(target: SpotifyTarget, now: { track: string; album: string; artist: string; id: string }): boolean {
+  const kind = target.uri.split(":")[1];
+  if (kind === "track") return sameId(now.id, target.uri) || sameName(now.track, target.title);
+  if (kind === "artist") return sameName(now.artist, target.artist) || sameName(now.artist, target.title);
+  return sameName(now.album, target.title);
+}
+
+function sameId(playingId: string, uri: string): boolean {
+  const id = uri.split(":")[2] ?? "";
+  if (id.length !== 22) return false;
+  return foldText(playingId).includes(foldText(id));
+}
+
+function sameName(playing: string, requested: string): boolean {
+  const left = foldText(plainText(playing));
+  const right = foldText(plainText(requested));
+  if (left.length === 0 || right.length === 0) return false;
+  if (left === right) return true;
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(right)}(?:[^\\p{L}\\p{N}]|$)`, "u").test(left);
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function stdoutCap(command: string): number {

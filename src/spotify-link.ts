@@ -128,9 +128,9 @@ export function chooseSpotifyLink(hits: readonly SearchHit[], utterance: string)
       if (wanted !== "any" && catalog.kind !== wanted) continue;
       const blob = `${hit.title} ${hit.content}`;
       if (decade !== null && !textInDecade(blob, decade)) continue;
-      if (!tokens.every((token) => hasWord(foldText(blob), token))) continue;
-      seen.add(key);
       const names = catalogNames(hit.title);
+      if (!namesFit(tokens, spokenWholeName(utterance), names, blob)) continue;
+      seen.add(key);
       found.push({ uri: catalog.uri, url: raw, kind: catalog.kind, title: names.title, artist: names.artist });
     }
   }
@@ -221,20 +221,48 @@ function textInDecade(text: string, decade: Decade): boolean {
   return new RegExp(`\\b${decade.start}s\\b`, "i").test(text);
 }
 
+const COMMAND_WORDS = new Set(["album", "albums", "artist", "artists", "on", "play", "please", "song", "songs", "spotify", "track", "tracks"]);
+
 function nameTokens(utterance: string): string[] {
-  const audio = outboundAudioQuery(utterance, []);
-  const source = audio.ok ? audio.query : utterance;
-  const words = foldText(source).match(/[a-z0-9]+/g) ?? [];
   const tokens: string[] = [];
-  for (const word of words) {
+  for (const word of spokenWords(utterance)) {
     if (word.length < 3 || SKIPPED.has(word) || /^\d/.test(word)) continue;
     tokens.push(word);
   }
   return [...new Set(tokens)];
 }
 
+function spokenWholeName(utterance: string): string {
+  return spokenWords(utterance)
+    .filter((word) => !COMMAND_WORDS.has(word))
+    .join(" ");
+}
+
+function spokenWords(utterance: string): string[] {
+  const audio = outboundAudioQuery(utterance, []);
+  const source = audio.ok ? audio.query : utterance;
+  return foldText(source).match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+
+function namesFit(
+  tokens: readonly string[],
+  whole: string,
+  names: { title: string; artist: string },
+  blob: string,
+): boolean {
+  if (tokens.length > 0) return tokens.every((token) => hasWord(foldText(blob), token));
+  if (whole.length === 0) return false;
+  const title = foldText(names.title);
+  const artist = foldText(names.artist);
+  return title === whole || artist === whole;
+}
+
 function hasWord(foldedHaystack: string, token: string): boolean {
-  return new RegExp(`(?:^|[^a-z0-9])${token}(?:[^a-z0-9]|$)`).test(foldedHaystack);
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(token)}(?:[^\\p{L}\\p{N}]|$)`, "u").test(foldedHaystack);
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function catalogNames(title: string): { title: string; artist: string } {

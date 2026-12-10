@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { AsyncQueue } from "../src/async-queue.ts";
 import { resolveConfig } from "../src/config.ts";
+import { runDeviceLoop, type ServerFrame } from "../src/device-loop.ts";
+import { acceptHouseSession, decodeServerFrame } from "../src/house-server.ts";
 import { EN } from "../src/messages.ts";
 import { createMusicLog } from "../src/music/log.ts";
 import { MUSIC_NETWORK, musicNetworkAllows } from "../src/network-rule.ts";
@@ -109,6 +112,19 @@ test("the Fall eval asks for an 80s album and does not take the 70s album", () =
   assert.equal(chosen?.uri, `spotify:album:${FALL}`);
   assert.equal(chosen?.title, "This Nation's Saving Grace");
   assert.equal(chosen?.artist, "The Fall");
+});
+
+test("a short or non-ASCII name does not play an unrelated album", () => {
+  const random: SearchHit = { title: "Random Jazz - Album by Someone Else | Spotify", content: "A jazz album.", url: `https://open.spotify.com/album/${"a".repeat(22)}` };
+  const u2: SearchHit = { title: "War - Album by U2 | Spotify", content: "Released in 1983.", url: `https://open.spotify.com/album/${"b".repeat(22)}` };
+  const who: SearchHit = { title: "Live at the Witch Trials - Album by The Who | Spotify", content: "A live album.", url: `https://open.spotify.com/album/${"c".repeat(22)}` };
+  const bjork: SearchHit = { title: "Debut - Album by Björk | Spotify", content: "Released in 1993.", url: `https://open.spotify.com/album/${"d".repeat(22)}` };
+  assert.equal(chooseSpotifyLink([random], "Play U2 on Spotify"), null);
+  assert.equal(chooseSpotifyLink([random, u2], "Play U2 on Spotify")?.uri, `spotify:album:${"b".repeat(22)}`);
+  assert.equal(chooseSpotifyLink([random], "Play The Who on Spotify"), null);
+  assert.equal(chooseSpotifyLink([random, who], "Play The Who on Spotify")?.artist, "The Who");
+  assert.equal(chooseSpotifyLink([random], "Play Björk on Spotify"), null);
+  assert.equal(chooseSpotifyLink([random, bjork], "Play Björk on Spotify")?.artist, "Björk");
 });
 
 test("a hostile or secret album name is not spoken", () => {
@@ -282,7 +298,8 @@ test("AppleScript receives only the Spotify URI and the child env has no secrets
   const spawnImpl: SpotifySpawn = async (command, args, env) => {
     seen.push({ command, args, env });
     if (args.includes("on run argv")) return { code: 0, stdout: "" };
-    return { code: 0, stdout: "playing\u001fInnervisions\u001fStevie Wonder\n" };
+    if (args.join("\n").includes("to pause")) return { code: 0, stdout: "" };
+    return { code: 0, stdout: `playing\u001fDon't You Worry\u001fInnervisions\u001fStevie Wonder\u001fspotify:track:${TRACK}\n` };
   };
   const env = { PATH: "/usr/bin", RADIO_DAYS_SEARCH_TOKEN: "search-token", RADIO_DAYS_API_KEY: "model-key" };
   const app = localSpotifyApp(env, spawnImpl);
@@ -297,6 +314,84 @@ test("AppleScript receives only the Spotify URI and the child env has no secrets
   assert.equal(seen[0]?.env.RADIO_DAYS_API_KEY, undefined);
   assert.equal(await app.play?.({ uri: "spotify:album:not-an-id", title: "x", artist: "y" }), null);
   assert.equal(seen.length, 2);
+});
+
+test("a stale Spotify status is not announced and the play is paused", async () => {
+  const seen: string[] = [];
+  const spawnImpl: SpotifySpawn = async (command, args) => {
+    seen.push(args.join("\n"));
+    if (args.join("\n").includes("to pause")) return { code: 0, stdout: "" };
+    if (args.includes("on run argv")) return { code: 0, stdout: "" };
+    return { code: 0, stdout: "playing\u001fOld Song\u001fOld Album\u001fOld Artist\u001fspotify:track:zzzzzzzzzzzzzzzzzzzzzz" };
+  };
+  const app = localSpotifyApp({ PATH: "/usr/bin" }, spawnImpl);
+  const played = await app.play?.({ uri: `spotify:album:${INNER}`, title: "Innervisions", artist: "Stevie Wonder" });
+  assert.equal(played, null);
+  assert.equal(seen.some((args) => args.includes("to pause")), true);
+  assert.equal(seen.some((args) => args.includes("Old Album")), false);
+  seen.length = 0;
+  const stopped = localSpotifyApp({ PATH: "/usr/bin" }, async (_command, args) => {
+    seen.push(args.join("\n"));
+    if (args.join("\n").includes("to pause")) return { code: 0, stdout: "" };
+    if (args.includes("on run argv")) return { code: 0, stdout: "" };
+    return { code: 0, stdout: "stopped" };
+  });
+  assert.equal(await stopped.play?.({ uri: `spotify:album:${INNER}`, title: "Innervisions", artist: "Stevie Wonder" }), null);
+  assert.equal(seen.some((args) => args.includes("to pause")), true);
+});
+
+test("Spotify stops the device stream across the server frame", async () => {
+  const stream = "https://streams.example/jazz";
+  const replies = new AsyncQueue<ServerFrame>();
+  const sent: ServerFrame[] = [];
+  const stations: string[] = [];
+  let stopped = false;
+  const pcm = Buffer.alloc(64_000);
+  for (let index = 0; index < pcm.length; index += 2) pcm.writeInt16LE(8_000, index);
+  const device = runDeviceLoop({
+    frames: (async function* generate() {
+      replies.push({ type: "station", url: stream });
+      yield Buffer.alloc(3_200);
+      await acceptHouseSession({
+        messages: (async function* messages() {
+          yield JSON.stringify({ type: "audio", pcmBase64: pcm.toString("base64") });
+          yield JSON.stringify({ type: "end" });
+        })(),
+        send: (frame) => {
+          sent.push(frame);
+          replies.push(frame);
+        },
+        transcribe: async () => "play the album Innervisions",
+        complete: async () => ({
+          text: "Playing Innervisions by Stevie Wonder.",
+          calledModel: false,
+          usedTokens: 0,
+          startedUrl: INNER_URL,
+        }),
+        speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
+      });
+    })(),
+    replies,
+    score: () => [0.01],
+    suspend: () => undefined,
+    play: async () => 0,
+    onStation: (url) => {
+      stations.push(url);
+    },
+    onStop: () => {
+      stopped = true;
+    },
+    send: () => undefined,
+    close: () => {
+      replies.close();
+    },
+  });
+  await device;
+  assert.equal(sent.some((frame) => frame.type === "station"), false);
+  assert.equal(sent.some((frame) => frame.type === "stop"), true);
+  assert.equal(decodeServerFrame(JSON.stringify({ type: "stop" }))?.type, "stop");
+  assert.deepEqual(stations, [stream]);
+  assert.equal(stopped, true);
 });
 
 test("the radio sink is the Mac output, and a different device does not count", async () => {
