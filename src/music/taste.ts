@@ -23,12 +23,18 @@ export type TasteStatement = {
 export type TasteWriteResult = { ok: true; statement: TasteStatement } | { ok: false; error: string };
 export type TasteRemoveResult = { ok: true } | { ok: false; error: string };
 
+export type TasteProposalCheck = {
+  text: string;
+  basis: string;
+};
+
 export type TasteProfile = {
   list(): Promise<TasteStatement[]>;
   add(input: unknown): Promise<TasteWriteResult>;
   edit(input: unknown): Promise<TasteWriteResult>;
   remove(input: unknown): Promise<TasteRemoveResult>;
   sync(events: readonly MusicEvent[]): Promise<TasteStatement[]>;
+  acceptsProposal(input: TasteProposalCheck): Promise<boolean>;
 };
 
 export type TasteProfileOptions = {
@@ -149,6 +155,9 @@ export function createTasteProfile(options: TasteProfileOptions = {}): TasteProf
       book = applySync(book, events, secrets, nextId);
       return visible(book.claims);
     },
+    async acceptsProposal(input) {
+      return proposalAccepted(book.claims, input, secrets);
+    },
   };
 }
 
@@ -215,6 +224,9 @@ export function createPostgresTasteProfile(query: SqlQuery, key: Buffer, options
       const after = applySync(before, events, secrets, nextId);
       await persist(before, after);
       return visible((await load()).claims);
+    },
+    async acceptsProposal(input) {
+      return proposalAccepted((await load()).claims, input, secrets);
     },
   };
 }
@@ -332,6 +344,70 @@ function blocked(claims: readonly StoredClaim[], item: { basis: string; text: st
   return claims.some((claim) => claim.dismissed && (claim.basis === item.basis || fold(claim.text) === folded));
 }
 
+function proposalAccepted(claims: readonly StoredClaim[], input: TasteProposalCheck, secrets: readonly string[]): boolean {
+  if (typeof input.text !== "string" || typeof input.basis !== "string") return false;
+  const text = cleanStatement(input.text, secrets);
+  const basis = readTasteBasis(input.basis);
+  if (text === null || basis === null) return false;
+  if (blocked(claims, { text, basis })) return false;
+  if (taken(claims, text)) return false;
+  return !claims.some((claim) => !claim.dismissed && claim.basis === basis);
+}
+
+export function cleanTasteText(value: unknown, secrets: readonly string[] = []): string | null {
+  return cleanStatement(value, secrets);
+}
+
+export function likedTasteLabel(event: MusicEvent, secrets: readonly string[] = []): string | null {
+  if (!isMusicEvent(event)) return null;
+  return likedLabel(event, secrets);
+}
+
+export function sameTasteText(left: string, right: string): boolean {
+  return fold(left) === fold(right);
+}
+
+export function majorRecordLabel(value: string): boolean {
+  return namesMajor(value);
+}
+
+export function tasteBasisPrefix(dimension: TasteDimension): string {
+  return basisPrefix(dimension);
+}
+
+export function tasteBasis(dimension: TasteDimension, label: string): string {
+  return `${tasteBasisPrefix(dimension)}${fold(label)}`;
+}
+
+export function readTasteBasis(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const prefix = TASTE_DIMENSIONS.map((dimension) => basisPrefix(dimension)).find((item) => value.startsWith(item));
+  if (prefix === undefined) return null;
+  const label = value.slice(prefix.length);
+  if (label.length === 0 || [...label].length > MAX_LABEL) return null;
+  if (label !== fold(label) || hasControl(label) || hostile(label)) return null;
+  return value;
+}
+
+function basisPrefix(dimension: TasteDimension): string {
+  switch (dimension) {
+    case "artist":
+      return "like:";
+    case "similar_artists":
+      return "similar:";
+    case "record_label":
+      return "label:";
+    case "era":
+      return "era:";
+    case "genre":
+      return "genre:";
+    default: {
+      const unreachable: never = dimension;
+      return unreachable;
+    }
+  }
+}
+
 function labelsFrom(events: readonly MusicEvent[], secrets: readonly string[]): { basis: string; text: string; dimension: TasteDimension }[] {
   const ordered = events.map((event, index) => ({ event, index })).sort((left, right) => {
     if (left.event.at < right.event.at) return -1;
@@ -343,7 +419,7 @@ function labelsFrom(events: readonly MusicEvent[], secrets: readonly string[]): 
   for (const item of ordered) {
     const label = likedLabel(item.event, secrets);
     if (label === null) continue;
-    const basis = `like:${fold(label)}`;
+    const basis = tasteBasis("artist", label);
     if (seen.has(basis)) continue;
     const text = cleanStatement(`${LIKE_PREFIX}${label}`, secrets);
     if (text === null) continue;
@@ -521,9 +597,12 @@ function readSealedLabel(value: unknown, secrets: readonly string[]): string | n
 }
 
 function namesMajor(value: string): boolean {
-  const folded = fold(value);
+  const words = fold(value)
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 0);
+  const joined = words.join(" ");
   for (const major of MAJOR_LABELS) {
-    if (folded === major || folded.startsWith(`${major} `) || folded.endsWith(` ${major}`) || folded.includes(` ${major} `)) return true;
+    if (joined === major || joined.startsWith(`${major} `) || joined.endsWith(` ${major}`) || joined.includes(` ${major} `)) return true;
   }
   return false;
 }

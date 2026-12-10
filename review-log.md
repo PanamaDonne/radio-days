@@ -78,3 +78,19 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-09 | #54 | a1ced31 | R6 "start X on Spotify" and "play Weather Report on Spotify" skip playRequest (music-request.ts:2-5; pre-existing, unchanged by PR) | 1 | gemini-4-neon | see R3 | |
 | 2026-12-09 | #54 | a1ced31 | N probe error or timeout spoken as "Spotify is not running." (spotify-app.ts:48-49, :71, playback.ts:118-124) | 2 | deepseek-v41-flash-1017 | see R1 | |
 | 2026-12-09 | #54 | a1ced31 | N env filtered twice (spotify-app.ts:46, :58) | 1 and 2 | gemini-4-neon, deepseek-v41-flash-1017 | see R2 | |
+| 2026-12-10 | #55 | 4d39b0a | B1 log cursor moves past a play that is still going, so a play that finishes later is never proposed (nightly.ts:200-201, :365-368, log.ts:47) | 1 | gemini-4-neon | gemini ~70-85k in / 5-7k out (self-est.) | |
+| 2026-12-10 | #55 | 4d39b0a | B2 record-label proposals have label null and are refused by TasteProfile.add; major check runs on the artist name; namesMajor misses punctuation (nightly.ts:333, :336, taste.ts:599) | 1 and vera | gemini-4-neon, vera | see B1 | |
+| 2026-12-10 | #55 | 4d39b0a | R1 openTasteProposals success path untested, removing secretValues and schema creation keeps all tests green (open.ts:41-42, test/nightly.test.ts:354-360) | 1 | gemini-4-neon | see B1 | |
+| 2026-12-10 | #55 | 4d39b0a | R2 fourth pool and secrets list built again at startup, repeats #50 and #53 (radio-main.ts:54-60, open.ts:41) | 1 | gemini-4-neon | see B1 | |
+| 2026-12-10 | #55 | 4d39b0a | R3 non-transactional mark and add, artist proposal stays listed after sync (nightly.ts:165-186) | 1 | gemini-4-neon | see B1 | |
+| 2026-12-10 | #55 | 4d39b0a | R4 acceptsProposal reloads and decrypts the statement table per candidate (taste.ts:228, nightly.ts:338) | 1 | gemini-4-neon | see B1 | |
+| 2026-12-10 | #55 | 4d39b0a | R5 cursor fallback drops same-timestamp or backdated events (nightly.ts:365-370) | 1 | gemini-4-neon | see B1 | |
+| 2026-12-10 | #55 | 4d39b0a | R6 job is inert in production, notePlayedToEnd has no caller | vera | vera | not metered | |
+| 2026-12-10 | #55 | 4d39b0a | R7 hostile, containsSecret, hasControl and stringParams copied a third time (nightly.ts:554-591) | vera | vera | not metered | |
+| 2026-12-10 | #55 | 4d39b0a | N unused speak field and a vacuous never-speaks assertion (nightly.ts:55-56) | 1 | gemini-4-neon | see B1 | |
+| 2026-12-10 | #55 | 4d39b0a | N cursor and ranAt options ignored by the Postgres store (nightly.ts:42-46) | 1 | gemini-4-neon | see B1 | |
+| 2026-12-10 | #55 | 4d39b0a | N readCursorFields passes no secrets, dimension column not compared with sealed copy (nightly.ts:514, :479-486) | 1 | gemini-4-neon | see B1 | |
+| 2026-12-10 | #55 | cd3a7cf | R8 a play that never ends and is never skipped holds the nightly cursor for good, so later runs reread everything after it (log.ts:220-224, nightly.ts:363-372) | 1 | vera | not metered | |
+| 2026-12-10 | #55 | cd3a7cf | R9 the nightly job no longer proposes record-label claims; SPEC.md:164 lists record label as a proposal kind (nightly.ts:329) | 1 | vera | not metered | |
+| 2026-12-10 | #55 | 5e3fb07 | R10 nothing in production writes subject.label: noteRequestedPlay rebuilds the subject as title and artist, so label proposals cannot appear yet (log.ts:189-197, 283) | 1 | vera | not metered | |
+| 2026-12-10 | #55 | 5e3fb07 | R11 a stale open play finished after the 24h limit moved the cursor past it is never proposed (log.ts:223-229, nightly.ts:371-381) | 1 | vera | not metered | |

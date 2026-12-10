@@ -14,6 +14,7 @@ export type MusicOrigin = (typeof MUSIC_ORIGINS)[number];
 export type MusicSubject = {
   title: string;
   artist: string;
+  label?: string;
 };
 
 export type MusicEvent = {
@@ -39,7 +40,9 @@ export type MusicLogOptions = {
 const MAX_LABEL = 80;
 const DRAFT_KEYS = ["kind", "origin", "subject", "at"] as const;
 const FINISH_KEYS = ["subject", "origin"] as const;
-const SUBJECT_KEYS = ["title", "artist"] as const;
+const SUBJECT_KEYS = ["title", "artist", "label"] as const;
+// An open play older than a day is no longer still going, so the nightly cursor can move past it.
+const OPEN_PLAY_MS = 24 * 60 * 60 * 1000;
 
 export const MUSIC_SQL = {
   insert: "INSERT INTO music_event (id, kind, origin, at, sealed) VALUES ($1, $2, $3, $4, $5)",
@@ -217,6 +220,14 @@ function planFinish(input: unknown, secrets: readonly string[]): { subject: Musi
   return { origin, subject };
 }
 
+export function playStillOpen(events: readonly MusicEvent[], event: MusicEvent, now: Date): boolean {
+  if (event.kind !== "play" || event.liked) return false;
+  const at = Date.parse(event.at);
+  if (!Number.isFinite(at) || now.getTime() - at > OPEN_PLAY_MS) return false;
+  const open = openPlay(events, event.subject, event.origin);
+  return open !== null && open.id === event.id;
+}
+
 function openPlay(events: readonly MusicEvent[], subject: MusicSubject, origin: MusicOrigin): MusicEvent | null {
   let candidate: MusicEvent | null = null;
   let closed = false;
@@ -261,7 +272,12 @@ function catalogSubject(value: unknown, secrets: readonly string[]): MusicSubjec
   const title = catalogLabel(value.title, secrets);
   const artist = catalogLabel(value.artist, secrets);
   if (title === null || artist === null || (title.length === 0 && artist.length === 0)) return null;
-  return { title, artist };
+  if (!Object.hasOwn(value, "label")) return { title, artist };
+  if (typeof value.label !== "string") return null;
+  const label = catalogLabel(value.label, secrets);
+  if (label === null) return null;
+  if (label.length === 0) return { title, artist };
+  return { title, artist, label };
 }
 
 function sameSubject(left: MusicSubject, right: MusicSubject): boolean {
