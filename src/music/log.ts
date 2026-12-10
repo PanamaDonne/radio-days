@@ -4,6 +4,7 @@ import { openBytes, sealBytes } from "../admin/crypto.ts";
 import { EN } from "../messages.ts";
 import { scrubError } from "../secrets.ts";
 import type { QueryResult, SqlQuery } from "../memory/store.ts";
+import { hasControlText, isHostileText, plainText, textContainsSecret } from "./plain-text.ts";
 
 export const MUSIC_EVENT_KINDS = ["play", "skip", "request", "tip"] as const;
 export const MUSIC_ORIGINS = ["request", "tip"] as const;
@@ -332,58 +333,22 @@ function catalogLabel(value: string, secrets: readonly string[]): string | null 
   const trimmed = value.trim();
   if (trimmed.length === 0) return "";
   if (trimmed.length > MAX_LABEL) return null;
-  if (hasControl(trimmed)) return null;
-  if (hostile(trimmed) || containsSecret(trimmed, secrets)) return null;
+  if (hasControlText(trimmed)) return null;
+  if (isHostileText(trimmed) || textContainsSecret(trimmed, secrets)) return null;
   return trimmed;
 }
 
 function musicLabel(value: string): string | null {
-  if (hostile(value)) return null;
+  if (isHostileText(value)) return null;
   const clipped = clipLabel(value);
-  if (hostile(clipped)) return null;
+  if (isHostileText(clipped)) return null;
   return clipped;
 }
 
-function hasControl(value: string): boolean {
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-}
-
 function clipLabel(value: string): string {
-  let spaced = "";
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    spaced += code >= 32 && code !== 127 ? char : " ";
-  }
-  const cleaned = spaced.replace(/\s+/g, " ").trim();
+  const cleaned = plainText(value);
   if (cleaned.length <= MAX_LABEL) return cleaned;
   return cleaned.slice(0, MAX_LABEL).trim();
-}
-
-function hostile(value: string): boolean {
-  const lower = value.toLowerCase();
-  if (lower.includes("://")) return true;
-  if (lower.includes("data:")) return true;
-  if (/\bbearer\s+[a-z0-9\-._~+/]{6,}/i.test(value)) return true;
-  if (lower.includes("radio_days_")) return true;
-  if (lower.includes("password=")) return true;
-  if (lower.includes("api_key") || lower.includes("api-key")) return true;
-  if (/\btoken\s*=/i.test(value)) return true;
-  if (/sk-[A-Za-z0-9]/.test(value)) return true;
-  return false;
-}
-
-function containsSecret(value: string, secrets: readonly string[]): boolean {
-  for (const secret of secrets) {
-    const trimmed = secret.trim();
-    if (trimmed.length === 0) continue;
-    if (value === secret || value === trimmed) return true;
-    if (trimmed.length >= 8 && (value.includes(secret) || value.includes(trimmed))) return true;
-  }
-  return false;
 }
 
 function readStoredEvent(row: unknown, key: Buffer): StoredEvent | null {

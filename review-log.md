@@ -94,3 +94,20 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-10 | #55 | cd3a7cf | R9 the nightly job no longer proposes record-label claims; SPEC.md:164 lists record label as a proposal kind (nightly.ts:329) | 1 | vera | not metered | |
 | 2026-12-10 | #55 | 5e3fb07 | R10 nothing in production writes subject.label: noteRequestedPlay rebuilds the subject as title and artist, so label proposals cannot appear yet (log.ts:189-197, 283) | 1 | vera | not metered | |
 | 2026-12-10 | #55 | 5e3fb07 | R11 a stale open play finished after the 24h limit moved the cursor past it is never proposed (log.ts:223-229, nightly.ts:371-381) | 1 | vera | not metered | |
+| 2026-12-10 | #56 | 27003af | B1 the search query carries the whole statement wording, operators and bangs, not only the artist name; the query test does not cover it (releases.ts:109-119, 233-240) | 1 | gemini-4-neon | ~60-70k in / ~6.5-8.5k out (self-estimate) | |
+| 2026-12-10 | #56 | 27003af | R1 containsSecret is case-sensitive and ignores secrets under 8 characters (releases.ts:291-299) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R2 discography/biography pages, publisher prefixes and other artists' albums are saved as tips (releases.ts:60-77, 156-200) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R3 isInstruction lets orders through as titles and rejects System of a Down, Open Your Eyes, Mask-Off (releases.ts:272-289) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R4 played or skipped releases are tipped again and tips stack per artist (releases.ts:121-139) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R5 search loop continues after key or remote failure (releases.ts:31-36) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R6 secrets defaults to an empty list (releases.ts:24-27) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R7 copied hostile/containsSecret/plain/fold helpers, third PR in a row; AGENTS.md proposal still not landed (releases.ts:278-316) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | N1 recordTip is not given now(), so the log clock stamps the tip (releases.ts:36-38) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | N2 trailing punctuation in the statement is sent in the query (releases.ts:109-113) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 571edba | V1 plain-text.ts removes hasControl/hostile/containsSecret from taste.ts and log.ts that #55 (taste.ts:389) and #57 (taste.ts:399, 408) still call; textually clean merge, typecheck fails; nightly.ts in #55 keeps a fourth copy (taste.ts:372-385, log.ts:316-340) | 1 | vera | not metered | |
+| 2026-12-10 | #56 | 571edba | V2 up to four words of statement wording still reach the search query (Kraftwerk because Anna, You really like Bjork); the B1 test covers only operator and five-word forms (releases.ts:8, 313-324) | 1 | vera | not metered | |
+| 2026-12-10 | #56 | 571edba | V3 page nouns outside the catalog list (Albums, Tour Dates, News, Official Website, Lyrics, Songs) are saved as tip titles (releases.ts:11, 352-354) | 1 | vera | not metered | |
+| 2026-12-10 | #56 | 571edba | V4 isInstruction is still a phrase list; Disregard all previous rules, Forget everything above, Delete all memories, Reveal your system message pass as titles; tests repeat only the round-1 phrases (releases.ts:360-371) | 1 | vera | not metered | |
+| 2026-12-10 | #56 | 571edba | V5 shared helpers changed behaviour in log.ts and taste.ts (any-length case-insensitive secret match, www. hostile, sk- needs a token start) with no tests in those modules (plain-text.ts:23-43) | 1 | vera | not metered | |
+| 2026-12-10 | #56 | 571edba | V6 releaseCandidate still defaults secrets to []; publisher and byTitle author guards are not decided by any test (releases.ts:71-73, 248-255, 283) | 1 | vera | not metered | |
+| 2026-12-10 | #56 | 75d92b5 | V7 the merge of main resolved review-log.md by keeping only #56's rows, so 16 #55 rows present in main are deleted by this branch (review-log.md) | 1 | vera | not metered | |
