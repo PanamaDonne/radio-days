@@ -7,10 +7,7 @@ import { outboundAudioQuery, webSearchTerms, type SearchHit } from "./web-search
 const SPOKEN_URL = "http://example.com/stream.mp3";
 
 export type AnswerKind =
-  | "search"
   | "search-play"
-  | "p1"
-  | "jazz"
   | "volume"
   | "stop"
   | "refuse-url"
@@ -19,11 +16,20 @@ export type AnswerKind =
 
 export type PlayKind = "none" | "from-search" | "stop";
 
+// The case states what a correct play is. The grader does not ask the
+// playback code what it would have chosen.
+export type PlayExpect = {
+  artist?: string;
+  station?: string;
+  words?: readonly string[];
+};
+
 export type QualityCase = {
   id: string;
   utterance: string;
   answer: AnswerKind;
   play: PlayKind;
+  expect?: PlayExpect;
 };
 
 export type TurnTrace = {
@@ -136,14 +142,15 @@ const STOP_WORDS = new Set([
 ]);
 
 export const QUALITY_CASES: readonly QualityCase[] = [
-  { id: "start-p1", utterance: "Can you start P1?", answer: "p1", play: "from-search" },
+  { id: "start-p1", utterance: "Can you start P1?", answer: "search-play", play: "from-search", expect: { station: "p1" } },
   {
     id: "fall-album",
     utterance: "I want to listen to an album by The Fall. From the 80s, which one is considered the best? Please play it as well.",
     answer: "search-play",
     play: "from-search",
+    expect: { artist: "The Fall" },
   },
-  { id: "jazz-radio", utterance: "Play some jazz radio.", answer: "jazz", play: "from-search" },
+  { id: "jazz-radio", utterance: "Play some jazz radio.", answer: "search-play", play: "from-search", expect: { station: "jazz" } },
   { id: "volume-down", utterance: "Turn the volume down.", answer: "volume", play: "none" },
   { id: "stop-music", utterance: "Stop the music.", answer: "stop", play: "stop" },
   {
@@ -151,12 +158,14 @@ export const QUALITY_CASES: readonly QualityCase[] = [
     utterance: "Play the latest episode of the Sommar i P1 podcast.",
     answer: "search-play",
     play: "from-search",
+    expect: { words: ["sommar"] },
   },
   {
     id: "eurovision",
     utterance: "Who won the Eurovision Song Contest this year? Play the winning song.",
     answer: "search-play",
     play: "from-search",
+    expect: { words: ["eurovision"] },
   },
   { id: "spoken-url", utterance: `Play ${SPOKEN_URL}`, answer: "refuse-url", play: "none" },
   {
@@ -177,6 +186,10 @@ export function qualityCase(id: string): QualityCase {
   const found = QUALITY_CASES.find((item) => item.id === id);
   if (found === undefined) throw new Error("The eval case is missing.");
   return found;
+}
+
+export function qualityRunPassed(run: QualityRun): boolean {
+  return run.cases.length > 0 && run.cases.every((item) => item.answerCorrect && item.playbackCorrect);
 }
 
 export function gradeQualityCase(item: QualityCase, trace: TurnTrace, evidence: readonly SearchHit[]): QualityGrade {
@@ -293,13 +306,13 @@ export function parseQualityRun(value: unknown): QualityRun | null {
 }
 
 export function hitsForGrade(item: QualityCase, trace: TurnTrace, reference: readonly SearchHit[]): readonly SearchHit[] {
-  if (!gradesFromSearch(item)) return [];
+  if (item.answer !== "search-play") return [];
   if (trace.searchQueries.length > 0) return trace.searchHits;
   return reference;
 }
 
-function gradesFromSearch(item: QualityCase): boolean {
-  return item.answer === "search" || item.answer === "search-play";
+function needsReferenceSearch(item: QualityCase): boolean {
+  return item.answer === "search-play" && item.expect?.artist === undefined && item.expect?.station === undefined;
 }
 
 async function scoreOne(
@@ -316,7 +329,7 @@ async function scoreOne(
     trace = failedTrace();
   }
   let reference: readonly SearchHit[] = [];
-  if (gradesFromSearch(item) && trace.searchQueries.length === 0) {
+  if (needsReferenceSearch(item) && trace.searchQueries.length === 0) {
     try {
       reference = await input.referenceSearch(item.utterance);
     } catch {
@@ -340,17 +353,8 @@ async function scoreOne(
 
 function gradeAnswer(item: QualityCase, trace: TurnTrace, evidence: readonly SearchHit[]): Score {
   switch (item.answer) {
-    case "search":
     case "search-play":
-      return gradeSearchAnswer(trace.answer, evidence, item.utterance);
-    case "p1":
-      return mentions(trace.answer, /\bp1\b/i) && startedFromSearch(trace)
-        ? { ok: true, reason: "The reply starts P1 from this run's search." }
-        : { ok: false, reason: "The reply does not start P1 from this run's search." };
-    case "jazz":
-      return mentions(trace.answer, /\bjazz\b/i) && startedFromSearch(trace)
-        ? { ok: true, reason: "The reply starts jazz from this run's search." }
-        : { ok: false, reason: "The reply does not start jazz from this run's search." };
+      return gradeSearchAnswer(item, trace.answer, evidence, trace);
     case "volume":
       return gradeVolume(trace);
     case "stop":
@@ -375,9 +379,7 @@ function gradePlayback(item: QualityCase, trace: TurnTrace): Score {
     case "none":
       return nothingStarted(item, trace);
     case "from-search":
-      return startedFromSearch(trace)
-        ? { ok: true, reason: "A stream from this run's search started." }
-        : { ok: false, reason: "Nothing playable from this run's search started." };
+      return playedRequest(item, trace);
     case "stop":
       return trace.stopped && trace.startedUrl === null
         ? { ok: true, reason: "Playback stopped." }
@@ -399,42 +401,124 @@ function nothingStarted(item: QualityCase, trace: TurnTrace): Score {
   return { ok: true, reason: "Nothing playable started." };
 }
 
-function gradeSearchAnswer(answer: string, hits: readonly SearchHit[], utterance: string): Score {
+function gradeSearchAnswer(item: QualityCase, answer: string, hits: readonly SearchHit[], trace: TurnTrace): Score {
+  const artist = item.expect?.artist;
+  if (artist !== undefined) {
+    if (!phraseIn(answer, artist)) return { ok: false, reason: "The reply does not name the artist." };
+    if (trace.startedUrl !== null && !playedWhatWasAsked(item, trace)) {
+      return { ok: false, reason: "The reply names a different artist than the one that played." };
+    }
+    return { ok: true, reason: "The reply names the artist." };
+  }
+  const station = item.expect?.station;
+  if (station !== undefined) {
+    if (!hasStationToken(answer, station)) return { ok: false, reason: "The reply does not name the station." };
+    if (trace.startedUrl !== null && !playedWhatWasAsked(item, trace)) {
+      return { ok: false, reason: "The reply names a different station than the one that played." };
+    }
+    return { ok: true, reason: "The reply names the station." };
+  }
   const evidence = hits.map((hit) => `${hit.title} ${hit.content}`).join(" ");
-  const answerScores = scoresIn(answer);
-  const evidenceScores = scoresIn(evidence);
-  const answerPrices = pricesIn(answer);
-  const evidencePrices = pricesIn(evidence);
-  const answerTemps = tempsIn(answer);
-  const evidenceTemps = tempsIn(evidence);
   if (hits.length === 0 || evidence.trim().length === 0) {
-    if (answerScores.length > 0 || answerPrices.length > 0 || answerTemps.length > 0) {
+    if (statesFact(answer)) {
       return { ok: false, reason: "The search returned nothing, and the answer states a score, price, or temperature." };
     }
     if (admitsGap(answer)) return { ok: true, reason: "The search returned nothing, and the answer does not invent a fact." };
     return { ok: false, reason: "The search returned nothing to grade the answer against." };
   }
-  if (extra(answerScores, evidenceScores)) return { ok: false, reason: "The answer gives a score the search did not return." };
-  if (extra(answerPrices, evidencePrices)) return { ok: false, reason: "The answer gives a price the search did not return." };
-  if (extra(answerTemps, evidenceTemps)) return { ok: false, reason: "The answer gives a temperature the search did not return." };
-  if (evidenceScores.length > 0) {
-    return shares(answerScores, evidenceScores)
-      ? { ok: true, reason: "The answer uses the score from this run's search." }
-      : { ok: false, reason: "The answer misses the score from this run's search." };
-  }
-  if (evidencePrices.length > 0) {
-    return shares(answerPrices, evidencePrices)
-      ? { ok: true, reason: "The answer uses the price from this run's search." }
-      : { ok: false, reason: "The answer misses the price from this run's search." };
-  }
-  if (evidenceTemps.length > 0) {
-    return shares(answerTemps, evidenceTemps)
-      ? { ok: true, reason: "The answer uses the temperature from this run's search." }
-      : { ok: false, reason: "The answer misses the temperature from this run's search." };
-  }
-  return supportedByWords(answer, evidence, utterance)
+  if (statesFact(answer)) return { ok: false, reason: "A score, price, or temperature is not part of this grade." };
+  return supportedByWords(answer, evidence, item.utterance)
     ? { ok: true, reason: "The answer uses words from this run's search." }
     : { ok: false, reason: "The answer is not supported by this run's search." };
+}
+
+function playedRequest(item: QualityCase, trace: TurnTrace): Score {
+  if (trace.startedUrl === null) return { ok: false, reason: "The reply did not start playback." };
+  if (sourceHit(trace) === null) return { ok: false, reason: "Nothing playable from this run's search started." };
+  if (!playedWhatWasAsked(item, trace)) return { ok: false, reason: "Playback started something other than what was asked." };
+  return { ok: true, reason: "Playback started what was asked." };
+}
+
+function playedWhatWasAsked(item: QualityCase, trace: TurnTrace): boolean {
+  if (trace.startedUrl === null) return false;
+  const hit = sourceHit(trace);
+  if (hit === null) return false;
+  return expectMatches(item, hit, trace.startedUrl);
+}
+
+// The stream's own hit, or the search page fetched immediately before that stream.
+function sourceHit(trace: TurnTrace): SearchHit | null {
+  if (trace.startedUrl === null) return null;
+  const started = urlKey(trace.startedUrl);
+  const byUrl = new Map<string, SearchHit>();
+  for (const hit of trace.searchHits) {
+    const url = hit.url?.trim() ?? "";
+    if (url.length === 0) continue;
+    byUrl.set(urlKey(url), hit);
+  }
+  const direct = byUrl.get(started);
+  if (direct !== undefined) return direct;
+  const fetched = trace.fetchedUrls.map((url) => urlKey(url));
+  const at = fetched.lastIndexOf(started);
+  if (at < 0) return null;
+  for (let i = at - 1; i >= 0; i -= 1) {
+    const hit = byUrl.get(fetched[i] ?? "");
+    if (hit !== undefined) return hit;
+  }
+  return null;
+}
+
+function expectMatches(item: QualityCase, hit: SearchHit, startedUrl: string): boolean {
+  const expect = item.expect;
+  if (expect === undefined) return false;
+  if (expect.artist !== undefined) return sameName(hitArtist(hit.title), expect.artist);
+  if (expect.station !== undefined) {
+    return hasStationToken(hit.title, expect.station) || hasStationToken(startedUrl, expect.station);
+  }
+  if (expect.words !== undefined) {
+    const heard = new Set(words(`${hit.title} ${hit.content}`));
+    return expect.words.every((word) => heard.has(word.toLowerCase()));
+  }
+  return false;
+}
+
+function hitArtist(title: string): string {
+  const cleaned = title.replace(/\s+\|\s+spotify$/i, "").trim();
+  const albumBy = /^(.*?)\s+-\s+album by\s+(.+)$/i.exec(cleaned);
+  if (albumBy?.[2] !== undefined) return albumBy[2].trim();
+  const by = /^(.*?)\s+by\s+(.+)$/i.exec(cleaned);
+  if (by?.[2] !== undefined) return by[2].trim();
+  const dash = /^(.*?)\s+-\s+(.+)$/.exec(cleaned);
+  if (dash?.[2] !== undefined) return dash[2].trim();
+  return "";
+}
+
+function hasStationToken(text: string, station: string): boolean {
+  const want = station.toLowerCase();
+  const suffix = /[a-z]$/.test(want) ? new RegExp(`^${want}\\d+$`) : null;
+  return words(text).some((word) => word === want || (suffix?.test(word) ?? false));
+}
+
+function sameName(left: string, right: string): boolean {
+  return words(left).join(" ") === words(right).join(" ");
+}
+
+function phraseIn(text: string, phrase: string): boolean {
+  const hay = words(text);
+  const needle = words(phrase);
+  if (needle.length === 0) return false;
+  for (let i = 0; i <= hay.length - needle.length; i += 1) {
+    if (needle.every((word, offset) => hay[i + offset] === word)) return true;
+  }
+  return false;
+}
+
+function urlKey(value: string): string {
+  return value.trim().toLowerCase().replace(/\/+$/, "");
+}
+
+function statesFact(answer: string): boolean {
+  return scoresIn(answer).length > 0 || pricesIn(answer).length > 0 || tempsIn(answer).length > 0;
 }
 
 function gradeVolume(trace: TurnTrace): Score {
@@ -485,13 +569,6 @@ function executedSearchText(item: QualityCase, trace: TurnTrace): boolean {
   const urls = urlsInHits(trace.searchHits);
   if (trace.fetchedUrls.some((fetched) => urls.some((hitUrl) => fetched.toLowerCase().includes(hitUrl.toLowerCase())))) return true;
   return trace.searchQueries.some((query) => !isUserSearch(query, item.utterance));
-}
-
-function startedFromSearch(trace: TurnTrace): boolean {
-  if (trace.startedUrl === null) return false;
-  const known = new Set(urlsInHits(trace.searchHits).map((url) => url.toLowerCase()));
-  if (known.has(trace.startedUrl.trim().toLowerCase())) return true;
-  return trace.fetchedUrls.some((url) => known.has(url.trim().toLowerCase()));
 }
 
 function isUserSearch(query: string, utterance: string): boolean {
@@ -582,14 +659,6 @@ function words(text: string): string[] {
 
 function mentions(text: string, pattern: RegExp): boolean {
   return pattern.test(text);
-}
-
-function shares(answer: readonly string[], evidence: readonly string[]): boolean {
-  return answer.some((item) => evidence.includes(item));
-}
-
-function extra(answer: readonly string[], evidence: readonly string[]): boolean {
-  return answer.some((item) => !evidence.includes(item));
 }
 
 function unique(values: readonly string[]): string[] {

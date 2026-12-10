@@ -22,7 +22,7 @@ Read secrets from the environment only. Do not put keys in config, code, traces,
 Never echo an unknown key, an old key, or raw user input; write error messages as fixed text, and scrub both the raw secret and its trimmed form.
 The model server base URL may only point to loopback or the home LAN. An https cloud URL or a public IP is refused. A bearer token is sent only to that local server. Every outgoing address (model, MCP, webhook) may only be loopback or LAN and is tested the same way as the model server. RADIO_DAYS_WAKE_CUTOFF and RADIO_DAYS_WAKE_DEBUG stay on this machine and do not open a path out of the house.
 
-A test must fail for the defect it exists for. A test of a safety rule must fail when that rule is broken. A measurement that uses mocks is not reply latency.
+A test must fail for the defect it exists for. A test of a safety rule must fail when that rule is broken. An eval or test never uses the production function it grades to decide the right answer; the expected value comes from the case or fixture, and the trace records which input produced the result. A measurement that uses mocks is not reply latency.
 
 Give every spawned child an explicit env without secrets.
 

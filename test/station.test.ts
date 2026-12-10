@@ -207,6 +207,56 @@ test("a page checks at most three stream addresses", async () => {
   assert.equal(urls.filter((url) => url.includes("-mp3")).length, 3);
 });
 
+test("a station name matches on a word boundary, so a bitrate is not P1", async () => {
+  const mpeg = (): Response =>
+    new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), {
+      status: 200,
+      headers: { "content-type": "audio/mpeg", "icy-name": "P2" },
+    });
+  for (const url of [
+    "https://streams.example/p2-mp128.mp3",
+    "https://streams.example/pop1.mp3",
+    "https://streams.example/top100.mp3",
+    "https://streams.example/p10.mp3",
+  ]) {
+    const heard = await answerStation({
+      utterance: "Can you start P1?",
+      protectedText: [],
+      session: found(url, "Sveriges Radio P2"),
+      usedTokens: 0,
+      fetchImpl: async () => mpeg(),
+      lookupHost: publicLookup,
+    });
+    assert.equal(heard.stationUrl, url);
+    assert.equal(heard.text.includes("Playing P1"), false);
+    assert.match(heard.text, /Playing Sveriges Radio P2/);
+  }
+
+  const named = await answerStation({
+    utterance: "Can you start P1?",
+    protectedText: [],
+    session: found("https://streams.example/p1.mp3", "Live radio"),
+    usedTokens: 0,
+    fetchImpl: async () => mpeg(),
+    lookupHost: publicLookup,
+  });
+  assert.match(named.text, /\bPlaying P1\b/);
+
+  const jazz = await answerStation({
+    utterance: "Play some jazz radio.",
+    protectedText: [],
+    session: found("https://cdn.example/6285_128k", "Jazz24"),
+    usedTokens: 0,
+    fetchImpl: async () =>
+      new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), {
+        status: 200,
+        headers: { "content-type": "audio/mpeg", "icy-name": "Jazz24" },
+      }),
+    lookupHost: publicLookup,
+  });
+  assert.match(jazz.text, /\bPlaying jazz\b/);
+});
+
 test("jazz radio plays a stream from a web page and names jazz", async () => {
   const page = "https://news.example/jazz";
   const stream = "https://cdn.example/6285_128k";
