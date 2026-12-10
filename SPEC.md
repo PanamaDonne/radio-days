@@ -161,7 +161,7 @@ Radio Days is a taste brain for one household. The household is one user. The ra
 
 **What the agent does on its own in v1.**
 
-* A nightly job proposes new taste claims. That job never changes the user’s own edits.
+* A nightly job proposes new taste claims. That job never changes the user’s own edits. The job runs every night on the local home server. It reads only log rows added since its last run. It creates proposals and does not save them into the taste profile. The job says nothing out loud. A proposal can be about an artist, similar artists, a record label, an era, or a genre.
 * The radio asks before it saves a new pattern. A no, or no answer, does not save it.
 * It watches for new releases from artists the user likes, and it finds web radio channels that fit the taste. It does that only through web search and web radio. The release watch may put a liked artist’s name into a web search query. It does not send the event log, a deleted claim, or any other text from the taste profile.
 
