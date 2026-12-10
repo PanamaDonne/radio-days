@@ -32,6 +32,8 @@ export type TasteProposalCheck = {
 export type TasteTombstone = {
   text: string;
   basis: string | null;
+  dimension: TasteDimension;
+  label: string | null;
 };
 
 export type TasteProfile = {
@@ -395,6 +397,35 @@ export function tasteBasis(dimension: TasteDimension, label: string): string {
   return `${tasteBasisPrefix(dimension)}${fold(label)}`;
 }
 
+export function tasteSubject(claim: {
+  text: string;
+  dimension: TasteDimension;
+  label: string | null;
+  basis?: string | null;
+}): string | null {
+  return tasteSubjects(claim)[0] ?? null;
+}
+
+export function tasteSubjects(claim: {
+  text: string;
+  dimension: TasteDimension;
+  label: string | null;
+  basis?: string | null;
+}): string[] {
+  const names: string[] = [];
+  const add = (value: string | null) => {
+    if (value === null) return;
+    const trimmed = value.trim().replace(/\s+/g, " ");
+    if (trimmed.length === 0) return;
+    if (names.some((name) => fold(name) === fold(trimmed))) return;
+    names.push(trimmed);
+  };
+  if (claim.dimension === "record_label") add(claim.label);
+  add(subjectFromText(claim.dimension, claim.text));
+  add(subjectFromBasis(claim.dimension, claim.basis ?? null));
+  return names;
+}
+
 export function readTasteBasis(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const prefix = TASTE_DIMENSIONS.map((dimension) => basisPrefix(dimension)).find((item) => value.startsWith(item));
@@ -403,6 +434,51 @@ export function readTasteBasis(value: unknown): string | null {
   if (label.length === 0 || [...label].length > MAX_LABEL) return null;
   if (label !== fold(label) || hasControlText(label) || isHostileText(label)) return null;
   return value;
+}
+
+function subjectFromText(dimension: TasteDimension, text: string): string | null {
+  const trimmed = text.trim().replace(/\s+/g, " ");
+  if (trimmed.length === 0) return null;
+  const folded = fold(trimmed);
+  const specific = wordingPrefix(dimension);
+  if (folded.startsWith(specific)) {
+    const rest = trimmed.slice(specific.length).trim();
+    return rest.length > 0 ? rest : null;
+  }
+  if (folded.startsWith("you like ")) {
+    const rest = trimmed.slice("you like ".length).trim();
+    return rest.length > 0 ? rest : null;
+  }
+  if (dimension === "artist") return trimmed;
+  return null;
+}
+
+function subjectFromBasis(dimension: TasteDimension, basis: string | null): string | null {
+  if (basis === null) return null;
+  const prefix = basisPrefix(dimension);
+  if (!basis.startsWith(prefix)) return null;
+  const label = basis.slice(prefix.length).trim();
+  if (label.length < 2) return null;
+  return label;
+}
+
+function wordingPrefix(dimension: TasteDimension): string {
+  switch (dimension) {
+    case "artist":
+      return "you like ";
+    case "similar_artists":
+      return "you like artists similar to ";
+    case "record_label":
+      return "you like artists on ";
+    case "era":
+      return "you like music from the same time as ";
+    case "genre":
+      return "you like the same kind of music as ";
+    default: {
+      const unreachable: never = dimension;
+      return unreachable;
+    }
+  }
 }
 
 function basisPrefix(dimension: TasteDimension): string {
@@ -488,7 +564,10 @@ function visible(claims: readonly StoredClaim[]): TasteStatement[] {
 }
 
 function tombstoneList(claims: readonly StoredClaim[]): TasteTombstone[] {
-  return claims.filter((claim) => claim.dismissed).sort(bySeq).map((claim) => ({ text: claim.text, basis: claim.basis }));
+  return claims
+    .filter((claim) => claim.dismissed)
+    .sort(bySeq)
+    .map((claim) => ({ text: claim.text, basis: claim.basis, dimension: claim.dimension, label: claim.label }));
 }
 
 function copyStatement(claim: StoredClaim): TasteStatement {
