@@ -13,7 +13,9 @@ import { housePairingForServer } from "./admin/store.ts";
 import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseServer } from "./house-server.ts";
 import { clearStoredNotes } from "./memory/open.ts";
 import { openMusicLog, openTasteProfile } from "./music/open.ts";
+import type { TasteProfile } from "./music/taste.ts";
 import { EN } from "./messages.ts";
+import { openUnpromptedSpeech } from "./unprompted.ts";
 import { houseCompleter } from "./reply.ts";
 import { playStationFrame } from "./station.ts";
 import { openHouseVoice, type VoiceReply } from "./voice-client.ts";
@@ -48,11 +50,12 @@ async function runServer(): Promise<void> {
   }
   const voice = opened.voice;
   let musicLog: Awaited<ReturnType<typeof openMusicLog>>;
+  let tasteProfile: TasteProfile | null;
   try {
     await clearStoredNotes(process.env);
     const secrets = secretValues(process.env);
     musicLog = await openMusicLog(process.env, undefined, undefined, { secrets });
-    const tasteProfile = await openTasteProfile(process.env, undefined, undefined, { secrets });
+    tasteProfile = await openTasteProfile(process.env, undefined, undefined, { secrets });
     if (musicLog !== null && tasteProfile !== null) await tasteProfile.sync(await musicLog.list());
   } catch (error) {
     voice.stop();
@@ -67,6 +70,8 @@ async function runServer(): Promise<void> {
       transcribe: (pcm) => voice.transcribe(pcm),
       complete: houseCompleter(config, process.env, resolve("data"), undefined, undefined, musicLog),
       speak: (text) => voice.speak(text),
+      profile: tasteProfile,
+      policy: openUnpromptedSpeech(),
     });
     process.stderr.write(`${houseListeningLine(house.url)}\n`);
     await new Promise(() => undefined);

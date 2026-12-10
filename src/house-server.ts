@@ -13,7 +13,15 @@ import { Lamp } from "./lamp.ts";
 import { LISTEN_TIMEOUT_MS, MAX_UTTERANCE_BYTES, MIN_SPEECH_BYTES, SILENCE_RMS } from "./listen.ts";
 import { isLocalWebSocketUrl, normalizeHost, resolvedAddressesAreLoopback } from "./local-url.ts";
 import { EN } from "./messages.ts";
+import {
+  commitPatternAnswer,
+  PATTERN_ANSWER_TIMEOUT_MS,
+  preparePatternAsk,
+  type PatternAskResult,
+} from "./music/pattern-ask.ts";
+import type { TasteProfile } from "./music/taste.ts";
 import type { Reply } from "./turn.ts";
+import { openUnpromptedSpeech, type UnpromptedSpeechPolicy } from "./unprompted.ts";
 
 const CONNECT_TIMEOUT_MS = 3_000;
 
@@ -132,6 +140,26 @@ function pcmFrom(base64: string): Buffer | null {
   return buffer.length === 0 ? null : buffer;
 }
 
+type PatternOffer = {
+  proposal: unknown;
+  settle: (result: PatternAskResult) => void;
+};
+
+type SessionItem =
+  | { kind: "device"; raw: string }
+  | { kind: "offer"; offer: PatternOffer }
+  | { kind: "timeout"; token: object }
+  | { kind: "ended" };
+
+type LiveAnswer = {
+  token: object;
+  timer: ReturnType<typeof setTimeout>;
+  considered: Extract<Awaited<ReturnType<TasteProfile["considerProposal"]>>, { decision: "ask" }>;
+  offer: PatternOffer;
+  chunks: Buffer[];
+  bytes: number;
+};
+
 export async function acceptHouseSession(input: {
   messages: AsyncIterable<string>;
   send: (frame: ServerFrame) => void;
@@ -141,6 +169,10 @@ export async function acceptHouseSession(input: {
   now?: () => number;
   usedTokens?: number;
   onLatency?: (latencyMs: number) => void;
+  offers?: AsyncIterable<PatternOffer>;
+  profile?: TasteProfile | null;
+  policy?: UnpromptedSpeechPolicy;
+  answerTimeoutMs?: number;
 }): Promise<void> {
   const now = input.now ?? Date.now;
   const lamp = new Lamp();
@@ -201,34 +233,205 @@ export async function acceptHouseSession(input: {
     input.send({ type: "error", code: "failed" });
   };
 
-  for await (const raw of input.messages) {
+  const inbox = new AsyncQueue<SessionItem>();
+  const held: PatternOffer[] = [];
+  let ending = false;
+  let answering: LiveAnswer | null = null;
+  const profile = input.profile ?? null;
+  const answerTimeoutMs = input.answerTimeoutMs ?? PATTERN_ANSWER_TIMEOUT_MS;
+
+  const idle = (): boolean => answering === null && !armed && pendingBytes === 0;
+
+  const finishAnswer = async (transcript: string | null): Promise<void> => {
+    if (answering === null || profile === null) return;
+    const current = answering;
+    answering = null;
+    clearTimeout(current.timer);
+    input.send({ type: "done", latencyMs: null });
+    current.offer.settle(await commitPatternAnswer(profile, current.considered, transcript));
+  };
+
+  const finishTimedOut = async (token: object): Promise<void> => {
+    if (answering === null || answering.token !== token) return;
+    await finishAnswer(null);
+  };
+
+  const takeAnswer = async (raw: string): Promise<void> => {
     const frame = decodeDeviceFrame(raw);
-    if (frame === null) continue;
+    if (frame === null || answering === null) return;
+    switch (frame.type) {
+      case "cancel":
+        await finishAnswer(null);
+        return;
+      case "audio": {
+        if (answering === null) return;
+        const chunk = pcmFrom(frame.pcmBase64);
+        if (chunk === null) return;
+        answering.chunks.push(chunk);
+        answering.bytes += chunk.length;
+        if (answering.bytes <= MAX_UTTERANCE_BYTES) return;
+        break;
+      }
+      case "end":
+        break;
+      default: {
+        const unreachable: never = frame;
+        return unreachable;
+      }
+    }
+    if (answering === null) return;
+    const pcm = Buffer.concat(answering.chunks);
+    answering.chunks = [];
+    answering.bytes = 0;
+    if (pcm.length < MIN_SPEECH_BYTES || isSilence(pcm, SILENCE_RMS)) {
+      await finishAnswer(null);
+      return;
+    }
+    try {
+      await finishAnswer(await input.transcribe(pcm));
+    } catch {
+      await finishAnswer(null);
+    }
+  };
+
+  const beginOffer = async (offer: PatternOffer): Promise<void> => {
+    if (profile === null) {
+      offer.settle({ outcome: "unsaved", reason: "invalid" });
+      return;
+    }
+    const prepared = await preparePatternAsk({ proposal: offer.proposal, profile, policy: input.policy ?? openUnpromptedSpeech() });
+    if (!prepared.ready) {
+      offer.settle(prepared.result);
+      return;
+    }
+    let audio: { pcm: Buffer; sampleRateHz: number };
+    try {
+      audio = await input.speak(prepared.question);
+    } catch {
+      offer.settle({ outcome: "unsaved", reason: "silent" });
+      return;
+    }
+    for (const queued of inbox.pullReady()) {
+      if (queued.kind === "device") permit.push(true);
+      else if (queued.kind === "offer") held.push(queued.offer);
+      else if (queued.kind === "timeout") inbox.push(queued);
+      else if (queued.kind === "ended") ending = true;
+    }
+    input.send({ type: "speech", pcmBase64: audio.pcm.toString("base64"), sampleRateHz: audio.sampleRateHz });
+    input.send({ type: "listening" });
+    if (ending) {
+      input.send({ type: "done", latencyMs: null });
+      offer.settle({ outcome: "unsaved", reason: "silent" });
+      return;
+    }
+    const token = {};
+    const timer = setTimeout(() => {
+      inbox.push({ kind: "timeout", token });
+    }, answerTimeoutMs);
+    answering = { token, timer, considered: prepared.considered, offer, chunks: [], bytes: 0 };
+  };
+
+  const drain = async (): Promise<void> => {
+    while (idle() && !ending && held.length > 0) {
+      const offer = held.shift();
+      if (offer === undefined) return;
+      await beginOffer(offer);
+    }
+  };
+
+  const handleDevice = async (raw: string): Promise<void> => {
+    const frame = decodeDeviceFrame(raw);
+    if (frame === null) return;
     if (frame.type === "cancel") {
       reset();
-      continue;
+      return;
     }
     if (frame.type === "end") {
       await finish();
-      continue;
+      return;
     }
     if (frame.type === "audio") {
       const chunk = pcmFrom(frame.pcmBase64);
-      if (chunk === null) continue;
+      if (chunk === null) return;
       if (!armed) {
         armed = true;
         armedAt = now();
       }
       if (armedAt !== null && now() - armedAt >= LISTEN_TIMEOUT_MS) {
         reset();
-        continue;
+        return;
       }
       pending.push(chunk);
       pendingBytes += chunk.length;
       if (pendingBytes > MAX_UTTERANCE_BYTES) await finish();
-      continue;
+      return;
     }
     const unreachable: never = frame;
+    return unreachable;
+  };
+
+  // Read one microphone frame at a time. The frame source can move a clock between
+  // frames, and the queue cannot tell an undefined value from empty.
+  const permit = new AsyncQueue<true>();
+  permit.push(true);
+  const messageIterator = input.messages[Symbol.asyncIterator]();
+  void (async () => {
+    try {
+      for (;;) {
+        const allowed = await permit.next();
+        if (allowed.done === true) return;
+        const step = await messageIterator.next();
+        if (step.done === true) {
+          inbox.push({ kind: "ended" });
+          return;
+        }
+        inbox.push({ kind: "device", raw: step.value });
+      }
+    } catch {
+      inbox.push({ kind: "ended" });
+    }
+  })();
+  if (input.offers !== undefined) {
+    const offers = input.offers;
+    void (async () => {
+      for await (const offer of offers) {
+        if (ending) offer.settle({ outcome: "unsaved", reason: "silent" });
+        else inbox.push({ kind: "offer", offer });
+      }
+    })();
+  }
+
+  for (;;) {
+    const next = await inbox.next();
+    if (next.done === true) return;
+    const item = next.value;
+    if (item.kind === "ended") {
+      ending = true;
+      if (answering !== null) await finishAnswer(null);
+      for (const offer of held) offer.settle({ outcome: "unsaved", reason: "silent" });
+      for (const queued of inbox.pullReady()) {
+        if (queued.kind === "offer") queued.offer.settle({ outcome: "unsaved", reason: "silent" });
+      }
+      return;
+    }
+    if (item.kind === "timeout") {
+      await finishTimedOut(item.token);
+      await drain();
+      continue;
+    }
+    if (item.kind === "offer") {
+      if (!idle()) held.push(item.offer);
+      else await beginOffer(item.offer);
+      continue;
+    }
+    if (item.kind === "device") {
+      if (answering !== null) await takeAnswer(item.raw);
+      else await handleDevice(item.raw);
+      permit.push(true);
+      await drain();
+      continue;
+    }
+    const unreachable: never = item;
     return unreachable;
   }
 }
@@ -242,7 +445,9 @@ export async function startHouseServer(input: {
   transcribe: (pcm: Buffer) => Promise<string>;
   complete: (command: string, usedTokens: number) => Promise<Reply>;
   speak: (text: string) => Promise<{ pcm: Buffer; sampleRateHz: number }>;
-}): Promise<{ url: string; close: () => Promise<void> }> {
+  profile?: TasteProfile | null;
+  policy?: UnpromptedSpeechPolicy;
+}): Promise<{ url: string; close: () => Promise<void>; offerPattern: (proposal: unknown) => Promise<PatternAskResult> }> {
   const urlHost = input.host.includes(":") && !input.host.startsWith("[") ? `[${input.host}]` : input.host;
   const probe = `ws://${urlHost}:${input.port === 0 ? 1 : input.port}`;
   if (!isLocalWebSocketUrl(probe)) throw new Error(EN.serverRemote);
@@ -268,6 +473,8 @@ export async function startHouseServer(input: {
   if (address === null || typeof address === "string") throw new Error(EN.failed);
   const url = `ws://${urlHost}:${address.port}`;
 
+  const sessions: { offers: AsyncQueue<PatternOffer>; open: boolean }[] = [];
+
   server.on("connection", (socket, request: IncomingMessage) => {
     if (
       !admitHouseClient({
@@ -282,14 +489,27 @@ export async function startHouseServer(input: {
       return;
     }
     const incoming = new AsyncQueue<string>();
+    const offers = new AsyncQueue<PatternOffer>();
+    const session = { offers, open: true };
+    sessions.push(session);
+    const closeSession = (): void => {
+      session.open = false;
+      const index = sessions.indexOf(session);
+      if (index >= 0) sessions.splice(index, 1);
+      incoming.close();
+      offers.close();
+    };
     socket.on("message", (data: unknown) => {
       const text = typeof data === "string" ? data : Buffer.isBuffer(data) ? data.toString("utf8") : null;
       if (text !== null) incoming.push(text);
     });
-    socket.on("close", () => incoming.close());
-    socket.on("error", () => incoming.close());
+    socket.on("close", closeSession);
+    socket.on("error", closeSession);
     void acceptHouseSession({
       messages: incoming,
+      offers,
+      profile: input.profile ?? null,
+      policy: input.policy ?? openUnpromptedSpeech(),
       send: (frame) => {
         if (socket.readyState === HouseSocket.OPEN) socket.send(JSON.stringify(frame));
       },
@@ -303,6 +523,19 @@ export async function startHouseServer(input: {
 
   return {
     url,
+    offerPattern: (proposal) => {
+      const session = latestOpen(sessions);
+      if (session === undefined) return Promise.resolve({ outcome: "unsaved", reason: "silent" });
+      if (input.profile == null) return Promise.resolve({ outcome: "unsaved", reason: "invalid" });
+      return new Promise((resolve) => {
+        if (!session.open) {
+          resolve({ outcome: "unsaved", reason: "silent" });
+          return;
+        }
+        const queued = session.offers.push({ proposal, settle: resolve });
+        if (!queued) resolve({ outcome: "unsaved", reason: "silent" });
+      });
+    },
     close: () =>
       new Promise((resolveClose, reject) => {
         server.close((error) => {
@@ -311,6 +544,14 @@ export async function startHouseServer(input: {
         });
       }),
   };
+}
+
+function latestOpen(sessions: readonly { offers: AsyncQueue<PatternOffer>; open: boolean }[]): { offers: AsyncQueue<PatternOffer>; open: boolean } | undefined {
+  for (let index = sessions.length - 1; index >= 0; index -= 1) {
+    const session = sessions[index];
+    if (session !== undefined && session.open) return session;
+  }
+  return undefined;
 }
 
 export function connectLocalHouse(url: string, pairingKey = ""): Promise<HouseSocket> {
