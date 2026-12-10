@@ -133,6 +133,7 @@ export function decodeServerFrame(raw: string): ServerFrame | null {
   if (type === "station" && "url" in parsed && typeof parsed.url === "string" && stationUrlAllowed(parsed.url)) {
     return { type: "station", url: parsed.url };
   }
+  if (type === "stop") return { type: "stop" };
   return null;
 }
 
@@ -231,6 +232,9 @@ export async function acceptHouseSession(input: {
       });
       if (answered.stationUrl !== undefined && stationUrlAllowed(answered.stationUrl)) {
         input.send({ type: "station", url: answered.stationUrl });
+        stationOn = true;
+      } else if (answered.startedUrl !== undefined && answered.startedUrl.trim().length > 0) {
+        input.send({ type: "stop" });
         stationOn = true;
       } else {
         stationOn = false;

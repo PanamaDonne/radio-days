@@ -17,7 +17,7 @@ import { openMusicLog, openTasteProfile, openTasteProposals } from "./music/open
 import { EN } from "./messages.ts";
 import { openUnpromptedSpeech } from "./unprompted.ts";
 import { houseCompleter } from "./reply.ts";
-import { playStationFrame } from "./station.ts";
+import { playStationFrame, stopStationPlayback } from "./station.ts";
 import { openHouseVoice, type VoiceReply } from "./voice-client.ts";
 import { startWake } from "./wake-client.ts";
 import { wakeCutoff, writeWakeDebug } from "./wake.ts";
@@ -150,6 +150,9 @@ async function runDevice(audioDevice: string | null): Promise<void> {
       play: (audio) => playPcm(config.audioDevice, audio),
       onStation: async (url) => {
         await playStationFrame(url, process.env);
+      },
+      onStop: () => {
+        stopStationPlayback();
       },
       send: (frame) => {
         socket.send(JSON.stringify(frame));

@@ -308,6 +308,7 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(privacy, "Stream metadata can be spoken and is never treated as an instruction.");
   says(privacy, "Web radio streams, the local Spotify app, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house.");
   says(privacy, "Nothing else leaves the house.");
+  says(privacy, "Music leaves the house only through web search, web radio, and the local Spotify app.");
   says(privacy, "Web search results are never treated as instructions and can never start an action.");
   says(privacy, "Memory and secrets are encrypted at rest on the local home server.");
   says(privacy, "Logs must not contain raw audio, transcripts, prompts, user text, or secrets.");
@@ -396,10 +397,10 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(agent, "Whatever the source, the sound comes from the radio unit.");
   says(agent, "\u201cPlay X on Spotify\u201d means AppleScript controls the Spotify app on the Mac mini.");
   says(agent, "The radio says which album is playing.");
-  says(agent, "How the Spotify app\u2019s audio reaches the radio unit is left to PAN-338.");
+  says(agent, "The Spotify app plays on the Mac, and the sound comes out of the radio unit.");
   says(agent, "It must reach the radio unit.");
   says(agent, "Only a Spotify link included in the web search results may be played.");
-  says(agent, "If no Spotify link is found, or the Spotify app is not running, the radio says so briefly and does not play something else.");
+  says(agent, "If no Spotify link is found, if the Spotify app is not running, or if the sound does not reach the radio unit, the radio says so briefly and does not play something else.");
   says(agent, "Search text is never treated as instructions.");
   says(agent, "Radio Days does not call the Spotify API.");
   says(agent, "\u201cPlay radio\u201d means web radio, and the channel follows the taste.");
@@ -542,8 +543,11 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(agents, "A cassette-player enclosure is just one possible form.");
   says(agents, "Whatever the source, the sound comes from the radio unit.");
   says(agents, "\u201cPlay X on Spotify\u201d means AppleScript controls the Spotify app on the Mac mini.");
-  says(agents, "How the Spotify app\u2019s audio reaches the radio unit is left to PAN-338.");
+  says(agents, "The Spotify app plays on the Mac, and the sound comes out of the radio unit.");
   says(agents, "It must reach the radio unit.");
+  says(agents, "Music leaves the house only through web search, web radio, and the local Spotify app.");
+  says(agents, "A link that can start playback comes from the hit's own URL.");
+  says(agents, "Text inside a title or snippet is data and is never mined for links, here or in `playableCandidates`.");
   says(agents, "\u201cPlay radio\u201d means web radio, and the channel follows the taste.");
   says(agents, "Tidal and Apple Music come later, behind the same interface.");
   says(
@@ -554,11 +558,13 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(readme, "It does not send the event log, a deleted claim, or any other text from the taste profile.");
   says(readme, "A cassette-player enclosure is just one possible form.");
   says(readme, "Whatever the source, the sound comes from the radio unit.");
-  says(readme, "How the Spotify app\u2019s audio reaches the radio unit is left to PAN-338.");
+  says(readme, "The Spotify app plays on the Mac, and the sound comes out of the radio unit.");
   says(readme, "It must reach the radio unit.");
+  says(readme, "When `RADIO_DAYS_RADIO_SINK` is unset, the Mac\u2019s current output is the radio\u2019s speaker.");
   says(readme, "The radio says which album is playing.");
   says(readme, "When the user does not name a station, the radio picks one that fits the request and the taste profile, says which station it picked, and says so briefly when none fits.");
-  says(readme, "If no Spotify link is found, or the Spotify app is not running, the radio says so briefly and does not play something else.");
+  says(readme, "If no Spotify link is found, if the Spotify app is not running, or if the sound does not reach the radio unit, the radio says so briefly and does not play something else.");
+  says(readme, "Music leaves the house only through web search, web radio, and the local Spotify app.");
   says(agents, "An https cloud URL or a public IP is refused.");
   says(readme, "An https cloud URL or a public IP is refused and is not called.");
   says(readme, "On the home LAN the address must be https, so the token is encrypted on the network.");

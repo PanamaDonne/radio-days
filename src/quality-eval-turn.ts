@@ -1,5 +1,6 @@
 import { resolveConfig } from "./config.ts";
 import { EN } from "./messages.ts";
+import type { PlaybackSetup } from "./playback.ts";
 import { replyTo } from "./reply.ts";
 import type { StationLookup } from "./station.ts";
 import type { SearchHit, SearchSession } from "./web-search.ts";
@@ -14,13 +15,14 @@ export async function traceQualityTurn(input: {
   search: SearchSession;
   protectedText?: readonly string[];
   lookupHost?: StationLookup;
+  playback?: PlaybackSetup;
   now?: () => number;
 }): Promise<TurnTrace> {
   const clock = input.now ?? Date.now;
   const searchLog: { queries: string[]; hits: SearchHit[] } = { queries: [], hits: [] };
   const fetched: string[] = [];
   const startedAt = clock();
-  let reply: { text: string; stationUrl?: string; stopped?: boolean };
+  let reply: { text: string; stationUrl?: string; startedUrl?: string; stopped?: boolean };
   try {
     reply = await replyTo(
       input.item.utterance,
@@ -33,12 +35,13 @@ export async function traceQualityTurn(input: {
         search: recordingSearch(input.search, searchLog),
         protectedText: input.protectedText ?? [],
         lookupHost: input.lookupHost,
+        playback: input.playback,
       },
     );
   } catch {
     reply = { text: EN.failed };
   }
-  const startedUrl = reply.stationUrl ?? null;
+  const startedUrl = reply.startedUrl ?? reply.stationUrl ?? null;
   return {
     answer: reply.text,
     latencyMs: Math.max(0, Math.round(clock() - startedAt)),

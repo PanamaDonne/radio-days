@@ -62,8 +62,13 @@ test("a Spotify probe error is a brief line and does not include the error", asy
 });
 
 test("a Spotify play that throws stays a fixed line", async () => {
-  const heard = await replyTo("play Abbey Road on Spotify", config, 0, searchEnv, async () => {
-    throw new Error("no fetch");
+  const heard = await replyTo("play Abbey Road on Spotify", config, 0, searchEnv, async (url) => {
+    if (url.includes("/search")) {
+      return Response.json({
+        results: [{ title: "Abbey Road - Album by The Beatles | Spotify", content: "The album.", url: "https://open.spotify.com/album/aaaaaaaaaaaaaaaaaaaaaa" }],
+      });
+    }
+    throw new Error("osascript blew up search-token Abbey Road");
   }, {
     playback: {
       spotifyApp: {
@@ -78,6 +83,7 @@ test("a Spotify play that throws stays a fixed line", async () => {
   });
   assert.equal(heard.text, EN.spotifyFailed);
   assert.equal(heard.stationUrl, undefined);
+  assert.equal(heard.startedUrl, undefined);
   assert.equal(heard.text.includes("search-token"), false);
   assert.equal(heard.text.includes("Abbey Road"), false);
   assert.equal(heard.text.includes("osascript"), false);
@@ -104,9 +110,16 @@ test("a running Spotify app that cannot play says so and does not start web radi
 
 test("a Spotify playback is logged and is not a web radio station", async () => {
   const log = createMusicLog({ now: () => WHEN });
+  const album = "https://open.spotify.com/album/aaaaaaaaaaaaaaaaaaaaaa";
   const urls: string[] = [];
   const heard = await replyTo("play Abbey Road on Spotify", config, 0, searchEnv, async (url) => {
     urls.push(url);
+    if (url.includes("/search")) {
+      assert.equal(new URL(url).searchParams.get("q"), "Abbey Road on Spotify");
+      return Response.json({
+        results: [{ title: "Abbey Road - Album by The Beatles | Spotify", content: "The album.", url: album }],
+      });
+    }
     throw new Error("search-token");
   }, {
     musicLog: log,
@@ -115,16 +128,21 @@ test("a Spotify playback is logged and is not a web radio station", async () => 
         async running() {
           return true;
         },
-        async play() {
-          return { text: "Playing Abbey Road.", subject: { title: "Abbey Road", artist: "The Beatles" } };
+        async play(target) {
+          return { text: "Playing Abbey Road.", subject: { title: target.title, artist: target.artist } };
+        },
+        async reachesRadio() {
+          return true;
         },
       },
     },
   });
-  assert.equal(heard.text, "Playing Abbey Road.");
+  assert.equal(heard.text, "Playing Abbey Road by The Beatles.");
   assert.equal(heard.stationUrl, undefined);
+  assert.equal(heard.startedUrl, album);
   assert.equal(heard.calledModel, false);
-  assert.deepEqual(urls, []);
+  assert.equal(urls.length, 1);
+  assert.equal(urls.some((url) => url.includes("open.spotify.com")), false);
   assert.deepEqual(summaries(await log.list()), [
     { kind: "request", origin: "request", subject: { title: "Abbey Road", artist: "The Beatles" }, liked: false },
     { kind: "play", origin: "request", subject: { title: "Abbey Road", artist: "The Beatles" }, liked: false },
@@ -133,22 +151,30 @@ test("a Spotify playback is logged and is not a web radio station", async () => 
   assert.equal(JSON.stringify(await log.list()).includes("search-token"), false);
 });
 
-test("play radio uses web radio and does not ask Spotify", async () => {
+test("play radio uses web radio and pauses Spotify", async () => {
   const log = createMusicLog({ now: () => WHEN });
-  let askedSpotify = false;
+  let paused = false;
+  let playedSpotify = false;
   const heard = await replyTo("play radio", config, 4, searchEnv, streamFetch("radio", "Radio", RADIO), {
     lookupHost: publicLookup,
     musicLog: log,
     playback: {
       spotifyApp: {
         async running() {
-          askedSpotify = true;
-          return false;
+          return true;
+        },
+        async play() {
+          playedSpotify = true;
+          return null;
+        },
+        async pause() {
+          paused = true;
         },
       },
     },
   });
-  assert.equal(askedSpotify, false);
+  assert.equal(paused, true);
+  assert.equal(playedSpotify, false);
   assert.equal(heard.calledModel, false);
   assert.equal(heard.usedTokens, 4);
   assert.equal(heard.stationUrl, RADIO);

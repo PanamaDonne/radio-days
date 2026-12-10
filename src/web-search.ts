@@ -9,6 +9,7 @@ import {
   resolvedAddressesAreLoopback,
 } from "./local-url.ts";
 import { EN } from "./messages.ts";
+import { musicNetworkAllows } from "./network-rule.ts";
 import { scrubError } from "./secrets.ts";
 
 export const SEARCH_TIMEOUT_MS = 15_000;
@@ -128,6 +129,7 @@ async function searchLocal(
   fetchImpl: FetchImpl,
   lookupHost: LookupHost,
 ): Promise<{ ok: true; hits: readonly SearchHit[] } | { ok: false; reason: SearchFailure }> {
+  if (!musicNetworkAllows("web-search")) return { ok: false, reason: "failed" };
   if (baseUrl.trim().length === 0) return { ok: false, reason: "failed" };
   const prepared = await prepareSearch(baseUrl, token, lookupHost);
   if (!prepared.ok) return prepared;

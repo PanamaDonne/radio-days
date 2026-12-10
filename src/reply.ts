@@ -21,7 +21,7 @@ export type ReplyGate = {
   playback?: PlaybackSetup;
 };
 
-type Spoken = { text: string; calledModel: boolean; usedTokens: number; stationUrl?: string };
+type Spoken = { text: string; calledModel: boolean; usedTokens: number; stationUrl?: string; startedUrl?: string };
 
 type HouseExtras = Pick<ReplyGate, "protectedText" | "search">;
 

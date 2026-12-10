@@ -29,6 +29,11 @@ export function stationPlayCommand(url: string): { command: string; args: string
   };
 }
 
+export function stopStationPlayback(): void {
+  current?.kill();
+  current = null;
+}
+
 export function startStationPlayer(url: string, env: NodeJS.ProcessEnv, spawnImpl: StationSpawn = launchStation): boolean {
   if (!stationUrlAllowed(url)) return false;
   const launch = stationPlayCommand(url);
@@ -112,17 +117,20 @@ function playableCandidates(hits: readonly SearchHit[], utterance: string): { ur
   const out: { url: string; title: string }[] = [];
   const seen = new Set<string>();
   for (const hit of hits) {
-    const found = [...(hit.url === undefined ? [] : [hit.url]), ...urlsIn(`${hit.title} ${hit.content}`)];
-    for (const url of found) {
-      const key = url.toLowerCase();
-      if (spoken.has(key) || seen.has(key)) continue;
-      if (!stationUrlAllowed(url)) continue;
-      seen.add(key);
-      out.push({ url, title: hit.title });
-      if (out.length >= MAX_CANDIDATES) return out;
-    }
+    const url = hit.url;
+    if (url === undefined) continue;
+    const key = url.toLowerCase();
+    if (spoken.has(key) || seen.has(key)) continue;
+    if (!stationUrlAllowed(url)) continue;
+    seen.add(key);
+    out.push({ url, title: hit.title });
+    if (out.length >= MAX_CANDIDATES) return out;
   }
   return out;
+}
+
+export function urlsInText(text: string): string[] {
+  return urlsIn(text);
 }
 
 function urlsIn(text: string): string[] {
