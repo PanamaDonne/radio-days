@@ -4,7 +4,7 @@ import type { TasteStatement } from "./taste.ts";
 
 const LIKE_PREFIX = "you like ";
 const MAX_LABEL = 80;
-const MAX_NAME_WORDS = 8;
+const MAX_NAME_WORDS = 4;
 const RELEASE_QUERY = "new release";
 
 export type ReleaseWatchProfile = {
@@ -231,12 +231,27 @@ function pageTitle(title: string): string {
 }
 
 function catalogName(name: string, secrets: readonly string[]): string | null {
-  const trimmed = plain(name);
-  if (trimmed.length === 0 || [...trimmed].length > MAX_LABEL) return null;
-  if (trimmed.split(" ").length > MAX_NAME_WORDS) return null;
+  const trimmed = withoutTrailingStop(plain(name));
+  if (!isArtistName(trimmed)) return null;
   if (fold(trimmed).startsWith(LIKE_PREFIX)) return null;
   if (hostile(trimmed) || isInstruction(trimmed) || containsSecret(trimmed, secrets)) return null;
   return trimmed;
+}
+
+function withoutTrailingStop(value: string): string {
+  return value.replace(/\.+$/u, "").trim();
+}
+
+function isArtistName(value: string): boolean {
+  if (value.length === 0 || [...value].length > MAX_LABEL) return false;
+  const words = value.split(" ");
+  if (words.length > MAX_NAME_WORDS) return false;
+  return words.every(isNameWord);
+}
+
+function isNameWord(word: string): boolean {
+  if (word === "&") return true;
+  return /^[\p{L}\p{N}]+(?:['’.\-/][\p{L}\p{N}]+)*[,!.]?$/u.test(word);
 }
 
 function hasName(text: string, name: string): boolean {

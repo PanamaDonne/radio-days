@@ -78,3 +78,13 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-09 | #54 | a1ced31 | R6 "start X on Spotify" and "play Weather Report on Spotify" skip playRequest (music-request.ts:2-5; pre-existing, unchanged by PR) | 1 | gemini-4-neon | see R3 | |
 | 2026-12-09 | #54 | a1ced31 | N probe error or timeout spoken as "Spotify is not running." (spotify-app.ts:48-49, :71, playback.ts:118-124) | 2 | deepseek-v41-flash-1017 | see R1 | |
 | 2026-12-09 | #54 | a1ced31 | N env filtered twice (spotify-app.ts:46, :58) | 1 and 2 | gemini-4-neon, deepseek-v41-flash-1017 | see R2 | |
+| 2026-12-10 | #56 | 27003af | B1 the search query carries the whole statement wording, operators and bangs, not only the artist name; the query test does not cover it (releases.ts:109-119, 233-240) | 1 | gemini-4-neon | ~60-70k in / ~6.5-8.5k out (self-estimate) | |
+| 2026-12-10 | #56 | 27003af | R1 containsSecret is case-sensitive and ignores secrets under 8 characters (releases.ts:291-299) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R2 discography/biography pages, publisher prefixes and other artists' albums are saved as tips (releases.ts:60-77, 156-200) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R3 isInstruction lets orders through as titles and rejects System of a Down, Open Your Eyes, Mask-Off (releases.ts:272-289) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R4 played or skipped releases are tipped again and tips stack per artist (releases.ts:121-139) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R5 search loop continues after key or remote failure (releases.ts:31-36) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R6 secrets defaults to an empty list (releases.ts:24-27) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | R7 copied hostile/containsSecret/plain/fold helpers, third PR in a row; AGENTS.md proposal still not landed (releases.ts:278-316) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | N1 recordTip is not given now(), so the log clock stamps the tip (releases.ts:36-38) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #56 | 27003af | N2 trailing punctuation in the statement is sent in the query (releases.ts:109-113) | 1 | gemini-4-neon | same pass | |

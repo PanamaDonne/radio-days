@@ -111,6 +111,37 @@ test("an artist from a removed taste statement is not watched", async () => {
   assert.equal(networkOpened, false);
 });
 
+test("wording that is not an artist name is not searched and is not trimmed into a query", async () => {
+  const queries: string[] = [];
+  await watchNewReleases({
+    profile: statements([
+      "You like Kraftwerk because Anna loves them",
+      "You really like Daft Punk",
+      "You like Kraftwerk site:evil.example",
+      "You like !google Bjork",
+      'You like inurl:admin filetype:pdf "x" -y',
+    ]),
+    log: createMusicLog({ now: () => NOW }),
+    now: () => NOW,
+    session: scripted(queries, () => []),
+  });
+  assert.deepEqual(queries, []);
+  assert.equal(networkOpened, false);
+});
+
+test("a trailing full stop is dropped and the artist name is what is searched", async () => {
+  const queries: string[] = [];
+  await watchNewReleases({
+    profile: statements(["You like Kraftwerk."]),
+    log: createMusicLog({ now: () => NOW }),
+    now: () => NOW,
+    session: scripted(queries, () => []),
+  });
+  assert.deepEqual(queries, ["Kraftwerk new release"]);
+  assert.equal(queries.some((query) => query.includes("Kraftwerk.")), false);
+  assert.equal(networkOpened, false);
+});
+
 test("the search query is only the liked artist's name", async () => {
   const profile = createTasteProfile();
   assert.equal((await profile.add({ text: "You like Åsa", dimension: "artist" })).ok, true);
@@ -316,4 +347,12 @@ function hit(title: string, content: string, url?: string): SearchHit {
 
 function statement(id: string, text: string): TasteStatement {
   return { id, text, source: "user", dimension: "artist", label: null };
+}
+
+function statements(texts: readonly string[]): ReleaseWatchProfile {
+  return {
+    async list() {
+      return texts.map((text, index) => statement(`taste_00000000-0000-4000-8000-00000000000${index + 1}`, text));
+    },
+  };
 }
