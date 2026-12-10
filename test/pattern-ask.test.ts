@@ -361,6 +361,7 @@ test("the house session saves nothing when the answer times out", { timeout: 5_0
   const saved = deferred<PatternAskResult>();
   const chatted = deferred<string>();
   let chats = 0;
+  let transcripts = 0;
   const session = acceptHouseSession({
     messages: device,
     answerTimeoutMs: 30,
@@ -369,7 +370,10 @@ test("the house session saves nothing when the answer times out", { timeout: 5_0
     send: (frame) => {
       if (frame.type === "listening" && frame.answerId !== undefined) asked.resolve(frame.answerId);
     },
-    transcribe: async () => "play some jazz",
+    transcribe: async () => {
+      transcripts += 1;
+      return "play some jazz";
+    },
     complete: async (command) => {
       chats += 1;
       chatted.resolve(command);
@@ -377,22 +381,86 @@ test("the house session saves nothing when the answer times out", { timeout: 5_0
     },
     speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
   });
-  const answerId = await asked.promise;
-  const result = await saved.promise;
-  assert.equal(result.outcome, "unsaved");
-  if (result.outcome === "unsaved") assert.equal(result.reason, "silent");
-  device.push(stamp(audioFrame(tone(2)), answerId));
-  device.push(stamp(END, answerId));
-  device.push(audioFrame(tone(2)));
-  device.push(END);
-  device.push(JSON.stringify({ type: "ready", answerId }));
-  device.push(audioFrame(tone(2)));
-  device.push(END);
-  const command = await chatted.promise;
-  assert.equal(chats, 1);
-  assert.equal(command, "play some jazz");
-  assert.deepEqual(await profile.list(), []);
-  device.close();
+  try {
+    const answerId = await asked.promise;
+    const result = await saved.promise;
+    assert.equal(result.outcome, "unsaved");
+    if (result.outcome === "unsaved") assert.equal(result.reason, "silent");
+    device.push(stamp(audioFrame(tone(2)), answerId));
+    device.push(stamp(END, answerId));
+    device.push(audioFrame(tone(2)));
+    device.push(END);
+    await delay(50);
+    assert.equal(transcripts, 0);
+    assert.equal(chats, 0);
+    device.push(JSON.stringify({ type: "ready", answerId }));
+    device.push(audioFrame(tone(2)));
+    device.push(END);
+    const command = await chatted.promise;
+    assert.equal(chats, 1);
+    assert.equal(command, "play some jazz");
+    assert.deepEqual(await profile.list(), []);
+  } finally {
+    device.close();
+  }
+  await session;
+});
+
+test("audio during the pattern question is not a chat turn", { timeout: 5_000 }, async () => {
+  const profile = createTasteProfile();
+  const device = new AsyncQueue<string>();
+  const asked = deferred<string>();
+  const saved = deferred<PatternAskResult>();
+  let settled = false;
+  let chats = 0;
+  let transcripts = 0;
+  const session = acceptHouseSession({
+    messages: device,
+    offers: once({
+      proposal: BOSSA,
+      settle: (result) => {
+        settled = true;
+        saved.resolve(result);
+      },
+    }),
+    profile,
+    send: (frame) => {
+      if (frame.type === "listening" && frame.answerId !== undefined) asked.resolve(frame.answerId);
+    },
+    transcribe: async () => {
+      transcripts += 1;
+      return transcripts === 1 ? "yes" : "no thanks, private room talk";
+    },
+    complete: async () => {
+      chats += 1;
+      return { text: "Okay.", calledModel: false, usedTokens: 0 };
+    },
+    speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
+  });
+  try {
+    const answerId = await asked.promise;
+    device.push(audioFrame(tone(2)));
+    device.push(END);
+    await delay(50);
+    assert.equal(transcripts, 0);
+    assert.equal(chats, 0);
+    assert.equal(settled, false);
+    const wrong = "pattern-00000000-0000-0000-0000-000000000001";
+    device.push(stamp(audioFrame(tone(2)), wrong));
+    device.push(stamp(END, wrong));
+    await delay(50);
+    assert.equal(transcripts, 0);
+    assert.equal(chats, 0);
+    assert.equal(settled, false);
+    device.push(stamp(audioFrame(tone(2)), answerId));
+    device.push(stamp(END, answerId));
+    const result = await saved.promise;
+    assert.equal(result.outcome, "saved");
+    assert.equal(chats, 0);
+    assert.equal(transcripts, 1);
+  } finally {
+    device.close();
+  }
   await session;
 });
 

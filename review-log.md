@@ -91,3 +91,8 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-10 | #57 | 62e27d2 | N1 a profile at 100 statements is still asked (taste.ts consider) | 1 | gemini-4-neon | same pass | |
 | 2026-12-10 | #57 | 62e27d2 | N2 a synchronous throw in hear rejects offerTastePattern and leaks the timer (pattern-ask.ts:105-120) | 1 | gemini-4-neon | same pass | |
 | 2026-12-10 | #57 | 62e27d2 | N3 SPEC.md:314 says PAN-312 is out of the product, the PR keeps it as a plug point (unprompted.ts) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | c580dd2 | B4 no test fails when the late-frame guard is removed (suppress until ready, untagged frames during a window); the timeout test only waits for the first complete() call (test/pattern-ask.test.ts:357-397, house-server.ts:469-486) | 1 | vera | not metered | |
+| 2026-12-10 | #57 | c580dd2 | R1 a held offer has no deadline, so offerPattern can wait for hours while a station plays (house-server.ts:234-236, 256) | 1 | vera | not metered | |
+| 2026-12-10 | #57 | c580dd2 | R2 a unit that never sends ready goes deaf after one question, with no deadline on the drop (house-server.ts:263, 469-477) | 1 | vera | not metered | |
+| 2026-12-10 | #57 | c580dd2 | R3 three older session tests have no timeout, and the first absorb is not pinned (test/pattern-ask.test.ts:338, 399, 444) | 1 | vera | not metered | |
+| 2026-12-10 | #57 | c580dd2 | R4 after #55 and #56 are in main, #57 needs a rebase: taste.ts and radio-main.ts conflict with #55, 6 type errors with #56, and confirmProposal repeats the consider gates next to acceptsProposal (taste.ts:445, 454) | 1 | vera | not metered | |
