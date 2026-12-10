@@ -653,6 +653,7 @@ test("a database error does not take down the session", { timeout: 5_000 }, asyn
     edit: (input: unknown) => profile.edit(input),
     remove: (input: unknown) => profile.remove(input),
     sync: (events: Parameters<typeof profile.sync>[0]) => profile.sync(events),
+    acceptsProposal: (input: Parameters<typeof profile.acceptsProposal>[0]) => profile.acceptsProposal(input),
     considerProposal: (): Promise<Awaited<ReturnType<typeof profile.considerProposal>>> => Promise.reject(new Error("database")),
     confirmProposal: (input: unknown) => profile.confirmProposal(input),
   };

@@ -50,12 +50,13 @@ async function runServer(): Promise<void> {
   }
   const voice = opened.voice;
   let musicLog: Awaited<ReturnType<typeof openMusicLog>>;
+  let tasteProfile: Awaited<ReturnType<typeof openTasteProfile>>;
   let stopNightly = (): void => undefined;
   try {
     await clearStoredNotes(process.env);
     const secrets = secretValues(process.env);
     musicLog = await openMusicLog(process.env, undefined, undefined, { secrets });
-    const tasteProfile = await openTasteProfile(process.env, undefined, undefined, { secrets });
+    tasteProfile = await openTasteProfile(process.env, undefined, undefined, { secrets });
     if (musicLog !== null && tasteProfile !== null) {
       await tasteProfile.sync(await musicLog.list());
       const proposals = await openTasteProposals(process.env, undefined, undefined, { secrets });

@@ -493,6 +493,8 @@ function locked(profile: TasteProfile, accepts: TasteProfile["acceptsProposal"] 
   return {
     list: () => profile.list(),
     acceptsProposal: accepts,
+    considerProposal: (input) => profile.considerProposal(input),
+    confirmProposal: (input) => profile.confirmProposal(input),
     add: async () => {
       throw new Error("add");
     },
