@@ -227,6 +227,53 @@ test("a missing Spotify link does not play a stream that was also in the results
   assert.equal(urls.some((url) => url === STREAM), false);
 });
 
+test("the Eurovision song stays on Spotify and does not fall back to web radio", async () => {
+  const utterance = "Who won the Eurovision Song Contest this year? Play the winning song.";
+  const quietUrls: string[] = [];
+  const quiet = await replyTo(utterance, config, 0, searchEnv, async (url) => {
+    quietUrls.push(url);
+    return Response.json({ results: [{ title: "Jazz", content: "Live.", url: STREAM }] });
+  }, { playback: { spotifyApp: { async running() { return false; } } } });
+  assert.equal(quiet.text, EN.spotifyNotRunning);
+  assert.equal(quiet.stationUrl, undefined);
+  assert.equal(quiet.startedUrl, undefined);
+  assert.deepEqual(quietUrls, []);
+
+  const played: SpotifyTarget[] = [];
+  const opened: string[] = [];
+  const song = "Wasted Love";
+  const heard = await replyTo(utterance, config, 0, searchEnv, async (url) => {
+    opened.push(url);
+    if (!url.includes("/search")) throw new Error(`opened ${url}`);
+    return Response.json({
+      results: [
+        { title: "Jazz stream", content: "Live radio.", url: STREAM },
+        {
+          title: song,
+          content: "Eurovision Song Contest won by the winning song.",
+          url: TRACK_URL,
+        },
+      ],
+    });
+  }, {
+    playback: {
+      spotifyApp: {
+        async running() { return true; },
+        async play(target) {
+          played.push(target);
+          return { text: "", subject: { title: target.title, artist: target.artist } };
+        },
+        async reachesRadio() { return true; },
+      },
+    },
+  });
+  assert.equal(heard.text, `Playing ${song}.`);
+  assert.equal(heard.startedUrl, TRACK_URL);
+  assert.equal(heard.stationUrl, undefined);
+  assert.deepEqual(played.map((item) => item.uri), [`spotify:track:${TRACK}`]);
+  assert.equal(opened.some((url) => url === STREAM), false);
+});
+
 test("Spotify stays quiet when the app is not running", async () => {
   const urls: string[] = [];
   const heard = await replyTo("Play the best Stevie Wonder album from the 70s", config, 1, searchEnv, async (url) => {

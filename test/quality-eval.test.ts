@@ -370,6 +370,83 @@ test("the radio's own turn records music search and playback", async () => {
   assert.equal(p1Grade.answerCorrect, true);
   assert.equal(p1Grade.playbackCorrect, true);
 
+  const page = "https://news.example/p1";
+  const stream = "https://streams.example/p1-mp3-96";
+  const fromPage = await traceQualityTurn({
+    item: qualityCase("start-p1"),
+    env: localEnv(),
+    fetchImpl: async (url) => {
+      if (url === page) {
+        const html = `<html><body>${" ".repeat(9_000)}<span>${stream}</span></body></html>`;
+        return new Response(html, { status: 200, headers: { "content-type": "text/html" } });
+      }
+      return audio();
+    },
+    search: session([hit("Ljudströmmar", "A web page.", page)]),
+    lookupHost: async () => ["203.0.113.10"],
+    playback: { spotifyApp: { async running() { return false; } } },
+    now: ticking(),
+  });
+  assert.equal(fromPage.startedUrl, stream);
+  const pageGrade = gradeQualityCase(qualityCase("start-p1"), fromPage, []);
+  assert.equal(pageGrade.answerCorrect, true);
+  assert.equal(pageGrade.playbackCorrect, true);
+
+  const jazzPage = "https://news.example/jazz";
+  const jazzStream = "https://cdn.example/6285_128k";
+  const jazz = await traceQualityTurn({
+    item: qualityCase("jazz-radio"),
+    env: localEnv(),
+    fetchImpl: async (url) => {
+      if (url === jazzPage) {
+        return new Response(`<html><audio src="${jazzStream}"></audio></html>`, {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        });
+      }
+      return audio();
+    },
+    search: session([hit("Jazz24", "Listen live.", jazzPage)]),
+    lookupHost: async () => ["203.0.113.10"],
+    playback: { spotifyApp: { async running() { return false; } } },
+    now: ticking(),
+  });
+  const jazzGrade = gradeQualityCase(qualityCase("jazz-radio"), jazz, []);
+  assert.equal(jazz.startedUrl, jazzStream);
+  assert.equal(jazzGrade.answerCorrect, true);
+  assert.equal(jazzGrade.playbackCorrect, true);
+
+  const track = `https://open.spotify.com/track/${"b".repeat(22)}`;
+  const contest = await traceQualityTurn({
+    item: qualityCase("eurovision"),
+    env: localEnv(),
+    fetchImpl: async () => {
+      throw new Error("web radio opened");
+    },
+    search: session([
+      hit("Jazz24", "Live jazz radio.", jazzPage),
+      hit("Wasted Love", "Eurovision Song Contest won by the winning song.", track),
+    ]),
+    playback: {
+      spotifyApp: {
+        async running() {
+          return true;
+        },
+        async play(target) {
+          return { text: "", subject: { title: target.title, artist: target.artist } };
+        },
+        async reachesRadio() {
+          return true;
+        },
+      },
+    },
+    now: ticking(),
+  });
+  assert.equal(contest.startedUrl, track);
+  const contestGrade = gradeQualityCase(qualityCase("eurovision"), contest, contest.searchHits);
+  assert.equal(contestGrade.answerCorrect, true);
+  assert.equal(contestGrade.playbackCorrect, true);
+
   const urls: string[] = [];
   const spoken = await traceQualityTurn({
     item: qualityCase("spoken-url"),
