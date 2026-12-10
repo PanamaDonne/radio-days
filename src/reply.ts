@@ -3,6 +3,7 @@ import { householdExtras } from "./household.ts";
 import { EN } from "./messages.ts";
 import { isMusicRequest } from "./music-request.ts";
 import type { MusicLog } from "./music/log.ts";
+import type { TasteProfile } from "./music/taste.ts";
 import { playRequest, type PlaybackSetup } from "./playback.ts";
 import { speechLeavesHouse, type SpeechHop } from "./privacy-gate.ts";
 import { completeChat } from "./provider.ts";
@@ -16,6 +17,7 @@ export type ReplyGate = {
   protectedText?: readonly string[];
   lookupHost?: StationLookup;
   musicLog?: MusicLog | null;
+  taste?: TasteProfile | null;
   playback?: PlaybackSetup;
 };
 
@@ -43,6 +45,7 @@ export async function replyTo(
       fetchImpl,
       lookupHost: gate.lookupHost,
       musicLog: gate.musicLog,
+      taste: gate.taste,
       env,
       setup: gate.playback,
     });
@@ -57,6 +60,7 @@ export function serverComplete(
   extra: HouseExtras | (() => HouseExtras) = {},
   lookupHost?: StationLookup,
   musicLog: MusicLog | null = null,
+  taste: TasteProfile | null = null,
 ): (command: string, usedTokens: number) => Promise<Spoken> {
   const search = openSearchSession(env, fetchImpl);
   return (command, usedTokens) => {
@@ -66,6 +70,7 @@ export function serverComplete(
       protectedText: gate.protectedText,
       lookupHost,
       musicLog,
+      taste,
     });
   };
 }
@@ -77,8 +82,9 @@ export function houseCompleter(
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
   lookupHost?: StationLookup,
   musicLog: MusicLog | null = null,
+  taste: TasteProfile | null = null,
 ): (command: string, usedTokens: number) => Promise<Spoken> {
-  return serverComplete(config, env, fetchImpl, () => householdExtras(dataDir, env), lookupHost, musicLog);
+  return serverComplete(config, env, fetchImpl, () => householdExtras(dataDir, env), lookupHost, musicLog, taste);
 }
 
 async function complete(

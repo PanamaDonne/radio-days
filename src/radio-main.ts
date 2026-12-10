@@ -85,7 +85,7 @@ async function runServer(): Promise<void> {
       pairingKey: process.env.RADIO_DAYS_PAIRING_KEY ?? "",
       pairingKeyHashForConnection: housePairingForServer(resolve("data"), process.env),
       transcribe: (pcm) => voice.transcribe(pcm),
-      complete: houseCompleter(config, process.env, resolve("data"), undefined, undefined, musicLog),
+      complete: houseCompleter(config, process.env, resolve("data"), undefined, undefined, musicLog, tasteProfile),
       speak: (text) => voice.speak(text),
       profile: tasteProfile,
       policy: openUnpromptedSpeech(),
