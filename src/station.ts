@@ -564,9 +564,9 @@ function streamIdentity(raw: string): string | null {
 }
 
 function isBlocked(url: string, blocked: readonly string[] | undefined): boolean {
-  if (blocked === undefined || blocked.length === 0) return false;
-  const key = url.trim().toLowerCase();
-  return blocked.some((item) => item.trim().toLowerCase() === key);
+  const key = streamIdentity(url);
+  if (key === null) return false;
+  return blockedIdentities(blocked).has(key);
 }
 
 function sameUrl(left: string, right: string): boolean {

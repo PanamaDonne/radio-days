@@ -304,6 +304,51 @@ test("a spoken URL on a page is not opened in another spelling", async () => {
   }
 });
 
+test("spoken URLs on a page do not use up the stream checks", async () => {
+  const page = "https://news.example/p1";
+  const spoken = ["https://evil.example/p1-a.mp3", "https://evil.example/p1-b.mp3", "https://evil.example/p1-c.mp3"];
+  const good = "https://streams.example/p1-mp3-96";
+  const utterance = `turn on P1 ${spoken.map((url) => url.replace("https://evil.example/", "https://evil.example:443/")).join(" ")}`;
+  const urls: string[] = [];
+  const heard = await answerStation({
+    utterance,
+    protectedText: [],
+    session: found(page, "P1"),
+    usedTokens: 0,
+    fetchImpl: async (url) => {
+      urls.push(url);
+      if (url === page) {
+        const html = `<html>${spoken.map((url) => `<audio src="${url}"></audio>`).join("")}<audio src="${good}"></audio></html>`;
+        return new Response(html, { status: 200, headers: { "content-type": "text/html" } });
+      }
+      return new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), { status: 200, headers: { "content-type": "audio/mpeg" } });
+    },
+    lookupHost: publicLookup,
+  });
+  assert.equal(heard.stationUrl, good);
+  assert.equal(urls.some((url) => url.includes("evil.example")), false);
+});
+
+test("a playlist entry that spells a spoken URL is not opened", async () => {
+  const playlist = "https://news.example/p1.m3u";
+  const urls: string[] = [];
+  const heard = await replyTo("turn on P1 https://evil.example:443/p1.mp3", config, 0, searchEnv, async (url) => {
+    urls.push(url);
+    if (url.includes("/search")) return Response.json({ results: [{ title: "P1", content: "Live.", url: playlist }] });
+    if (url === playlist) {
+      return new Response("#EXTM3U\nhttps://evil.example/p1.mp3\n", {
+        status: 200,
+        headers: { "content-type": "audio/x-mpegurl" },
+      });
+    }
+    return new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), { status: 200, headers: { "content-type": "audio/mpeg" } });
+  }, { lookupHost: publicLookup });
+  assert.equal(heard.stationUrl, undefined);
+  assert.equal(heard.text, EN.stationFailed);
+  assert.equal(urls.some((url) => url.includes("evil.example")), false);
+  assert.equal(urls.includes(playlist), true);
+});
+
 test("a page stream does not redirect to a spoken URL", async () => {
   const page = "https://news.example/p1";
   const listed = "https://live.example/p1-mp3-96";
