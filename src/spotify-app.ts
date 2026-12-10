@@ -1,15 +1,24 @@
 import { spawn } from "node:child_process";
 
-import { envForLocalModels } from "./worker-env.ts";
+import { foldText, plainText, textContainsSecret } from "./music/plain-text.ts";
+import { envForLocalModels, secretValues } from "./worker-env.ts";
 
 export type SpotifyPlay = {
   text: string;
   subject: { title: string; artist: string };
 };
 
+export type SpotifyTarget = {
+  uri: string;
+  title: string;
+  artist: string;
+};
+
 export type SpotifyApp = {
   running(): Promise<boolean>;
-  play?(utterance: string): Promise<SpotifyPlay | null>;
+  play?(target: SpotifyTarget): Promise<SpotifyPlay | null>;
+  reachesRadio?(): Promise<boolean>;
+  pause?(): Promise<void>;
 };
 
 export type SpotifyCommandResult = {
@@ -23,16 +32,60 @@ export type SpotifySpawn = (
   env: NodeJS.ProcessEnv,
 ) => Promise<SpotifyCommandResult>;
 
-const STDOUT_CAP = 32;
+const URI = /^spotify:(?:album|artist|track):[A-Za-z0-9]{22}$/;
 
 function spotifyRunningCommand(): { command: string; args: string[] } {
   return { command: "osascript", args: ["-e", 'application "Spotify" is running'] };
 }
 
+export function spotifyPlayCommand(uri: string): { command: string; args: string[] } | null {
+  if (!URI.test(uri)) return null;
+  return {
+    command: "osascript",
+    args: ["-e", "on run argv", "-e", 'tell application "Spotify" to play track (item 1 of argv)', "-e", "end run", uri],
+  };
+}
+
+export function spotifyStatusCommand(): { command: string; args: string[] } {
+  return {
+    command: "osascript",
+    args: [
+      "-e",
+      'tell application "Spotify"',
+      "-e",
+      'if player state is not playing then return "stopped"',
+      "-e",
+      "set sep to character id 31",
+      "-e",
+      'return "playing" & sep & (album of current track) & sep & (artist of current track)',
+      "-e",
+      "end tell",
+    ],
+  };
+}
+
+export function spotifyPauseCommand(): { command: string; args: string[] } {
+  return { command: "osascript", args: ["-e", 'tell application "Spotify" to pause'] };
+}
+
+export function spotifyOutputCommand(): { command: string; args: string[] } {
+  return { command: "system_profiler", args: ["SPAudioDataType"] };
+}
+
 export function localSpotifyApp(env: NodeJS.ProcessEnv, spawnImpl?: SpotifySpawn): SpotifyApp {
+  const spawnCommand = spawnImpl ?? spawnSpotifyCommand;
   return {
     running() {
-      return spotifyAppIsRunning(env, spawnImpl);
+      return spotifyAppIsRunning(env, spawnCommand);
+    },
+    play(target) {
+      return spotifyPlay(env, target, spawnCommand);
+    },
+    reachesRadio() {
+      return spotifyReachesRadio(env, spawnCommand);
+    },
+    pause() {
+      return spotifyPause(env, spawnCommand);
     },
   };
 }
@@ -50,12 +103,96 @@ export async function spotifyAppIsRunning(
   }
 }
 
+export async function spotifyPlay(
+  env: NodeJS.ProcessEnv,
+  target: SpotifyTarget,
+  spawnImpl: SpotifySpawn = spawnSpotifyCommand,
+): Promise<SpotifyPlay | null> {
+  const launch = spotifyPlayCommand(target.uri);
+  if (launch === null) return null;
+  const childEnv = envForLocalModels(env);
+  const secrets = secretValues(env);
+  try {
+    const started = await spawnImpl(launch.command, launch.args, childEnv);
+    if (started.code !== 0 || textContainsSecret(started.stdout, secrets)) return null;
+    const status = await spawnImpl(spotifyStatusCommand().command, spotifyStatusCommand().args, childEnv);
+    const names = playingNames(status, secrets);
+    if (names === null) return null;
+    return { text: "", subject: names };
+  } catch {
+    return null;
+  }
+}
+
+export async function spotifyReachesRadio(
+  env: NodeJS.ProcessEnv,
+  spawnImpl: SpotifySpawn = spawnSpotifyCommand,
+): Promise<boolean> {
+  const childEnv = envForLocalModels(env);
+  const secrets = secretValues(env);
+  try {
+    const status = await spawnImpl(spotifyStatusCommand().command, spotifyStatusCommand().args, childEnv);
+    if (playingNames(status, secrets) === null) return false;
+    const report = await spawnImpl(spotifyOutputCommand().command, spotifyOutputCommand().args, childEnv);
+    if (report.code !== 0 || textContainsSecret(report.stdout, secrets)) return false;
+    const current = defaultOutputDevice(report.stdout);
+    if (current === null) return false;
+    const sink = (env.RADIO_DAYS_RADIO_SINK ?? "").trim();
+    // An unset sink means this Mac's current output is the radio's speaker.
+    if (sink.length === 0) return true;
+    if (textContainsSecret(sink, secrets)) return false;
+    return foldText(current) === foldText(sink);
+  } catch {
+    return false;
+  }
+}
+
+export async function spotifyPause(env: NodeJS.ProcessEnv, spawnImpl: SpotifySpawn = spawnSpotifyCommand): Promise<void> {
+  const launch = spotifyPauseCommand();
+  try {
+    await spawnImpl(launch.command, launch.args, envForLocalModels(env));
+  } catch {
+    return;
+  }
+}
+
+export function defaultOutputDevice(report: string): string | null {
+  let current = "";
+  for (const line of report.split(/\r?\n/)) {
+    const header = /^(\s*)([^:\s].*?):\s*$/.exec(line);
+    if (header !== null) {
+      const name = header[2]?.trim() ?? "";
+      if (name !== "Audio" && name !== "Devices") current = name;
+      continue;
+    }
+    if (/Default Output Device:\s*Yes\b/.test(line) && current.length > 0) return current;
+  }
+  return null;
+}
+
+function playingNames(
+  result: SpotifyCommandResult,
+  secrets: readonly string[],
+): { title: string; artist: string } | null {
+  if (result.code !== 0 || textContainsSecret(result.stdout, secrets)) return null;
+  const parts = result.stdout.trim().split("\u001f");
+  if (parts.length !== 3 || parts[0] !== "playing") return null;
+  return { title: plainText(parts[1] ?? ""), artist: plainText(parts[2] ?? "") };
+}
+
+function stdoutCap(command: string): number {
+  if (command === "system_profiler") return 65_536;
+  if (command === "osascript") return 1_024;
+  return 32;
+}
+
 function spawnSpotifyCommand(
   command: string,
   args: readonly string[],
   env: NodeJS.ProcessEnv,
 ): Promise<SpotifyCommandResult> {
   const childEnv = envForLocalModels(env);
+  const cap = stdoutCap(command);
   return new Promise((resolve) => {
     const stdout: Buffer[] = [];
     let size = 0;
@@ -68,11 +205,11 @@ function spawnSpotifyCommand(
     const child = spawn(command, [...args], {
       stdio: ["ignore", "pipe", "pipe"],
       env: childEnv,
-      timeout: 3_000,
+      timeout: command === "system_profiler" ? 8_000 : 3_000,
     });
     child.stdout?.on("data", (chunk: Buffer) => {
       size += chunk.length;
-      if (size > STDOUT_CAP) {
+      if (size > cap) {
         stdout.length = 0;
         child.kill();
         finish(null);

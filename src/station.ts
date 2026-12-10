@@ -29,6 +29,11 @@ export function stationPlayCommand(url: string): { command: string; args: string
   };
 }
 
+export function stopStationPlayback(): void {
+  current?.kill();
+  current = null;
+}
+
 export function startStationPlayer(url: string, env: NodeJS.ProcessEnv, spawnImpl: StationSpawn = launchStation): boolean {
   if (!stationUrlAllowed(url)) return false;
   const launch = stationPlayCommand(url);
@@ -123,6 +128,10 @@ function playableCandidates(hits: readonly SearchHit[], utterance: string): { ur
     }
   }
   return out;
+}
+
+export function urlsInText(text: string): string[] {
+  return urlsIn(text);
 }
 
 function urlsIn(text: string): string[] {
