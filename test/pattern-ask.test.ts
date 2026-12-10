@@ -649,6 +649,8 @@ test("a database error does not take down the session", { timeout: 5_000 }, asyn
   const profile = createTasteProfile();
   const broken = {
     list: () => profile.list(),
+    cues: () => profile.cues(),
+    tombstones: () => profile.tombstones(),
     add: (input: unknown) => profile.add(input),
     edit: (input: unknown) => profile.edit(input),
     remove: (input: unknown) => profile.remove(input),

@@ -29,6 +29,19 @@ export type TasteProposalCheck = {
   basis: string;
 };
 
+export type TasteCue = {
+  text: string;
+  dimension: TasteDimension;
+  name: string;
+};
+
+export type TasteTombstone = {
+  text: string;
+  basis: string | null;
+  dimension: TasteDimension;
+  label: string | null;
+};
+
 export type ProposalConsideration =
   | { decision: "ask"; text: string; dimension: TasteDimension; label: string | null; subject: string; basis: string }
   | { decision: "skip"; reason: "blocked" | "duplicate" | "invalid" };

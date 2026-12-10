@@ -578,6 +578,12 @@ function statements(lines: { text: string; dimension: TasteDimension; label?: st
     async acceptsProposal() {
       return false;
     },
+    async considerProposal() {
+      return { decision: "skip", reason: "invalid" };
+    },
+    async confirmProposal() {
+      return { ok: false, error: "refused" };
+    },
   };
 }
 
