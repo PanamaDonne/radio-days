@@ -104,13 +104,15 @@ In-flight work decided with this revision: PR #20 (PAN-308) is merged. v1 confor
 
 The Raspberry Pi is out. The radio unit is an ESP32-S3 used as a thin client, with a speaker, a microphone, and buttons. The house backend is a local home server (reference: Mac mini M4, 16 GB). The server is a Mac mini or similar local machine. Requirements and latency measurements are stated against that reference.
 
+The enclosure the user builds first is a BASF CC Recorder 9100, 150×265×65 mm. Parts and the cassette-bay lamp are in [HARDWARE.md](HARDWARE.md).
+
 * Radio budget: at most 500 SEK for one working unit, including microphone and speaker. The local home server is not part of that budget.
 * A cassette-player enclosure is just one possible form.
-* The component list for the radio unit is produced separately. It is not part of this spec.
+* The component list for the radio unit is in HARDWARE.md. Prices and shop links are not repeated in this spec.
 * A desk or bench prototype of the same chip, microphone and a speaker is enough for software milestones until an enclosure is ready.
 * After the wake word, the radio unit streams audio over the local WebSocket to the local home server. Playback is the rule in section 6.
 * The local home server must be on around the clock for scheduled agent jobs. If it is unreachable, the radio says an error out loud.
-* A simple status indicator (listening, thinking, idle) is still desirable. A physical approval button is not required in v1.
+* A lamp in the cassette bay shows what the agent is doing. The lamp states are the rule in HARDWARE.md. A physical approval button is not required in v1.
 
 ATECC608 and locking a memory-database key in a chip on the radio no longer fit a thin client. They are dropped from v1 unless the user brings them back.
 
@@ -241,7 +243,7 @@ A token cap per conversation remains.
 
 ## 11. Plan (milestones, no fixed timeline)
 
-The plan takes the time it takes. Each milestone is done only when its done criterion is met, and the work is covered by unit tests, with CI green. Mounting the radio unit in an enclosure waits for the separate component list and for a set the user has. The provider interface is part of the work from the first milestone, so a local part can be swapped without a rewrite.
+The plan takes the time it takes. Each numbered milestone is done only when its done criterion is met, and the work is covered by unit tests, with CI green. Mounting the radio unit in an enclosure waits for the parts in HARDWARE.md and for a set the user has. The Demo video milestone is a film the user posts, and unit tests do not cover that film. The provider interface is part of the work from the first milestone, so a local part can be swapped without a rewrite.
 
 **Milestone 1: Wake word and voice chat**
 
@@ -266,6 +268,10 @@ The nightly taste job and the watch for new releases and web radio channels run 
 **Milestone 6: Evals, latency and the default stack**
 
 Evals for intent-to-playback, taste recall, invention and deletion, untrusted text, asking before a new pattern is saved (section 6), and privacy leaks (including speech leaving the house). CI runs those evals with mocks. Latency is measured on the radio plus the local home server, not only in CI, against the gate in section 9. The same measurement records whether the local voice chain in section 5 fits in the memory in section 4. Done when CI turns red on a planted failure in the test set, and green again when it is fixed, and when the latency measurement is written down. Covered by unit tests, CI green.
+
+**Milestone: Demo video**
+
+The user builds the radio for himself first, then films a short demo to post on Reddit or X to gauge interest. The demo shows the wake word and asking for music or a tip. It shows asking “What music taste do I have?” and then changing the answer by voice. It shows “play radio” through the tape recorder’s speaker. It shows a lamp in the cassette bay showing what the agent is doing. The lamp states are the rule in HARDWARE.md. Done when that short demo is filmed and posted.
 
 **v2 (after v1):** choosing the wake word from a list in the web admin (PAN-301). A custom wake word (“Kör Radio”) and Swedish as a language option, including KB-Whisper for Swedish speech-to-text, via the swappable providers. Tidal and Apple Music, behind the same playback interface. Explaining a suggestion, and playback that follows the time of day.
 
@@ -331,4 +337,4 @@ One measurement remains, and does not reopen those decisions. It is owned by mil
 
 If the measurement misses the gate, the fallback is the rule in section 9.
 
-The component list for the radio comes separately and is not decided here.
+The component list for the radio is in HARDWARE.md.

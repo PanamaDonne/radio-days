@@ -1,6 +1,10 @@
 # Radio Days
 
-Radio Days is a music taste service: a radio unit plus a taste brain. The radio unit is an ESP32-S3 with a speaker, a microphone, and buttons. A cassette-player enclosure is just one possible form. It talks to a local home server. The spec is [SPEC.md](SPEC.md) (v2.1). v1 is English.
+Radio Days is a music taste service: a radio unit plus a taste brain. The radio unit is an ESP32-S3 with a speaker, a microphone, and buttons. A cassette-player enclosure is just one possible form. The enclosure the user builds first is a BASF CC Recorder 9100, 150×265×65 mm. Parts and the cassette-bay lamp are in [HARDWARE.md](HARDWARE.md). It talks to a local home server. The spec is [SPEC.md](SPEC.md) (v2.1). v1 is English.
+
+## Demo video
+
+The user builds the radio for himself first, then films a short demo to post on Reddit or X to gauge interest. The demo shows the wake word and asking for music or a tip. It shows asking “What music taste do I have?” and then changing the answer by voice. It shows “play radio” through the tape recorder’s speaker. It shows a lamp in the cassette bay showing what the agent is doing. The done criterion is in [SPEC.md](SPEC.md). The lamp states are in [HARDWARE.md](HARDWARE.md).
 
 The taste brain keeps an event log and a taste profile, and it may act on them on its own. A nightly job proposes new taste claims and never changes the user’s own edits. The radio asks before it saves a new pattern. It watches new releases from liked artists and finds web radio channels that fit, only through web search and web radio. The taste brain decides what plays. A playback module decides the source. Details are in [SPEC.md](SPEC.md).
 
