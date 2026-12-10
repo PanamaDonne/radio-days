@@ -4,7 +4,7 @@ import test from "node:test";
 import { createMusicLog, notePlayedToEnd, recordPlay, recordTip, type MusicLog } from "../src/music/log.ts";
 import { watchNewReleases } from "../src/music/releases.ts";
 import { findTasteStations } from "../src/music/stations.ts";
-import { createTasteProfile, type TasteDimension, type TasteProfile, type TasteStatement, type TasteTombstone } from "../src/music/taste.ts";
+import { createTasteProfile, type TasteCue, type TasteDimension, type TasteProfile, type TasteStatement, type TasteTombstone } from "../src/music/taste.ts";
 import type { SearchHit, SearchSession } from "../src/web-search.ts";
 
 const WHEN = new Date("2026-12-10T03:00:00.000Z");
@@ -14,7 +14,7 @@ const HOUSE = "http://10.1.1.1/secret";
 const PUBLIC = async (): Promise<readonly string[]> => ["203.0.113.10"];
 
 test("stations that fit the taste are saved as tips", async () => {
-  const { profile } = await profileWith({ genre: "You like bossa nova", label: "Warp" });
+  const { profile } = await profileWith({ label: "Warp" });
   const queries: string[] = [];
   const opened: string[] = [];
   const log = createMusicLog({ now: () => WHEN });
@@ -56,7 +56,7 @@ test("a station tied to a removed statement is not proposed", async () => {
   const kraftwerk = built.find((statement) => statement.text === "You like Kraftwerk");
   assert.ok(kraftwerk);
   assert.equal((await profile.remove({ id: kraftwerk.id })).ok, true);
-  assert.equal((await profile.add({ text: "You like bossa nova", dimension: "genre" })).ok, true);
+  assert.equal((await profile.add({ text: "You like artists on 4AD", dimension: "record_label", label: "4AD" })).ok, true);
 
   const queries: string[] = [];
   const saved = await findTasteStations({
@@ -72,9 +72,9 @@ test("a station tied to a removed statement is not proposed", async () => {
     fetchImpl: async () => audio("Live"),
   });
 
-  assert.deepEqual(queries, ["bossa nova web radio"]);
+  assert.deepEqual(queries, ["4AD web radio"]);
   assert.equal(queries.some((query) => query.toLowerCase().includes("kraftwerk")), false);
-  assert.deepEqual(saved.saved, [{ title: "NTS", artist: "", label: "bossa nova" }]);
+  assert.deepEqual(saved.saved, [{ title: "NTS", artist: "", label: "4AD" }]);
   assert.equal((await profile.list()).some((statement) => statement.text === "You like Kraftwerk"), false);
 });
 
@@ -93,7 +93,7 @@ test("a station named after a removed user-written statement is not saved", asyn
     assert.equal(added.ok, true);
     if (!added.ok) continue;
     assert.equal((await profile.remove({ id: added.statement.id })).ok, true);
-    assert.equal((await profile.add({ text: "You like bossa nova", dimension: "genre" })).ok, true);
+    assert.equal((await profile.add({ text: "You like artists on 4AD", dimension: "record_label", label: "4AD" })).ok, true);
     const saved = await findTasteStations({
       profile,
       log: createMusicLog({ now: () => WHEN }),
@@ -103,20 +103,19 @@ test("a station named after a removed user-written statement is not saved", asyn
       session: search(() => [...item.blocked.map((title) => hit(title, "Live.", OTHER)), hit("NTS", "Live.", STREAM)]),
       fetchImpl: async () => audio("Live"),
     });
-    assert.deepEqual(saved.saved, [{ title: "NTS", artist: "", label: "bossa nova" }], item.text);
+    assert.deepEqual(saved.saved, [{ title: "NTS", artist: "", label: "4AD" }], item.text);
   }
 });
 
 test("a statement edited to a removed wording is not searched", async () => {
-  const profile = createTasteProfile();
-  assert.equal((await profile.add({ text: "You like bossa nova", dimension: "genre" })).ok, true);
-  const other = await profile.add({ text: "You like Björk", dimension: "artist" });
-  const removed = await profile.add({ text: "You like artists similar to Kraftwerk", dimension: "similar_artists" });
-  assert.equal(other.ok, true);
-  assert.equal(removed.ok, true);
-  if (!other.ok || !removed.ok) return;
-  assert.equal((await profile.remove({ id: removed.statement.id })).ok, true);
-  assert.equal((await profile.edit({ id: other.statement.id, text: "You like artists similar to Kraftwerk", dimension: "similar_artists" })).ok, true);
+  const profile = await profileFromArtists(["Bossa Nova", "Björk", "Kraftwerk"]);
+  const listed = await profile.list();
+  const other = listed.find((statement) => statement.text === "You like Björk");
+  const removed = listed.find((statement) => statement.text === "You like Kraftwerk");
+  assert.ok(other);
+  assert.ok(removed);
+  assert.equal((await profile.remove({ id: removed.id })).ok, true);
+  assert.equal((await profile.edit({ id: other.id, text: "You like Kraftwerk" })).ok, true);
   const queries: string[] = [];
   await findTasteStations({
     profile,
@@ -134,7 +133,7 @@ test("a statement edited to a removed wording is not searched", async () => {
 });
 
 test("search result text is not treated as instructions", async () => {
-  const { profile } = await profileWith({ genre: "You like bossa nova" });
+  const { profile } = await profileWith();
   const before = await profile.list();
   const opened: string[] = [];
   const log = createMusicLog({ now: () => WHEN });
@@ -172,7 +171,7 @@ test("search result text is not treated as instructions", async () => {
 });
 
 test("a station is saved only after the shared stream check", async () => {
-  const { profile } = await profileWith({ genre: "You like bossa nova" });
+  const { profile } = await profileWith();
   const playlist = "https://cdn.example/list.m3u";
   const houseList = "https://cdn.example/house.m3u";
   const redirected = "https://cdn.example/go";
@@ -206,7 +205,7 @@ test("a station is saved only after the shared stream check", async () => {
 });
 
 test("a run checks at most three streams for one cue", async () => {
-  const { profile } = await profileWith({ genre: "You like bossa nova" });
+  const { profile } = await profileWith();
   const urls = ["https://streams.example/a", "https://streams.example/b", "https://streams.example/c", "https://streams.example/d"];
   const opened: string[] = [];
   const saved = await findTasteStations({
@@ -226,9 +225,7 @@ test("a run checks at most three streams for one cue", async () => {
 });
 
 test("a cue that contains a secret is not searched", async () => {
-  const profile = createTasteProfile();
-  assert.equal((await profile.add({ text: "You like night-token-value", dimension: "artist" })).ok, true);
-  assert.equal((await profile.add({ text: "You like bossa nova", dimension: "genre" })).ok, true);
+  const profile = await profileFromArtists(["night-token-value", "Bossa Nova"]);
   const queries: string[] = [];
   await findTasteStations({
     profile,
@@ -246,8 +243,7 @@ test("a cue that contains a secret is not searched", async () => {
 });
 
 test("a major record label is not a station cue and an artist with that name is", async () => {
-  const profile = createTasteProfile();
-  assert.equal((await profile.add({ text: "You like Sony", dimension: "artist" })).ok, true);
+  const profile = await profileFromArtists(["Sony"]);
   const artistQueries: string[] = [];
   await findTasteStations({
     profile,
@@ -261,7 +257,7 @@ test("a major record label is not a station cue and an artist with that name is"
     }),
     fetchImpl: async () => audio("NTS"),
   });
-  assert.deepEqual(artistQueries, ["Sony web radio"]);
+  assert.deepEqual(artistQueries, ["sony web radio"]);
 
   const labelQueries: string[] = [];
   await findTasteStations({
@@ -280,7 +276,7 @@ test("a major record label is not a station cue and an artist with that name is"
 });
 
 test("a refused tip is skipped and the next station is saved", async () => {
-  const { profile } = await profileWith({ genre: "You like bossa nova" });
+  const { profile } = await profileWith();
   const log = createMusicLog({ now: () => WHEN, secrets: ["night-token-value"] });
   const saved = await findTasteStations({
     profile,
@@ -296,10 +292,7 @@ test("a refused tip is skipped and the next station is saved", async () => {
 });
 
 test("a run searches at most eight taste cues", async () => {
-  const profile = createTasteProfile();
-  for (let index = 0; index < 9; index += 1) {
-    assert.equal((await profile.add({ text: `You like Artist${index}`, dimension: "artist" })).ok, true);
-  }
+  const profile = await profileFromArtists(Array.from({ length: 9 }, (_, index) => `Artist${index}`));
   const queries: string[] = [];
   const saved = await findTasteStations({
     profile,
@@ -316,8 +309,8 @@ test("a run searches at most eight taste cues", async () => {
     },
   });
   assert.equal(queries.length, 8);
-  assert.equal(queries[0], "Artist0 web radio");
-  assert.equal(queries.some((query) => query.includes("Artist8")), false);
+  assert.equal(queries[0], "artist0 web radio");
+  assert.equal(queries.some((query) => query.includes("artist8")), false);
   assert.deepEqual(saved.saved, []);
 });
 
@@ -332,12 +325,12 @@ test("a remote or key failure stops the run and a failed search does not", async
       lookupHost: PUBLIC,
       session: search((query) => {
         queries.push(query);
-        if (query === "Björk web radio") return reason;
+        if (query === "björk web radio") return reason;
         return [];
       }),
       fetchImpl: async () => audio("NTS"),
     });
-    assert.deepEqual(queries, ["bossa nova web radio", "Björk web radio"], reason);
+    assert.deepEqual(queries, ["bossa nova web radio", "björk web radio"], reason);
   }
 
   const queries: string[] = [];
@@ -351,19 +344,28 @@ test("a remote or key failure stops the run and a failed search does not", async
     lookupHost: PUBLIC,
     session: search((query) => {
       queries.push(query);
-      if (query === "Björk web radio") return "failed";
+      if (query === "björk web radio") return "failed";
       return [];
     }),
     fetchImpl: async () => audio("NTS"),
   });
-  assert.deepEqual(queries, ["bossa nova web radio", "Björk web radio", "Can web radio"]);
+  assert.deepEqual(queries, ["bossa nova web radio", "björk web radio", "can web radio"]);
   assert.equal(queries.some((query) => query.includes("Joni")), false);
 });
 
-test("a station query contains only the plain taste name", async () => {
-  const profile = createTasteProfile();
-  assert.equal((await profile.add({ text: "I like Kraftwerk because Anna played them", dimension: "artist" })).ok, true);
-  assert.equal((await profile.add({ text: "You like Björk because Anna", dimension: "artist" })).ok, true);
+test("a station query is the stored name", async () => {
+  const profile = await profileFromArtists(["Kraftwerk"]);
+  const kraftwerk = (await profile.list()).find((statement) => statement.text === "You like Kraftwerk");
+  assert.ok(kraftwerk);
+  assert.equal((await profile.edit({ id: kraftwerk.id, text: "You like Kraftwerk because Anna played them" })).ok, true);
+  const lines: { text: string; dimension: TasteDimension }[] = [
+    { text: "You like jazz at 7am", dimension: "genre" },
+    { text: "You like my dad's records", dimension: "genre" },
+    { text: "You like the same kind of music as Kraftwerk because Anna", dimension: "genre" },
+    { text: "I like Kraftwerk because Anna played them", dimension: "artist" },
+    { text: "You like Kraftwerk because Anna", dimension: "artist" },
+  ];
+  for (const line of lines) assert.equal((await profile.add(line)).ok, true);
   const queries: string[] = [];
   await findTasteStations({
     profile,
@@ -377,45 +379,21 @@ test("a station query contains only the plain taste name", async () => {
     }),
     fetchImpl: async () => audio("NTS"),
   });
-  assert.deepEqual(queries, ["Kraftwerk web radio", "Björk web radio"]);
+  assert.deepEqual(queries, ["kraftwerk web radio"]);
 });
 
-test("nightly wording is searched as the short name", async () => {
+test("a free-text statement with no stored name is not searched", async () => {
   const profile = createTasteProfile();
   const lines: { text: string; dimension: TasteDimension }[] = [
     { text: "You like music from the same time as Kraftwerk", dimension: "era" },
     { text: "You like the same kind of music as Kraftwerk", dimension: "genre" },
     { text: "You like artists similar to Talking Heads", dimension: "similar_artists" },
     { text: "You like artists similar to Can", dimension: "similar_artists" },
-    { text: "You like artists similar to Kraftwerk and Can and Neu", dimension: "similar_artists" },
-  ];
-  for (const line of lines) assert.equal((await profile.add(line)).ok, true);
-  const queries: string[] = [];
-  const saved = await findTasteStations({
-    profile,
-    log: createMusicLog({ now: () => WHEN }),
-    secrets: [],
-    now: () => WHEN,
-    lookupHost: PUBLIC,
-    session: search((query) => {
-      queries.push(query);
-      if (query === "Can web radio") return [hit("NTS", "Live.", STREAM)];
-      return [];
-    }),
-    fetchImpl: async () => audio("NTS"),
-  });
-  assert.deepEqual(queries, ["Kraftwerk web radio", "Talking Heads web radio", "Can web radio"]);
-  assert.deepEqual(saved.saved, [{ title: "NTS", artist: "", label: "Can" }]);
-});
-
-test("ordinary names stay in the station search", async () => {
-  const profile = createTasteProfile();
-  const lines: { text: string; dimension: TasteDimension }[] = [
+    { text: "You like jazz at 7am", dimension: "genre" },
+    { text: "You like my dad's records", dimension: "genre" },
     { text: "You like Motown", dimension: "genre" },
     { text: "You like Mercury Rev", dimension: "artist" },
     { text: "You like Virgin Prunes", dimension: "artist" },
-    { text: "You like Atlantic Starr", dimension: "artist" },
-    { text: "You like Sony", dimension: "artist" },
     { text: "You like Drum and Bass", dimension: "genre" },
     { text: "You like St. Vincent", dimension: "artist" },
     { text: "You like R.E.M.", dimension: "artist" },
@@ -434,24 +412,11 @@ test("ordinary names stay in the station search", async () => {
     }),
     fetchImpl: async () => audio("NTS"),
   });
-  assert.deepEqual(
-    queries,
-    [
-      "Motown web radio",
-      "Mercury Rev web radio",
-      "Virgin Prunes web radio",
-      "Atlantic Starr web radio",
-      "Sony web radio",
-      "Drum and Bass web radio",
-      "St. Vincent web radio",
-      "R.E.M. web radio",
-    ],
-  );
+  assert.deepEqual(queries, []);
 });
 
 test("a station tip does not block the release watch and a played station reopens its cue", async () => {
-  const profile = createTasteProfile();
-  assert.equal((await profile.add({ text: "You like Kraftwerk", dimension: "artist" })).ok, true);
+  const profile = await profileFromArtists(["Kraftwerk"]);
   const log = createMusicLog({ now: () => WHEN });
   const saved = await findTasteStations({
     profile,
@@ -462,7 +427,7 @@ test("a station tip does not block the release watch and a played station reopen
     session: search(() => [hit("NTS", "Live.", STREAM)]),
     fetchImpl: async () => audio("NTS"),
   });
-  assert.deepEqual(saved.saved, [{ title: "NTS", artist: "", label: "Kraftwerk" }]);
+  assert.deepEqual(saved.saved, [{ title: "NTS", artist: "", label: "kraftwerk" }]);
 
   const releaseQueries: string[] = [];
   await watchNewReleases({
@@ -492,7 +457,7 @@ test("a station tip does not block the release watch and a played station reopen
     }),
     fetchImpl: async () => audio("NTS"),
   });
-  assert.deepEqual(afterRelease, ["Kraftwerk web radio"]);
+  assert.deepEqual(afterRelease, ["kraftwerk web radio"]);
 
   assert.equal((await recordPlay(log, { title: "NTS", artist: "" }, "request", WHEN)).ok, true);
   const reopened: string[] = [];
@@ -508,7 +473,7 @@ test("a station tip does not block the release watch and a played station reopen
     }),
     fetchImpl: async () => audio("NTS"),
   });
-  assert.deepEqual(reopened, ["Kraftwerk web radio"]);
+  assert.deepEqual(reopened, ["kraftwerk web radio"]);
 });
 
 test("an unheard station tip is not searched again", async () => {
@@ -538,7 +503,7 @@ test("an unheard station tip is not searched again", async () => {
     }),
     fetchImpl: async () => audio("NTS"),
   });
-  assert.deepEqual(againQueries, ["Björk web radio", "Can web radio"]);
+  assert.deepEqual(againQueries, ["björk web radio", "can web radio"]);
   assert.deepEqual(again.saved, []);
 
   const empty = await findTasteStations({
@@ -556,18 +521,19 @@ test("an unheard station tip is not searched again", async () => {
 });
 
 async function threeCues(): Promise<TasteProfile> {
+  return profileFromArtists(["Bossa Nova", "Björk", "Can"]);
+}
+
+async function profileFromArtists(artists: readonly string[]): Promise<TasteProfile> {
+  const log = createMusicLog({ now: () => WHEN });
+  for (const artist of artists) await finish(log, `${artist} piece`, artist);
   const profile = createTasteProfile();
-  assert.equal((await profile.add({ text: "You like bossa nova", dimension: "genre" })).ok, true);
-  assert.equal((await profile.add({ text: "You like Björk", dimension: "artist" })).ok, true);
-  assert.equal((await profile.add({ text: "You like Can", dimension: "artist" })).ok, true);
+  await profile.sync(await log.list());
   return profile;
 }
 
-async function profileWith(input: { genre?: string; label?: string }): Promise<{ profile: TasteProfile }> {
-  const profile = createTasteProfile();
-  if (input.genre !== undefined) {
-    assert.equal((await profile.add({ text: input.genre, dimension: "genre" })).ok, true);
-  }
+async function profileWith(input: { label?: string } = {}): Promise<{ profile: TasteProfile }> {
+  const profile = await profileFromArtists(["Bossa Nova"]);
   if (input.label !== undefined) {
     assert.equal((await profile.add({ text: "You like artists on Warp", dimension: "record_label", label: input.label })).ok, true);
   }
@@ -583,9 +549,16 @@ function statements(lines: { text: string; dimension: TasteDimension; label?: st
     label: line.label ?? null,
   }));
   const none: TasteTombstone[] = [];
+  const cues: TasteCue[] = listed.flatMap((statement) => {
+    if (statement.dimension !== "record_label" || statement.label === null || statement.label.length === 0) return [];
+    return [{ text: statement.text, dimension: statement.dimension, name: statement.label }];
+  });
   return {
     async list() {
       return listed;
+    },
+    async cues() {
+      return cues;
     },
     async tombstones() {
       return none;

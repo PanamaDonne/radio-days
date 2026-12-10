@@ -7,14 +7,12 @@ import {
   cleanTasteText,
   majorRecordLabel,
   tasteBasis,
-  tasteSubject,
   tasteSubjects,
+  type TasteCue,
   type TasteProfile,
-  type TasteStatement,
   type TasteTombstone,
 } from "./taste.ts";
 
-const MAX_CUE_WORDS = 4;
 const MAX_NAME_WORDS = 8;
 const MAX_LABEL = 80;
 const MAX_SEARCHES = 8;
@@ -36,7 +34,7 @@ export async function findTasteStations(input: {
   const saved: MusicSubject[] = [];
   const known = await input.log.list();
   let searches = 0;
-  for (const cue of cuesFrom(await input.profile.list(), input.secrets, tombstones)) {
+  for (const cue of cuesFrom(await input.profile.cues(), input.secrets, tombstones)) {
     if (searches >= MAX_SEARCHES) break;
     if (hasOpenTip(known, cue)) continue;
     searches += 1;
@@ -53,40 +51,25 @@ export async function findTasteStations(input: {
   return { saved };
 }
 
-function cuesFrom(
-  statements: readonly TasteStatement[],
-  secrets: readonly string[],
-  tombstones: readonly TasteTombstone[],
-): string[] {
-  const cues: string[] = [];
+function cuesFrom(cues: readonly TasteCue[], secrets: readonly string[], tombstones: readonly TasteTombstone[]): string[] {
+  const chosen: string[] = [];
   const seen = new Set<string>();
-  for (const statement of statements) {
-    const cue = cueFrom(statement, secrets);
-    if (cue === null || cueRemoved(tombstones, statement, cue)) continue;
-    const key = foldText(cue);
+  for (const cue of cues) {
+    const name = searchableName(cue, secrets);
+    if (name === null || cueRemoved(tombstones, cue, name)) continue;
+    const key = foldText(name);
     if (seen.has(key)) continue;
     seen.add(key);
-    cues.push(cue);
+    chosen.push(name);
   }
-  return cues;
+  return chosen;
 }
 
-function cueFrom(statement: TasteStatement, secrets: readonly string[]): string | null {
-  const named = tasteSubject(statement);
-  if (named === null) return null;
-  const cleaned = cleanTasteText(named, secrets);
+function searchableName(cue: TasteCue, secrets: readonly string[]): string | null {
+  const cleaned = cleanTasteText(cue.name, secrets);
   if (cleaned === null || isInstruction(cleaned)) return null;
-  if (statement.dimension === "record_label" && majorRecordLabel(cleaned)) return null;
-  const words = cleaned.split(" ");
-  if (words.length === 0 || words.length > MAX_CUE_WORDS || !words.every(isCueWord)) return null;
+  if (cue.dimension === "record_label" && majorRecordLabel(cleaned)) return null;
   return cleaned;
-}
-
-function isCueWord(word: string): boolean {
-  if (word === "&" || foldText(word) === "and") return true;
-  if (/^(?:or|not)$/i.test(word)) return false;
-  if (word.includes(":") || word.includes("\"")) return false;
-  return /^[\p{L}\p{N}]+(?:['’.\-/][\p{L}\p{N}]+)*\.?$/u.test(word);
 }
 
 async function firstStation(
@@ -137,9 +120,9 @@ async function openStream(url: string, fetchImpl: FetchImpl, lookupHost: Station
   return checkPlayableStream(url, fetchImpl, lookupHost);
 }
 
-function cueRemoved(tombstones: readonly TasteTombstone[], statement: TasteStatement, cue: string): boolean {
+function cueRemoved(tombstones: readonly TasteTombstone[], cue: TasteCue, name: string): boolean {
   const claims = tombstones.map((item) => ({ text: item.text, basis: item.basis, dismissed: true as const }));
-  return blocked(claims, { basis: tasteBasis(statement.dimension, cue), text: statement.text });
+  return blocked(claims, { basis: tasteBasis(cue.dimension, name), text: cue.text });
 }
 
 function tiedToRemoved(tombstones: readonly TasteTombstone[], name: string): boolean {

@@ -36,8 +36,15 @@ export type TasteTombstone = {
   label: string | null;
 };
 
+export type TasteCue = {
+  text: string;
+  dimension: TasteDimension;
+  name: string;
+};
+
 export type TasteProfile = {
   list(): Promise<TasteStatement[]>;
+  cues(): Promise<TasteCue[]>;
   tombstones(): Promise<TasteTombstone[]>;
   add(input: unknown): Promise<TasteWriteResult>;
   edit(input: unknown): Promise<TasteWriteResult>;
@@ -145,6 +152,9 @@ export function createTasteProfile(options: TasteProfileOptions = {}): TasteProf
     async list() {
       return visible(book.claims);
     },
+    async cues() {
+      return cueList(book.claims);
+    },
     async tombstones() {
       return tombstoneList(book.claims);
     },
@@ -212,6 +222,9 @@ export function createPostgresTasteProfile(query: SqlQuery, key: Buffer, options
   return {
     async list() {
       return visible((await load()).claims);
+    },
+    async cues() {
+      return cueList((await load()).claims);
     },
     async tombstones() {
       return tombstoneList((await load()).claims);
@@ -630,6 +643,30 @@ function rejectRemove(book: Book): Applied<TasteRemoveResult> {
 
 function visible(claims: readonly StoredClaim[]): TasteStatement[] {
   return claims.filter((claim) => !claim.dismissed).sort(bySeq).map(copyStatement);
+}
+
+function cueList(claims: readonly StoredClaim[]): TasteCue[] {
+  const cues: TasteCue[] = [];
+  for (const claim of claims.filter((claim) => !claim.dismissed).sort(bySeq)) {
+    const name = storedCueName(claim);
+    if (name === null) continue;
+    cues.push({ text: claim.text, dimension: claim.dimension, name });
+  }
+  return cues;
+}
+
+function storedCueName(claim: StoredClaim): string | null {
+  if (claim.dimension === "record_label") {
+    const label = claim.label?.trim() ?? "";
+    return label.length > 0 ? label : null;
+  }
+  const basis = readTasteBasis(claim.basis);
+  if (basis === null) return null;
+  const prefix = basisPrefix(claim.dimension);
+  if (!basis.startsWith(prefix)) return null;
+  const name = basis.slice(prefix.length).trim();
+  if (name.length < 2) return null;
+  return name;
 }
 
 function tombstoneList(claims: readonly StoredClaim[]): TasteTombstone[] {
