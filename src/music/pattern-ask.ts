@@ -58,14 +58,18 @@ export async function commitPatternAnswer(
 ): Promise<PatternAskResult> {
   if (transcript === null || transcript.trim().length === 0) return { outcome: "unsaved", reason: "silent" };
   if (!isClearYes(transcript)) return { outcome: "unsaved", reason: "declined" };
-  const statement =
-    considered.label === null
-      ? { text: considered.text, dimension: considered.dimension }
-      : { text: considered.text, dimension: considered.dimension, label: considered.label };
+  const proposal = {
+    text: considered.text,
+    dimension: considered.dimension,
+    label: considered.label,
+    basis: considered.basis,
+  };
   try {
-    const saved = await profile.add(statement);
-    if (!saved.ok) return { outcome: "unsaved", reason: "invalid" };
-    return { outcome: "saved", statement: saved.statement };
+    const saved = await profile.confirmProposal(proposal);
+    if (saved.ok) return { outcome: "saved", statement: saved.statement };
+    const again = await profile.considerProposal(proposal);
+    if (again.decision === "skip") return { outcome: "unsaved", reason: again.reason };
+    return { outcome: "unsaved", reason: "invalid" };
   } catch {
     return { outcome: "unsaved", reason: "invalid" };
   }
@@ -112,9 +116,13 @@ function hearWithin(hear: (timeoutMs: number) => Promise<string | null>, timeout
       resolve(value);
     };
     const timer = setTimeout(() => finish(null), timeoutMs);
-    hear(timeoutMs).then(
-      (value) => finish(typeof value === "string" ? value : null),
-      () => finish(null),
-    );
+    try {
+      hear(timeoutMs).then(
+        (value) => finish(typeof value === "string" ? value : null),
+        () => finish(null),
+      );
+    } catch {
+      finish(null);
+    }
   });
 }

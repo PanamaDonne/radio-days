@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 
 import { WebSocketServer, WebSocket as HouseSocket } from "ws";
@@ -91,10 +91,13 @@ export function decodeDeviceFrame(raw: string): DeviceFrame | null {
     return null;
   }
   if (typeof parsed !== "object" || parsed === null || !("type" in parsed)) return null;
+  const answerId = readAnswerId(parsed);
+  if (answerId === null) return null;
   const type = parsed.type;
-  if (type === "end" || type === "cancel") return { type };
+  if (type === "ready") return answerId === undefined ? null : { type, answerId };
+  if (type === "end" || type === "cancel") return answerId === undefined ? { type } : { type, answerId };
   if (type === "audio" && "pcmBase64" in parsed && typeof parsed.pcmBase64 === "string") {
-    return { type: "audio", pcmBase64: parsed.pcmBase64 };
+    return answerId === undefined ? { type, pcmBase64: parsed.pcmBase64 } : { type, pcmBase64: parsed.pcmBase64, answerId };
   }
   return null;
 }
@@ -108,7 +111,11 @@ export function decodeServerFrame(raw: string): ServerFrame | null {
   }
   if (typeof parsed !== "object" || parsed === null || !("type" in parsed)) return null;
   const type = parsed.type;
-  if (type === "listening") return { type: "listening" };
+  if (type === "listening") {
+    const answerId = readAnswerId(parsed);
+    if (answerId === null) return null;
+    return answerId === undefined ? { type: "listening" } : { type: "listening", answerId };
+  }
   if (type === "error" && "code" in parsed && parsed.code === "failed") return { type: "error", code: "failed" };
   if (type === "done" && "latencyMs" in parsed) {
     const latencyMs = parsed.latencyMs;
@@ -152,6 +159,7 @@ type SessionItem =
   | { kind: "ended" };
 
 type LiveAnswer = {
+  id: string;
   token: object;
   timer: ReturnType<typeof setTimeout>;
   considered: Extract<Awaited<ReturnType<TasteProfile["considerProposal"]>>, { decision: "ask" }>;
@@ -181,6 +189,8 @@ export async function acceptHouseSession(input: {
   let usedTokens = input.usedTokens ?? 0;
   let armed = false;
   let armedAt: number | null = null;
+  let stationOn = false;
+  let suppressId: string | null = null;
 
   const reset = (): void => {
     pending = [];
@@ -221,6 +231,9 @@ export async function acceptHouseSession(input: {
       });
       if (answered.stationUrl !== undefined && stationUrlAllowed(answered.stationUrl)) {
         input.send({ type: "station", url: answered.stationUrl });
+        stationOn = true;
+      } else {
+        stationOn = false;
       }
       input.send({ type: "done", latencyMs: answered.latencyMs });
       if (answered.latencyMs !== null) input.onLatency?.(answered.latencyMs);
@@ -240,13 +253,14 @@ export async function acceptHouseSession(input: {
   const profile = input.profile ?? null;
   const answerTimeoutMs = input.answerTimeoutMs ?? PATTERN_ANSWER_TIMEOUT_MS;
 
-  const idle = (): boolean => answering === null && !armed && pendingBytes === 0;
+  const canAsk = (): boolean => answering === null && !armed && pendingBytes === 0 && !stationOn && suppressId === null;
 
   const finishAnswer = async (transcript: string | null): Promise<void> => {
     if (answering === null || profile === null) return;
     const current = answering;
     answering = null;
     clearTimeout(current.timer);
+    suppressId = current.id;
     input.send({ type: "done", latencyMs: null });
     current.offer.settle(await commitPatternAnswer(profile, current.considered, transcript));
   };
@@ -260,6 +274,8 @@ export async function acceptHouseSession(input: {
     const frame = decodeDeviceFrame(raw);
     if (frame === null || answering === null) return;
     switch (frame.type) {
+      case "ready":
+        return;
       case "cancel":
         await finishAnswer(null);
         return;
@@ -294,45 +310,94 @@ export async function acceptHouseSession(input: {
     }
   };
 
+  const absorb = async (): Promise<boolean> => {
+    // The microphone pump yields twice before a frame sits in the inbox.
+    await Promise.resolve();
+    await Promise.resolve();
+    const queued = inbox.pullReady();
+    const devices: string[] = [];
+    for (const item of queued) {
+      if (item.kind === "device") devices.push(item.raw);
+      else if (item.kind === "offer") held.push(item.offer);
+      else if (item.kind === "timeout") inbox.push(item);
+      else ending = true;
+    }
+    if (devices.length === 0) return false;
+    for (const raw of devices) {
+      permit.push(true);
+      await routeDevice(raw);
+    }
+    return true;
+  };
+
   const beginOffer = async (offer: PatternOffer): Promise<void> => {
-    if (profile === null) {
-      offer.settle({ outcome: "unsaved", reason: "invalid" });
-      return;
-    }
-    const prepared = await preparePatternAsk({ proposal: offer.proposal, profile, policy: input.policy ?? openUnpromptedSpeech() });
-    if (!prepared.ready) {
-      offer.settle(prepared.result);
-      return;
-    }
-    let audio: { pcm: Buffer; sampleRateHz: number };
+    let settled = false;
+    const settle = (result: PatternAskResult): void => {
+      if (settled) return;
+      settled = true;
+      offer.settle(result);
+    };
     try {
-      audio = await input.speak(prepared.question);
+      if (profile === null) {
+        settle({ outcome: "unsaved", reason: "invalid" });
+        return;
+      }
+      let prepared: Awaited<ReturnType<typeof preparePatternAsk>>;
+      try {
+        prepared = await preparePatternAsk({
+          proposal: offer.proposal,
+          profile,
+          policy: input.policy ?? openUnpromptedSpeech(),
+        });
+      } catch {
+        settle({ outcome: "unsaved", reason: "invalid" });
+        return;
+      }
+      const spokeFirst = await absorb();
+      if (ending) {
+        settle({ outcome: "unsaved", reason: "silent" });
+        return;
+      }
+      if (!prepared.ready) {
+        settle(prepared.result);
+        return;
+      }
+      if (spokeFirst || !canAsk()) {
+        held.unshift(offer);
+        return;
+      }
+      let audio: { pcm: Buffer; sampleRateHz: number };
+      try {
+        audio = await input.speak(prepared.question);
+      } catch {
+        settle({ outcome: "unsaved", reason: "silent" });
+        return;
+      }
+      const spokeDuring = await absorb();
+      if (ending) {
+        settle({ outcome: "unsaved", reason: "silent" });
+        return;
+      }
+      if (spokeDuring || !canAsk()) {
+        held.unshift(offer);
+        return;
+      }
+      const id = `pattern-${randomUUID()}`;
+      input.send({ type: "speech", pcmBase64: audio.pcm.toString("base64"), sampleRateHz: audio.sampleRateHz });
+      input.send({ type: "listening", answerId: id });
+      const token = {};
+      const timer = setTimeout(() => {
+        inbox.push({ kind: "timeout", token });
+      }, playbackDelayMs(audio) + answerTimeoutMs);
+      answering = { id, token, timer, considered: prepared.considered, offer, chunks: [], bytes: 0 };
+      settled = true;
     } catch {
-      offer.settle({ outcome: "unsaved", reason: "silent" });
-      return;
+      settle({ outcome: "unsaved", reason: "invalid" });
     }
-    for (const queued of inbox.pullReady()) {
-      if (queued.kind === "device") permit.push(true);
-      else if (queued.kind === "offer") held.push(queued.offer);
-      else if (queued.kind === "timeout") inbox.push(queued);
-      else if (queued.kind === "ended") ending = true;
-    }
-    input.send({ type: "speech", pcmBase64: audio.pcm.toString("base64"), sampleRateHz: audio.sampleRateHz });
-    input.send({ type: "listening" });
-    if (ending) {
-      input.send({ type: "done", latencyMs: null });
-      offer.settle({ outcome: "unsaved", reason: "silent" });
-      return;
-    }
-    const token = {};
-    const timer = setTimeout(() => {
-      inbox.push({ kind: "timeout", token });
-    }, answerTimeoutMs);
-    answering = { token, timer, considered: prepared.considered, offer, chunks: [], bytes: 0 };
   };
 
   const drain = async (): Promise<void> => {
-    while (idle() && !ending && held.length > 0) {
+    while (canAsk() && !ending && held.length > 0) {
       const offer = held.shift();
       if (offer === undefined) return;
       await beginOffer(offer);
@@ -341,7 +406,7 @@ export async function acceptHouseSession(input: {
 
   const handleDevice = async (raw: string): Promise<void> => {
     const frame = decodeDeviceFrame(raw);
-    if (frame === null) return;
+    if (frame === null || frame.type === "ready") return;
     if (frame.type === "cancel") {
       reset();
       return;
@@ -401,34 +466,73 @@ export async function acceptHouseSession(input: {
     })();
   }
 
+  const routeDevice = async (raw: string): Promise<void> => {
+    const frame = decodeDeviceFrame(raw);
+    if (frame === null) return;
+    if (frame.type === "ready") {
+      if (suppressId !== null && frame.answerId === suppressId) suppressId = null;
+      return;
+    }
+    if (suppressId !== null) return;
+    if (frame.answerId !== undefined) {
+      if (answering !== null && frame.answerId === answering.id) await takeAnswer(raw);
+      return;
+    }
+    if (answering !== null) return;
+    await handleDevice(raw);
+  };
+
+  const stop = (): void => {
+    ending = true;
+    if (answering !== null) {
+      clearTimeout(answering.timer);
+      const current = answering;
+      answering = null;
+      current.offer.settle({ outcome: "unsaved", reason: "silent" });
+    }
+    suppressId = null;
+    for (const offer of held) offer.settle({ outcome: "unsaved", reason: "silent" });
+    held.length = 0;
+    for (const queued of inbox.pullReady()) {
+      if (queued.kind === "offer") queued.offer.settle({ outcome: "unsaved", reason: "silent" });
+    }
+  };
+
   for (;;) {
     const next = await inbox.next();
     if (next.done === true) return;
     const item = next.value;
     if (item.kind === "ended") {
-      ending = true;
-      if (answering !== null) await finishAnswer(null);
-      for (const offer of held) offer.settle({ outcome: "unsaved", reason: "silent" });
-      for (const queued of inbox.pullReady()) {
-        if (queued.kind === "offer") queued.offer.settle({ outcome: "unsaved", reason: "silent" });
-      }
+      stop();
       return;
     }
     if (item.kind === "timeout") {
       await finishTimedOut(item.token);
       await drain();
+      if (ending) {
+        stop();
+        return;
+      }
       continue;
     }
     if (item.kind === "offer") {
-      if (!idle()) held.push(item.offer);
+      if (!canAsk()) held.push(item.offer);
       else await beginOffer(item.offer);
+      await drain();
+      if (ending) {
+        stop();
+        return;
+      }
       continue;
     }
     if (item.kind === "device") {
-      if (answering !== null) await takeAnswer(item.raw);
-      else await handleDevice(item.raw);
+      await routeDevice(item.raw);
       permit.push(true);
       await drain();
+      if (ending) {
+        stop();
+        return;
+      }
       continue;
     }
     const unreachable: never = item;
@@ -473,7 +577,7 @@ export async function startHouseServer(input: {
   if (address === null || typeof address === "string") throw new Error(EN.failed);
   const url = `ws://${urlHost}:${address.port}`;
 
-  const sessions: { offers: AsyncQueue<PatternOffer>; open: boolean }[] = [];
+  const sessions: { offers: AsyncQueue<PatternOffer>; open: boolean; radio: boolean }[] = [];
 
   server.on("connection", (socket, request: IncomingMessage) => {
     if (
@@ -490,7 +594,9 @@ export async function startHouseServer(input: {
     }
     const incoming = new AsyncQueue<string>();
     const offers = new AsyncQueue<PatternOffer>();
-    const session = { offers, open: true };
+    const presented = request.headers["x-radio-days-key"];
+    const radio = typeof presented === "string" && acceptsPresentedKey(presented, input.pairingKey, currentPairingHash(input));
+    const session = { offers, open: true, radio };
     sessions.push(session);
     const closeSession = (): void => {
       session.open = false;
@@ -524,7 +630,7 @@ export async function startHouseServer(input: {
   return {
     url,
     offerPattern: (proposal) => {
-      const session = latestOpen(sessions);
+      const session = latestRadio(sessions);
       if (session === undefined) return Promise.resolve({ outcome: "unsaved", reason: "silent" });
       if (input.profile == null) return Promise.resolve({ outcome: "unsaved", reason: "invalid" });
       return new Promise((resolve) => {
@@ -546,12 +652,26 @@ export async function startHouseServer(input: {
   };
 }
 
-function latestOpen(sessions: readonly { offers: AsyncQueue<PatternOffer>; open: boolean }[]): { offers: AsyncQueue<PatternOffer>; open: boolean } | undefined {
+function latestRadio(
+  sessions: readonly { offers: AsyncQueue<PatternOffer>; open: boolean; radio: boolean }[],
+): { offers: AsyncQueue<PatternOffer>; open: boolean; radio: boolean } | undefined {
   for (let index = sessions.length - 1; index >= 0; index -= 1) {
     const session = sessions[index];
-    if (session !== undefined && session.open) return session;
+    if (session !== undefined && session.open && session.radio) return session;
   }
   return undefined;
+}
+
+function playbackDelayMs(audio: { pcm: Buffer; sampleRateHz: number }): number {
+  if (!Number.isFinite(audio.sampleRateHz) || audio.sampleRateHz <= 0) return 0;
+  return Math.ceil((audio.pcm.length / (audio.sampleRateHz * 2)) * 1000);
+}
+
+function readAnswerId(record: object): string | undefined | null {
+  if (!("answerId" in record)) return undefined;
+  const value = (record as { answerId?: unknown }).answerId;
+  if (typeof value !== "string" || !/^pattern-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)) return null;
+  return value;
 }
 
 export function connectLocalHouse(url: string, pairingKey = ""): Promise<HouseSocket> {

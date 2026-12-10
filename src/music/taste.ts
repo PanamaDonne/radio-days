@@ -24,7 +24,7 @@ export type TasteWriteResult = { ok: true; statement: TasteStatement } | { ok: f
 export type TasteRemoveResult = { ok: true } | { ok: false; error: string };
 
 export type ProposalConsideration =
-  | { decision: "ask"; text: string; dimension: TasteDimension; label: string | null; subject: string }
+  | { decision: "ask"; text: string; dimension: TasteDimension; label: string | null; subject: string; basis: string }
   | { decision: "skip"; reason: "blocked" | "duplicate" | "invalid" };
 
 export type TasteProfile = {
@@ -34,6 +34,7 @@ export type TasteProfile = {
   remove(input: unknown): Promise<TasteRemoveResult>;
   sync(events: readonly MusicEvent[]): Promise<TasteStatement[]>;
   considerProposal(input: unknown): Promise<ProposalConsideration>;
+  confirmProposal(input: unknown): Promise<TasteWriteResult>;
 };
 
 export type TasteProfileOptions = {
@@ -157,6 +158,11 @@ export function createTasteProfile(options: TasteProfileOptions = {}): TasteProf
     async considerProposal(input) {
       return consider(book, input, secrets);
     },
+    async confirmProposal(input) {
+      const applied = applyConfirm(book, input, secrets, nextId);
+      book = applied.book;
+      return applied.result;
+    },
   };
 }
 
@@ -226,6 +232,12 @@ export function createPostgresTasteProfile(query: SqlQuery, key: Buffer, options
     },
     async considerProposal(input) {
       return consider(await load(), input, secrets);
+    },
+    async confirmProposal(input) {
+      const before = await load();
+      const applied = applyConfirm(before, input, secrets, nextId);
+      await persist(before, applied.book);
+      return applied.result;
     },
   };
 }
@@ -376,9 +388,43 @@ function consider(book: Book, input: unknown, secrets: readonly string[]): Propo
   if (taken(book.claims, draft.text) || book.claims.some((claim) => !claim.dismissed && claim.basis === basis)) {
     return skipProposal("duplicate");
   }
+  if (activeCount(book.claims) >= MAX_STATEMENTS) return skipProposal("invalid");
   const subject = patternSubject(draft.text);
   if (subject === null) return skipProposal("invalid");
-  return { decision: "ask", text: draft.text, dimension: draft.dimension, label: draft.label, subject };
+  return { decision: "ask", text: draft.text, dimension: draft.dimension, label: draft.label, subject, basis };
+}
+
+const CONFIRM_KEYS = ["text", "dimension", "label", "basis"] as const;
+
+function applyConfirm(book: Book, input: unknown, secrets: readonly string[], nextId: () => string): Applied<TasteWriteResult> {
+  if (!isRecord(input) || !exactKeys(input, CONFIRM_KEYS)) return rejectWrite(book);
+  const draft = readAdd(
+    input.label === null
+      ? { text: input.text, dimension: input.dimension }
+      : { text: input.text, dimension: input.dimension, label: input.label },
+    secrets,
+  );
+  const basis = typeof input.basis === "string" ? readProposalBasis(input.basis, secrets) : null;
+  if (draft === null || basis === null || !basis.startsWith(basisPrefix(draft.dimension))) return rejectWrite(book);
+  if (blocked(book.claims, { text: draft.text, basis })) return rejectWrite(book);
+  if (taken(book.claims, draft.text) || book.claims.some((claim) => !claim.dismissed && claim.basis === basis)) {
+    return rejectWrite(book);
+  }
+  if (activeCount(book.claims) >= MAX_STATEMENTS) return rejectWrite(book);
+  const claim: StoredClaim = {
+    seq: book.seq + 1,
+    id: nextId(),
+    text: draft.text,
+    source: "user",
+    dimension: draft.dimension,
+    label: draft.label,
+    basis,
+    dismissed: false,
+  };
+  return {
+    book: { seq: claim.seq, claims: [...book.claims, claim] },
+    result: { ok: true, statement: copyStatement(claim) },
+  };
 }
 
 function skipProposal(reason: "blocked" | "duplicate" | "invalid"): ProposalConsideration {

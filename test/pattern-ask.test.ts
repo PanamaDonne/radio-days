@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { WebSocket } from "ws";
+
 import { AsyncQueue } from "../src/async-queue.ts";
+import { runDeviceLoop, type ServerFrame } from "../src/device-loop.ts";
 import { acceptHouseSession, connectLocalHouse, startHouseServer } from "../src/house-server.ts";
 import { patternQuestion } from "../src/messages.ts";
 import type { MusicEvent } from "../src/music/log.ts";
@@ -46,6 +49,17 @@ function tone(seconds: number): Buffer {
 
 function audioFrame(pcm: Buffer): string {
   return JSON.stringify({ type: "audio", pcmBase64: pcm.toString("base64") });
+}
+
+function stamp(raw: string, answerId: string): string {
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  return JSON.stringify({ ...parsed, answerId });
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 const END = JSON.stringify({ type: "end" });
@@ -278,10 +292,10 @@ test("a record-label pattern is saved only with its indie label, and only after 
   assert.equal(saved.spoken[0], "I notice you've liked a lot of artists on Kling Klang lately. Shall I add that?");
 });
 
-test("the house session asks through the radio and saves only a clear yes", async () => {
+test("the house session asks through the radio and saves only a clear yes", { timeout: 5_000 }, async () => {
   const profile = createTasteProfile();
   const device = new AsyncQueue<string>();
-  const frames: { type: string; pcmBase64?: string; sampleRateHz?: number }[] = [];
+  const frames: { type: string; pcmBase64?: string; sampleRateHz?: number; answerId?: string }[] = [];
   let chats = 0;
   const asked = deferred<void>();
   const saved = deferred<PatternAskResult>();
@@ -309,8 +323,9 @@ test("the house session asks through the radio and saves only a clear yes", asyn
   assert.equal(frames[0]?.pcmBase64, Buffer.from([4, 5]).toString("base64"));
   assert.equal(frames[0]?.sampleRateHz, 16_000);
   assert.equal(frames[1]?.type, "listening");
-  device.push(audioFrame(tone(2)));
-  device.push(END);
+  const answerId = frames[1]?.answerId ?? "";
+  device.push(stamp(audioFrame(tone(2)), answerId));
+  device.push(stamp(END, answerId));
   const result = await saved.promise;
   assert.equal(result.outcome, "saved");
   assert.equal(chats, 0);
@@ -339,27 +354,43 @@ test("the house session saves nothing on silence or a no", async () => {
   assert.deepEqual(await profile.list(), []);
 });
 
-test("the house session saves nothing when the answer times out", async () => {
+test("the house session saves nothing when the answer times out", { timeout: 5_000 }, async () => {
   const profile = createTasteProfile();
   const device = new AsyncQueue<string>();
-  const asked = deferred<void>();
+  const asked = deferred<string>();
   const saved = deferred<PatternAskResult>();
+  const chatted = deferred<string>();
+  let chats = 0;
   const session = acceptHouseSession({
     messages: device,
     answerTimeoutMs: 30,
     offers: once({ proposal: BOSSA, settle: saved.resolve }),
     profile,
     send: (frame) => {
-      if (frame.type === "listening") asked.resolve();
+      if (frame.type === "listening" && frame.answerId !== undefined) asked.resolve(frame.answerId);
     },
-    transcribe: async () => "yes",
-    complete: async () => ({ text: "no", calledModel: false, usedTokens: 0 }),
+    transcribe: async () => "play some jazz",
+    complete: async (command) => {
+      chats += 1;
+      chatted.resolve(command);
+      return { text: "Okay.", calledModel: false, usedTokens: 0 };
+    },
     speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
   });
-  await asked.promise;
+  const answerId = await asked.promise;
   const result = await saved.promise;
   assert.equal(result.outcome, "unsaved");
   if (result.outcome === "unsaved") assert.equal(result.reason, "silent");
+  device.push(stamp(audioFrame(tone(2)), answerId));
+  device.push(stamp(END, answerId));
+  device.push(audioFrame(tone(2)));
+  device.push(END);
+  device.push(JSON.stringify({ type: "ready", answerId }));
+  device.push(audioFrame(tone(2)));
+  device.push(END);
+  const command = await chatted.promise;
+  assert.equal(chats, 1);
+  assert.equal(command, "play some jazz");
   assert.deepEqual(await profile.list(), []);
   device.close();
   await session;
@@ -387,7 +418,7 @@ test("a connected radio hears the question and a yes saves the pattern", async (
       const timer = setTimeout(() => reject(new Error("hung")), 2_000);
       socket.addEventListener("message", (event) => {
         void messageText(event.data).then((text) => {
-          if (text === null || !text.includes('"type":"speech"')) return;
+          if (text === null || !text.includes('"type":"listening"')) return;
           clearTimeout(timer);
           resolve(text);
         });
@@ -395,10 +426,12 @@ test("a connected radio hears the question and a yes saves the pattern", async (
     });
     const resultPromise = server.offerPattern(BOSSA);
     const message = await speech;
-    assert.match(message, /"type":"speech"/);
+    const heard = JSON.parse(message) as { type?: string; answerId?: string };
+    assert.equal(heard.type, "listening");
     assert.equal(message.includes(QUESTION), false);
-    socket.send(audioFrame(tone(2)));
-    socket.send(END);
+    const answerId = heard.answerId ?? "";
+    socket.send(stamp(audioFrame(tone(2)), answerId));
+    socket.send(stamp(END, answerId));
     const result = await resultPromise;
     assert.equal(result.outcome, "saved");
     assert.equal((await profile.list())[0]?.text, "You like bossa nova");
@@ -435,12 +468,376 @@ test("a pattern is not saved when no radio is connected to hear the question", a
   }
 });
 
+test("a yes keeps the basis, so removing it blocks the same pattern in other words", async () => {
+  const profile = createTasteProfile();
+  const saved = await offer(BOSSA, async () => "yes", { profile });
+  assert.equal(saved.result.outcome, "saved");
+  if (saved.result.outcome !== "saved") return;
+  const removed = await profile.remove({ id: saved.result.statement.id });
+  assert.equal(removed.ok, true);
+  const again = await offer({ ...BOSSA, text: "You like a lot of bossa nova" }, async () => "yes", { profile });
+  assert.equal(again.result.outcome, "unsaved");
+  if (again.result.outcome === "unsaved") assert.equal(again.result.reason, "blocked");
+  assert.deepEqual(again.spoken, []);
+  assert.deepEqual(await profile.list(), []);
+});
+
+test("a yes does not revive a pattern the user removed while the question was open", async () => {
+  const profile = createTasteProfile();
+  const { result, spoken } = await offer(BOSSA, async () => {
+    const added = await profile.add({ text: BOSSA.text, dimension: "genre" });
+    if (!added.ok) return "yes";
+    await profile.remove({ id: added.statement.id });
+    return "yes";
+  }, { profile });
+  assert.equal(result.outcome, "unsaved");
+  if (result.outcome === "unsaved") assert.equal(result.reason, "blocked");
+  assert.equal(spoken.length, 1);
+  assert.deepEqual(await profile.list(), []);
+});
+
+test("a full profile is not asked", async () => {
+  const profile = createTasteProfile();
+  for (let index = 0; index < 100; index += 1) {
+    const added = await profile.add({ text: `You like song ${index}`, dimension: "genre" });
+    assert.equal(added.ok, true);
+  }
+  const { result, spoken } = await offer(BOSSA, async () => "yes", { profile });
+  assert.equal(result.outcome, "unsaved");
+  if (result.outcome === "unsaved") assert.equal(result.reason, "invalid");
+  assert.deepEqual(spoken, []);
+  assert.equal((await profile.list()).length, 100);
+});
+
+test("a hear function that throws saves nothing", async () => {
+  const { result, spoken } = await offer(
+    BOSSA,
+    () => {
+      throw new Error("microphone");
+    },
+    { timeoutMs: 50 },
+  );
+  assert.equal(result.outcome, "unsaved");
+  if (result.outcome === "unsaved") assert.equal(result.reason, "silent");
+  assert.equal(spoken.length, 1);
+});
+
+test("the radio unit collects a yes without the wake word", { timeout: 5_000 }, async () => {
+  const profile = createTasteProfile();
+  const device = new AsyncQueue<string>();
+  const replies = new AsyncQueue<ServerFrame>();
+  const asked = deferred<void>();
+  const saved = deferred<PatternAskResult>();
+  const sent: string[] = [];
+  let played = false;
+  const session = acceptHouseSession({
+    messages: device,
+    offers: once({ proposal: BOSSA, settle: saved.resolve }),
+    profile,
+    policy: openUnpromptedSpeech(),
+    send: (frame) => {
+      replies.push(frame);
+      if (frame.type === "listening") asked.resolve();
+    },
+    transcribe: async () => "yes",
+    complete: async () => {
+      throw new Error("the answer is not a chat turn");
+    },
+    speak: async () => ({ pcm: Buffer.from([4, 5]), sampleRateHz: 16_000 }),
+  });
+  const loop = runDeviceLoop({
+    frames: (async function* generate() {
+      yield Buffer.alloc(3_200);
+      while (!played) await delay(0);
+      await delay(0);
+      yield tone(2);
+      yield Buffer.alloc(3_200);
+    })(),
+    replies,
+    score: () => [0.01],
+    suspend: () => undefined,
+    play: async () => {
+      played = true;
+      return 0;
+    },
+    send: (frame) => {
+      sent.push(frame.type);
+      device.push(JSON.stringify(frame));
+    },
+    close: () => undefined,
+  });
+  const result = await saved.promise;
+  assert.equal(result.outcome, "saved");
+  assert.equal(sent.includes("audio"), true);
+  assert.equal(sent.includes("end"), true);
+  assert.equal((await profile.list())[0]?.text, "You like bossa nova");
+  replies.close();
+  device.close();
+  await session;
+  await loop;
+});
+
+test("a database error does not take down the session", { timeout: 5_000 }, async () => {
+  const profile = createTasteProfile();
+  const broken = {
+    list: () => profile.list(),
+    add: (input: unknown) => profile.add(input),
+    edit: (input: unknown) => profile.edit(input),
+    remove: (input: unknown) => profile.remove(input),
+    sync: (events: Parameters<typeof profile.sync>[0]) => profile.sync(events),
+    considerProposal: (): Promise<Awaited<ReturnType<typeof profile.considerProposal>>> => Promise.reject(new Error("database")),
+    confirmProposal: (input: unknown) => profile.confirmProposal(input),
+  };
+  const device = new AsyncQueue<string>();
+  const saved = deferred<PatternAskResult>();
+  const chatted = deferred<void>();
+  const session = acceptHouseSession({
+    messages: device,
+    offers: once({ proposal: BOSSA, settle: saved.resolve }),
+    profile: broken,
+    send: () => undefined,
+    transcribe: async () => "play some jazz",
+    complete: async () => {
+      chatted.resolve();
+      return { text: "Okay.", calledModel: false, usedTokens: 0 };
+    },
+    speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
+  });
+  const result = await saved.promise;
+  assert.equal(result.outcome, "unsaved");
+  if (result.outcome === "unsaved") assert.equal(result.reason, "invalid");
+  device.push(audioFrame(tone(2)));
+  device.push(END);
+  await chatted.promise;
+  device.close();
+  await session;
+});
+
+test("a disconnect while the question is prepared settles every offer", { timeout: 5_000 }, async () => {
+  const profile = createTasteProfile();
+  const device = new AsyncQueue<string>();
+  const offers = new AsyncQueue<{ proposal: unknown; settle: (result: PatternAskResult) => void }>();
+  const started = deferred<void>();
+  const release = deferred<{ pcm: Buffer; sampleRateHz: number }>();
+  const session = acceptHouseSession({
+    messages: device,
+    offers,
+    profile,
+    send: () => undefined,
+    transcribe: async () => "yes",
+    complete: async () => ({ text: "no", calledModel: false, usedTokens: 0 }),
+    speak: async () => {
+      started.resolve();
+      return release.promise;
+    },
+  });
+  const first = deferred<PatternAskResult>();
+  const second = deferred<PatternAskResult>();
+  offers.push({ proposal: BOSSA, settle: first.resolve });
+  await started.promise;
+  offers.push({ proposal: BOSSA, settle: second.resolve });
+  device.close();
+  release.resolve({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 });
+  const active = await first.promise;
+  const queued = await second.promise;
+  assert.equal(active.outcome, "unsaved");
+  assert.equal(queued.outcome, "unsaved");
+  if (active.outcome === "unsaved") assert.equal(active.reason, "silent");
+  if (queued.outcome === "unsaved") assert.equal(queued.reason, "silent");
+  await session;
+  assert.deepEqual(await profile.list(), []);
+});
+
+test("speech that arrives while the question is prepared is a command, and the question waits", { timeout: 5_000 }, async () => {
+  const profile = createTasteProfile();
+  const device = new AsyncQueue<string>();
+  const offers = new AsyncQueue<{ proposal: unknown; settle: (result: PatternAskResult) => void }>();
+  const started = deferred<void>();
+  const release = deferred<void>();
+  const asked = deferred<string>();
+  const commands: string[] = [];
+  let questions = 0;
+  const session = acceptHouseSession({
+    messages: device,
+    offers,
+    profile,
+    send: (frame) => {
+      if (frame.type === "listening" && frame.answerId !== undefined) asked.resolve(frame.answerId);
+    },
+    transcribe: async () => "play some jazz",
+    complete: async (command) => {
+      commands.push(command);
+      return { text: "Okay.", calledModel: false, usedTokens: 0 };
+    },
+    speak: async (text) => {
+      if (text === QUESTION) {
+        questions += 1;
+        if (questions === 1) {
+          started.resolve();
+          await release.promise;
+        }
+      }
+      return { pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 };
+    },
+  });
+  const saved = deferred<PatternAskResult>();
+  offers.push({ proposal: BOSSA, settle: saved.resolve });
+  await started.promise;
+  device.push(audioFrame(tone(2)));
+  device.push(END);
+  release.resolve();
+  const answerId = await asked.promise;
+  assert.deepEqual(commands, ["play some jazz"]);
+  device.push(stamp(audioFrame(tone(2)), answerId));
+  device.push(stamp(END, answerId));
+  const result = await saved.promise;
+  assert.equal(result.outcome, "unsaved");
+  if (result.outcome === "unsaved") assert.equal(result.reason, "declined");
+  device.close();
+  await session;
+});
+
+test("a pattern question waits while a station is playing", { timeout: 5_000 }, async () => {
+  const profile = createTasteProfile();
+  const device = new AsyncQueue<string>();
+  const offers = new AsyncQueue<{ proposal: unknown; settle: (result: PatternAskResult) => void }>();
+  const stationed = deferred<void>();
+  const asked = deferred<string>();
+  let turn = 0;
+  const session = acceptHouseSession({
+    messages: device,
+    offers,
+    profile,
+    send: (frame) => {
+      if (frame.type === "station") stationed.resolve();
+      if (frame.type === "listening" && frame.answerId !== undefined) asked.resolve(frame.answerId);
+    },
+    transcribe: async () => "play jazz",
+    complete: async () => {
+      turn += 1;
+      if (turn === 1) return { text: "On.", calledModel: false, usedTokens: 1, stationUrl: "https://example.com/jazz" };
+      return { text: "Okay.", calledModel: false, usedTokens: 1 };
+    },
+    speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
+  });
+  device.push(audioFrame(tone(2)));
+  device.push(END);
+  await stationed.promise;
+  const saved = deferred<PatternAskResult>();
+  offers.push({ proposal: BOSSA, settle: saved.resolve });
+  const early = await Promise.race([asked.promise.then(() => "asked"), delay(80).then(() => "waited")]);
+  assert.equal(early, "waited");
+  device.push(audioFrame(tone(2)));
+  device.push(END);
+  const answerId = await asked.promise;
+  device.push(stamp(audioFrame(tone(2)), answerId));
+  device.push(stamp(END, answerId));
+  const result = await saved.promise;
+  assert.equal(result.outcome, "unsaved");
+  if (result.outcome === "unsaved") assert.equal(result.reason, "declined");
+  device.close();
+  await session;
+});
+
+test("the listen window includes the time the question takes to play", { timeout: 5_000 }, async () => {
+  const profile = createTasteProfile();
+  const device = new AsyncQueue<string>();
+  const asked = deferred<string>();
+  const saved = deferred<PatternAskResult>();
+  const session = acceptHouseSession({
+    messages: device,
+    offers: once({ proposal: BOSSA, settle: saved.resolve }),
+    profile,
+    answerTimeoutMs: 40,
+    send: (frame) => {
+      if (frame.type === "listening" && frame.answerId !== undefined) asked.resolve(frame.answerId);
+    },
+    transcribe: async () => "yes",
+    complete: async () => {
+      throw new Error("the answer is not a chat turn");
+    },
+    speak: async () => ({ pcm: Buffer.alloc(12_800), sampleRateHz: 16_000 }),
+  });
+  const answerId = await asked.promise;
+  await delay(100);
+  device.push(stamp(audioFrame(tone(2)), answerId));
+  device.push(stamp(END, answerId));
+  const result = await saved.promise;
+  assert.equal(result.outcome, "saved");
+  device.close();
+  await session;
+});
+
+test("a browser on loopback is not asked ahead of the paired radio", { timeout: 5_000 }, async () => {
+  const profile = createTasteProfile();
+  const server = await startHouseServer({
+    host: "127.0.0.1",
+    port: 0,
+    pairingKey: "test-pairing-key",
+    profile,
+    transcribe: async () => "yes",
+    complete: async () => {
+      throw new Error("the answer is not a chat turn");
+    },
+    speak: async () => ({ pcm: Buffer.from([9, 1]), sampleRateHz: 16_000 }),
+  });
+  let radio: Awaited<ReturnType<typeof connectLocalHouse>> | undefined;
+  let browser: WebSocket | undefined;
+  try {
+    const paired = await connectLocalHouse(server.url, "test-pairing-key");
+    radio = paired;
+    browser = new WebSocket(server.url, { origin: "http://127.0.0.1:1733" });
+    const browserSocket = browser;
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("browser hung")), 1_000);
+      browserSocket.once("open", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      browserSocket.once("error", () => {
+        clearTimeout(timer);
+        reject(new Error("browser refused"));
+      });
+    });
+    const radioText: string[] = [];
+    const browserText: string[] = [];
+    const heard = new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("hung")), 2_000);
+      paired.addEventListener("message", (event) => {
+        void messageText(event.data).then((text) => {
+          if (text === null) return;
+          radioText.push(text);
+          if (!text.includes('"type":"listening"')) return;
+          clearTimeout(timer);
+          resolve(text);
+        });
+      });
+    });
+    browserSocket.on("message", (data: unknown) => {
+      browserText.push(typeof data === "string" ? data : Buffer.from(data as Buffer).toString("utf8"));
+    });
+    const resultPromise = server.offerPattern(BOSSA);
+    const message = await heard;
+    await delay(40);
+    assert.equal(browserText.length, 0);
+    const frame = JSON.parse(message) as { answerId?: string };
+    paired.send(stamp(audioFrame(tone(2)), frame.answerId ?? ""));
+    paired.send(stamp(END, frame.answerId ?? ""));
+    const result = await resultPromise;
+    assert.equal(result.outcome, "saved");
+  } finally {
+    radio?.close();
+    browser?.close();
+    await server.close();
+  }
+});
+
 async function askOnSession(
   profile: ReturnType<typeof createTasteProfile>,
   answer: () => Promise<{ frames: string[]; transcript: string }>,
 ): Promise<{ result: PatternAskResult; transcripts: number }> {
   const device = new AsyncQueue<string>();
-  const asked = deferred<void>();
+  const asked = deferred<string>();
   const saved = deferred<PatternAskResult>();
   let transcripts = 0;
   const session = acceptHouseSession({
@@ -448,7 +845,7 @@ async function askOnSession(
     offers: once({ proposal: BOSSA, settle: saved.resolve }),
     profile,
     send: (frame) => {
-      if (frame.type === "listening") asked.resolve();
+      if (frame.type === "listening" && frame.answerId !== undefined) asked.resolve(frame.answerId);
     },
     transcribe: async () => {
       transcripts += 1;
@@ -459,9 +856,9 @@ async function askOnSession(
     },
     speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
   });
-  await asked.promise;
+  const answerId = await asked.promise;
   const step = await answer();
-  for (const frame of step.frames) device.push(frame);
+  for (const frame of step.frames) device.push(stamp(frame, answerId));
   const result = await saved.promise;
   device.close();
   await session;

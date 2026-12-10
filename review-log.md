@@ -78,3 +78,16 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-09 | #54 | a1ced31 | R6 "start X on Spotify" and "play Weather Report on Spotify" skip playRequest (music-request.ts:2-5; pre-existing, unchanged by PR) | 1 | gemini-4-neon | see R3 | |
 | 2026-12-09 | #54 | a1ced31 | N probe error or timeout spoken as "Spotify is not running." (spotify-app.ts:48-49, :71, playback.ts:118-124) | 2 | deepseek-v41-flash-1017 | see R1 | |
 | 2026-12-09 | #54 | a1ced31 | N env filtered twice (spotify-app.ts:46, :58) | 1 and 2 | gemini-4-neon, deepseek-v41-flash-1017 | see R2 | |
+| 2026-12-10 | #57 | 62e27d2 | B1 an idle radio never collects the answer without the wake word; the tests skip runDeviceLoop (device-loop.ts:55, 208-211) | 1 | gemini-4-neon | ~60k in / ~9k out (self-estimate) | |
+| 2026-12-10 | #57 | 62e27d2 | B2 late answer frames after a timeout or MAX_UTTERANCE_BYTES reach complete(), the chat model (house-server.ts:259-295, 427-432) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | B3 a database error in considerProposal kills the session and offerPattern never settles (house-server.ts:302, 508-521) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | R1 a disconnect during beginOffer leaks the session and hangs queued offers (house-server.ts:314-326, 404-416) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | R2 user speech during beginOffer is dropped and the rest is taken as the answer (house-server.ts:314-321) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | R3 a confirmed pattern is saved without its basis and a tombstone can be revived (pattern-ask.ts:61-66, taste.ts applyAdd) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | R4 a loopback browser session can be chosen over the paired radio (house-server.ts:549-556) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | R5 a question is asked at once over playback, and the answer timer starts before the question is played (house-server.ts:243, 328) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | R6 taste.ts and radio-main.ts conflict with PR #55, and consider/readProposalBasis duplicate acceptsProposal/readTasteBasis (taste.ts) | 1 | vera | not metered | |
+| 2026-12-10 | #57 | 62e27d2 | R7 offerPattern has no caller in src, and the session tests hang instead of failing when the routing or timeout breaks (test/pattern-ask.test.ts) | 1 | vera | not metered | |
+| 2026-12-10 | #57 | 62e27d2 | N1 a profile at 100 statements is still asked (taste.ts consider) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | N2 a synchronous throw in hear rejects offerTastePattern and leaks the timer (pattern-ask.ts:105-120) | 1 | gemini-4-neon | same pass | |
+| 2026-12-10 | #57 | 62e27d2 | N3 SPEC.md:314 says PAN-312 is out of the product, the PR keeps it as a plug point (unprompted.ts) | 1 | gemini-4-neon | same pass | |
