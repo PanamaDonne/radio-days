@@ -386,7 +386,7 @@ export function readTasteBasis(value: unknown): string | null {
   if (prefix === undefined) return null;
   const label = value.slice(prefix.length);
   if (label.length === 0 || [...label].length > MAX_LABEL) return null;
-  if (label !== fold(label) || hasControl(label) || hostile(label)) return null;
+  if (label !== fold(label) || hasControlText(label) || isHostileText(label)) return null;
   return value;
 }
 
