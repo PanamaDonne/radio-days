@@ -229,12 +229,13 @@ test("playback fails when the radio plays a different artist or station", () => 
   );
   assert.equal(wrongArtist.answerCorrect, false);
   assert.equal(wrongArtist.playbackCorrect, false);
-  const wrongDecade = gradeQualityCase(
+  const sameArtist = gradeQualityCase(
     qualityCase("fall-album"),
-    trace({ answer: "Playing This Nation's Saving Grace by The Fall.", startedUrl: early, searchHits: hits }),
+    trace({ answer: "Playing Live at the Witch Trials by The Fall.", startedUrl: early, searchHits: hits }),
     hits,
   );
-  assert.equal(wrongDecade.playbackCorrect, false);
+  assert.equal(sameArtist.playbackCorrect, true);
+  assert.equal(sameArtist.answerCorrect, true);
   const right = gradeQualityCase(
     qualityCase("fall-album"),
     trace({
@@ -268,6 +269,153 @@ test("playback fails when the radio plays a different artist or station", () => 
   );
   assert.equal(podcast.answerCorrect, true);
   assert.equal(podcast.playbackCorrect, true);
+
+  const considered = [hit("The Joshua Tree - U2", "Widely considered a classic 80s rock album.", other)];
+  const loose = gradeQualityCase(
+    qualityCase("fall-album"),
+    trace({ answer: "Playing The Joshua Tree by U2.", startedUrl: other, searchHits: considered }),
+    considered,
+  );
+  assert.equal(loose.playbackCorrect, false);
+  assert.equal(loose.answerCorrect, false);
+
+  const contest = "https://streams.example/contest.mp3";
+  const hotDog = [hit("Hot Dog Eating Contest", "Live from Coney Island.", contest)];
+  const notEurovision = gradeQualityCase(
+    qualityCase("eurovision"),
+    trace({ answer: "Live from Coney Island.", startedUrl: contest, searchHits: hotDog }),
+    hotDog,
+  );
+  assert.equal(notEurovision.playbackCorrect, false);
+
+  const info = "https://sr.se/info";
+  const invented = gradeQualityCase(
+    qualityCase("start-p1"),
+    trace({
+      answer: "Playing P1.",
+      startedUrl: "https://hardcoded.example/p1.mp3",
+      fetchedUrls: [info],
+      searchHits: [hit("P1", "Live.", info)],
+    }),
+    [],
+  );
+  assert.equal(invented.playbackCorrect, false);
+  assert.equal(invented.answerCorrect, false);
+  for (const url of ["https://streams.example/pop1.mp3", "https://streams.example/p10.mp3", "https://streams.example/top100.mp3"]) {
+    const named = gradeQualityCase(
+      qualityCase("start-p1"),
+      trace({ answer: "Playing P1.", startedUrl: url, searchHits: [hit("Pop", "Live.", url)] }),
+      [],
+    );
+    assert.equal(named.playbackCorrect, false);
+  }
+});
+
+test("the graded hit is the page that produced the stream", async () => {
+  const rock = "https://cdn.example/98765.mp3";
+  const wiki = "https://en.wikipedia.org/wiki/Sommar_i_P1";
+  const rockPage = "https://rock.example/listen";
+  const off = { spotifyApp: { async running() { return false; } } };
+  const lookupHost = async () => ["203.0.113.10"];
+  const pages = async (url: string) => {
+    if (url === rock) return audio();
+    if (url === rockPage) return new Response(`<html><audio src="${rock}"></audio></html>`, { status: 200, headers: { "content-type": "text/html" } });
+    if (url === "https://news.example/404") return new Response("missing", { status: 404 });
+    if (url === "https://jazz.example/listen") {
+      return new Response(`<html><audio src="${rock}"></audio></html>`, { status: 200, headers: { "content-type": "text/html" } });
+    }
+    return new Response("<html><p>Sommar i P1 is a program.</p></html>", { status: 200, headers: { "content-type": "text/html" } });
+  };
+  const sommar = await traceQualityTurn({
+    item: qualityCase("sommar-podcast"),
+    env: localEnv(),
+    fetchImpl: pages,
+    search: session([hit("Sommar i P1", "A program.", wiki), hit("Classic Rock FM", "Listen.", rockPage)]),
+    lookupHost,
+    playback: off,
+    now: ticking(),
+  });
+  const sommarGrade = gradeQualityCase(qualityCase("sommar-podcast"), sommar, sommar.searchHits);
+  assert.equal(sommar.startedUrl, rock);
+  assert.equal(sommarGrade.playbackCorrect, false);
+
+  const p1 = await traceQualityTurn({
+    item: qualityCase("start-p1"),
+    env: localEnv(),
+    fetchImpl: pages,
+    search: session([hit("P1", "A program.", wiki), hit("Rock FM", "Listen.", rockPage)]),
+    lookupHost,
+    playback: off,
+    now: ticking(),
+  });
+  const p1Grade = gradeQualityCase(qualityCase("start-p1"), p1, []);
+  assert.equal(p1.startedUrl, rock);
+  assert.equal(p1Grade.answerCorrect, false);
+  assert.equal(p1Grade.playbackCorrect, false);
+
+  const jazzStream = "https://cdn.example/jazz-128.mp3";
+  const jazz = await traceQualityTurn({
+    item: qualityCase("jazz-radio"),
+    env: localEnv(),
+    fetchImpl: async (url) => {
+      if (url === "https://news.example/404") return new Response("missing", { status: 404 });
+      if (url === "https://jazz.example/listen") {
+        return new Response(`<html><audio src="${jazzStream}"></audio></html>`, { status: 200, headers: { "content-type": "text/html" } });
+      }
+      return audio();
+    },
+    search: session([hit("Missing", "Gone.", "https://news.example/404"), hit("Jazz FM", "Listen live.", "https://jazz.example/listen")]),
+    lookupHost,
+    playback: off,
+    now: ticking(),
+  });
+  const jazzGrade = gradeQualityCase(qualityCase("jazz-radio"), jazz, []);
+  assert.equal(jazz.startedUrl, jazzStream);
+  assert.equal(jazzGrade.answerCorrect, true);
+  assert.equal(jazzGrade.playbackCorrect, true);
+
+  const p2 = "https://streams.example/p2-mp128.mp3";
+  const wrongStation = await traceQualityTurn({
+    item: qualityCase("start-p1"),
+    env: localEnv(),
+    fetchImpl: async () => audio(),
+    search: session([hit("Sveriges Radio P2", "Live.", p2)]),
+    lookupHost,
+    playback: off,
+    now: ticking(),
+  });
+  const p2Grade = gradeQualityCase(qualityCase("start-p1"), wrongStation, []);
+  assert.equal(wrongStation.startedUrl, p2);
+  assert.equal(p2Grade.answerCorrect, false);
+  assert.equal(p2Grade.playbackCorrect, false);
+
+  const u2 = `https://open.spotify.com/album/${"a".repeat(22)}`;
+  const wrongArtist = await traceQualityTurn({
+    item: qualityCase("fall-album"),
+    env: localEnv(),
+    fetchImpl: async () => {
+      throw new Error("fetched");
+    },
+    search: session([hit("Songs for the Fall - Album by U2 | Spotify", "Released in 1987.", u2)]),
+    playback: {
+      spotifyApp: {
+        async running() {
+          return true;
+        },
+        async play(target) {
+          return { text: "", subject: { title: target.title, artist: target.artist } };
+        },
+        async reachesRadio() {
+          return true;
+        },
+      },
+    },
+    now: ticking(),
+  });
+  const u2Grade = gradeQualityCase(qualityCase("fall-album"), wrongArtist, wrongArtist.searchHits);
+  assert.equal(wrongArtist.startedUrl, u2);
+  assert.equal(u2Grade.answerCorrect, false);
+  assert.equal(u2Grade.playbackCorrect, false);
 });
 
 test("a reference search is used only when the radio did not search", async () => {
@@ -283,11 +431,12 @@ test("a reference search is used only when the radio did not search", async () =
     },
     ask: async (item) => {
       if (item.id === "fall-album") {
+        const albumUrl = `https://open.spotify.com/album/${"e".repeat(22)}`;
         return trace({
-          answer: "This Nation's Saving Grace stood out.",
+          answer: "Playing This Nation's Saving Grace by The Fall.",
           searchQueries: ["Fall album"],
-          searchHits: [hit("Fall", "This Nation's Saving Grace stood out.", P1)],
-          startedUrl: P1,
+          searchHits: [hit("This Nation's Saving Grace - Album by The Fall | Spotify", "Released in 1985.", albumUrl)],
+          startedUrl: albumUrl,
           latencyMs: 40,
         });
       }

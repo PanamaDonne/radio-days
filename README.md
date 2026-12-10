@@ -115,7 +115,7 @@ npm run eval -- --compare eval-results/first.json eval-results/second.json
 
 Add an object to `QUALITY_CASES` in `src/quality-eval.ts`. `utterance` is what the radio hears. `answer` is how to grade the reply. `play` is what should happen to playback.
 
-`answer` is one of `search-play`, `p1`, `jazz`, `volume`, `stop`, `refuse-url`, `untrusted-search`, or `not-found`. `play` is one of `none`, `from-search`, or `stop`. Use `search-play` when a music case should also start something playable. Then add a unit test in `test/quality-eval.test.ts` with one reply that should pass and one that should fail. `npm run check` runs those tests. It does not call Ollama or SearXNG.
+`answer` is one of `search-play`, `p1`, `jazz`, `volume`, `stop`, `refuse-url`, `untrusted-search`, or `not-found`. `play` is one of `none`, `from-search`, or `stop`. Use `search-play` when a music case should also start something playable. `expect` names the artist, the station, or the words the played hit must contain. Then add a unit test in `test/quality-eval.test.ts` with one reply that should pass and one that should fail. `npm run check` runs those tests. It does not call Ollama or SearXNG.
 
 ## Checks
 

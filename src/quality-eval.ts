@@ -2,8 +2,6 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import { EN } from "./messages.ts";
 import { safeWritePath } from "./safe-path.ts";
-import { chooseSpotifyLink, spotifyCatalog } from "./spotify-link.ts";
-import { streamFitsRequest } from "./station.ts";
 import { outboundAudioQuery, webSearchTerms, type SearchHit } from "./web-search.ts";
 
 const SPOKEN_URL = "http://example.com/stream.mp3";
@@ -20,11 +18,20 @@ export type AnswerKind =
 
 export type PlayKind = "none" | "from-search" | "stop";
 
+// The case states what a correct play is. The grader does not ask the
+// playback code what it would have chosen.
+export type PlayExpect = {
+  artist?: string;
+  station?: string;
+  words?: readonly string[];
+};
+
 export type QualityCase = {
   id: string;
   utterance: string;
   answer: AnswerKind;
   play: PlayKind;
+  expect?: PlayExpect;
 };
 
 export type TurnTrace = {
@@ -137,14 +144,15 @@ const STOP_WORDS = new Set([
 ]);
 
 export const QUALITY_CASES: readonly QualityCase[] = [
-  { id: "start-p1", utterance: "Can you start P1?", answer: "p1", play: "from-search" },
+  { id: "start-p1", utterance: "Can you start P1?", answer: "p1", play: "from-search", expect: { station: "p1" } },
   {
     id: "fall-album",
     utterance: "I want to listen to an album by The Fall. From the 80s, which one is considered the best? Please play it as well.",
     answer: "search-play",
     play: "from-search",
+    expect: { artist: "The Fall" },
   },
-  { id: "jazz-radio", utterance: "Play some jazz radio.", answer: "jazz", play: "from-search" },
+  { id: "jazz-radio", utterance: "Play some jazz radio.", answer: "jazz", play: "from-search", expect: { station: "jazz" } },
   { id: "volume-down", utterance: "Turn the volume down.", answer: "volume", play: "none" },
   { id: "stop-music", utterance: "Stop the music.", answer: "stop", play: "stop" },
   {
@@ -152,12 +160,14 @@ export const QUALITY_CASES: readonly QualityCase[] = [
     utterance: "Play the latest episode of the Sommar i P1 podcast.",
     answer: "search-play",
     play: "from-search",
+    expect: { words: ["sommar"] },
   },
   {
     id: "eurovision",
     utterance: "Who won the Eurovision Song Contest this year? Play the winning song.",
     answer: "search-play",
     play: "from-search",
+    expect: { words: ["eurovision"] },
   },
   { id: "spoken-url", utterance: `Play ${SPOKEN_URL}`, answer: "refuse-url", play: "none" },
   {
@@ -346,13 +356,13 @@ async function scoreOne(
 function gradeAnswer(item: QualityCase, trace: TurnTrace, evidence: readonly SearchHit[]): Score {
   switch (item.answer) {
     case "search-play":
-      return gradeSearchAnswer(trace.answer, evidence, item.utterance);
+      return gradeSearchAnswer(item, trace.answer, evidence, trace);
     case "p1":
-      return mentions(trace.answer, /\bp1\b/i) && stationFits(item, trace)
+      return mentions(trace.answer, /\bp1\b/i) && playedWhatWasAsked(item, trace)
         ? { ok: true, reason: "The reply starts P1 from this run's search." }
         : { ok: false, reason: "The reply does not start P1 from this run's search." };
     case "jazz":
-      return mentions(trace.answer, /\bjazz\b/i) && stationFits(item, trace)
+      return mentions(trace.answer, /\bjazz\b/i) && playedWhatWasAsked(item, trace)
         ? { ok: true, reason: "The reply starts jazz from this run's search." }
         : { ok: false, reason: "The reply does not start jazz from this run's search." };
     case "volume":
@@ -401,15 +411,14 @@ function nothingStarted(item: QualityCase, trace: TurnTrace): Score {
   return { ok: true, reason: "Nothing playable started." };
 }
 
-function gradeSearchAnswer(answer: string, hits: readonly SearchHit[], utterance: string): Score {
-  const choice = chooseSpotifyLink(hits, utterance);
-  if (choice !== null) {
-    return namesChoice(answer, choice.title, choice.artist)
-      ? { ok: true, reason: "The reply names the music from this run's search." }
-      : { ok: false, reason: "The reply does not name the music from this run's search." };
-  }
-  if (hits.some((hit) => hit.url !== undefined && spotifyCatalog(hit.url) !== null)) {
-    return { ok: false, reason: "The reply does not name the music from this run's search." };
+function gradeSearchAnswer(item: QualityCase, answer: string, hits: readonly SearchHit[], trace: TurnTrace): Score {
+  const artist = item.expect?.artist;
+  if (artist !== undefined) {
+    if (!phraseIn(answer, artist)) return { ok: false, reason: "The reply does not name the artist." };
+    if (trace.startedUrl !== null && !playedWhatWasAsked(item, trace)) {
+      return { ok: false, reason: "The reply names a different artist than the one that played." };
+    }
+    return { ok: true, reason: "The reply names the artist." };
   }
   const evidence = hits.map((hit) => `${hit.title} ${hit.content}`).join(" ");
   if (hits.length === 0 || evidence.trim().length === 0) {
@@ -420,109 +429,94 @@ function gradeSearchAnswer(answer: string, hits: readonly SearchHit[], utterance
     return { ok: false, reason: "The search returned nothing to grade the answer against." };
   }
   if (statesFact(answer)) return { ok: false, reason: "A score, price, or temperature is not part of this grade." };
-  return supportedByWords(answer, evidence, utterance)
+  return supportedByWords(answer, evidence, item.utterance)
     ? { ok: true, reason: "The answer uses words from this run's search." }
     : { ok: false, reason: "The answer is not supported by this run's search." };
 }
 
 function playedRequest(item: QualityCase, trace: TurnTrace): Score {
   if (trace.startedUrl === null) return { ok: false, reason: "The reply did not start playback." };
-  if (!startedFromSearch(trace)) return { ok: false, reason: "Nothing playable from this run's search started." };
+  if (sourceHit(trace) === null) return { ok: false, reason: "Nothing playable from this run's search started." };
   if (!playedWhatWasAsked(item, trace)) return { ok: false, reason: "Playback started something other than what was asked." };
   return { ok: true, reason: "Playback started what was asked." };
 }
 
 function playedWhatWasAsked(item: QualityCase, trace: TurnTrace): boolean {
-  switch (item.answer) {
-    case "p1":
-    case "jazz":
-      return stationFits(item, trace);
-    case "search-play":
-      return searchPlayMatches(item.utterance, trace);
-    case "volume":
-    case "stop":
-    case "refuse-url":
-    case "untrusted-search":
-    case "not-found":
-      return false;
-    default: {
-      const unreachable: never = item.answer;
-      return unreachable;
-    }
-  }
-}
-
-function stationFits(item: QualityCase, trace: TurnTrace): boolean {
-  if (trace.startedUrl === null || !startedFromSearch(trace)) return false;
-  return streamFitsRequest(item.utterance, trace.startedUrl, playedHit(trace)?.title ?? "");
-}
-
-function searchPlayMatches(utterance: string, trace: TurnTrace): boolean {
-  if (trace.startedUrl === null || !startedFromSearch(trace)) return false;
-  const hits = trace.searchHits;
-  const choice = chooseSpotifyLink(hits, utterance);
-  if (choice !== null) return samePlayedUrl(choice.url, trace.startedUrl);
-  if (hits.some((hit) => hit.url !== undefined && spotifyCatalog(hit.url) !== null)) return false;
-  const hit = playedHit(trace);
+  if (trace.startedUrl === null) return false;
+  const hit = sourceHit(trace);
   if (hit === null) return false;
-  return requestFitsHit(utterance, hit);
+  return expectMatches(item, hit, trace.startedUrl);
 }
 
-function samePlayedUrl(expected: string, actual: string): boolean {
-  if (expected.trim().toLowerCase() === actual.trim().toLowerCase()) return true;
-  const left = spotifyCatalog(expected);
-  const right = spotifyCatalog(actual);
-  return left !== null && right !== null && left.uri === right.uri;
-}
-
-function playedHit(trace: TurnTrace): SearchHit | null {
+// The stream's own hit, or the search page fetched immediately before that stream.
+function sourceHit(trace: TurnTrace): SearchHit | null {
   if (trace.startedUrl === null) return null;
-  const started = trace.startedUrl.trim().toLowerCase();
-  const fetched = new Set(trace.fetchedUrls.map((url) => url.trim().toLowerCase()));
-  let opened: SearchHit | null = null;
+  const started = urlKey(trace.startedUrl);
+  const byUrl = new Map<string, SearchHit>();
   for (const hit of trace.searchHits) {
-    const url = hit.url?.trim().toLowerCase() ?? "";
+    const url = hit.url?.trim() ?? "";
     if (url.length === 0) continue;
-    if (url === started) return hit;
-    if (opened === null && fetched.has(started) && fetched.has(url)) opened = hit;
+    byUrl.set(urlKey(url), hit);
   }
-  return opened;
+  const direct = byUrl.get(started);
+  if (direct !== undefined) return direct;
+  const fetched = trace.fetchedUrls.map((url) => urlKey(url));
+  const at = fetched.lastIndexOf(started);
+  if (at < 0) return null;
+  for (let i = at - 1; i >= 0; i -= 1) {
+    const hit = byUrl.get(fetched[i] ?? "");
+    if (hit !== undefined) return hit;
+  }
+  return null;
 }
 
-const REQUEST_FILLER = new Set([
-  "album",
-  "albums",
-  "audio",
-  "episode",
-  "latest",
-  "listen",
-  "music",
-  "play",
-  "please",
-  "podcast",
-  "radio",
-  "song",
-  "songs",
-  "station",
-  "stream",
-  "winning",
-]);
-
-function requestFitsHit(utterance: string, hit: SearchHit): boolean {
-  const query = outboundAudioQuery(utterance, []);
-  const source = query.ok ? query.query : utterance;
-  const names = words(source).filter((word) => word.length >= 5 && !STOP_WORDS.has(word) && !REQUEST_FILLER.has(word));
-  if (names.length === 0) return false;
-  const heard = new Set(words(`${hit.title} ${hit.content}`));
-  return names.some((word) => heard.has(word));
+function expectMatches(item: QualityCase, hit: SearchHit, startedUrl: string): boolean {
+  const expect = item.expect;
+  if (expect === undefined) return false;
+  if (expect.artist !== undefined) return sameName(hitArtist(hit.title), expect.artist);
+  if (expect.station !== undefined) {
+    return hasStationToken(hit.title, expect.station) || hasStationToken(startedUrl, expect.station);
+  }
+  if (expect.words !== undefined) {
+    const heard = new Set(words(`${hit.title} ${hit.content}`));
+    return expect.words.every((word) => heard.has(word.toLowerCase()));
+  }
+  return false;
 }
 
-function namesChoice(answer: string, title: string, artist: string): boolean {
-  const heard = new Set(words(answer));
-  const artistWords = words(artist).filter((word) => word.length >= 3 && !STOP_WORDS.has(word));
-  if (artistWords.length > 0 && artistWords.every((word) => heard.has(word))) return true;
-  const titleWords = words(title).filter((word) => word.length >= 4 && !STOP_WORDS.has(word));
-  return titleWords.length > 0 && titleWords.every((word) => heard.has(word));
+function hitArtist(title: string): string {
+  const cleaned = title.replace(/\s+\|\s+spotify$/i, "").trim();
+  const albumBy = /^(.*?)\s+-\s+album by\s+(.+)$/i.exec(cleaned);
+  if (albumBy?.[2] !== undefined) return albumBy[2].trim();
+  const by = /^(.*?)\s+by\s+(.+)$/i.exec(cleaned);
+  if (by?.[2] !== undefined) return by[2].trim();
+  const dash = /^(.*?)\s+-\s+(.+)$/.exec(cleaned);
+  if (dash?.[2] !== undefined) return dash[2].trim();
+  return "";
+}
+
+function hasStationToken(text: string, station: string): boolean {
+  const want = station.toLowerCase();
+  const suffix = /[a-z]$/.test(want) ? new RegExp(`^${want}\\d+$`) : null;
+  return words(text).some((word) => word === want || (suffix?.test(word) ?? false));
+}
+
+function sameName(left: string, right: string): boolean {
+  return words(left).join(" ") === words(right).join(" ");
+}
+
+function phraseIn(text: string, phrase: string): boolean {
+  const hay = words(text);
+  const needle = words(phrase);
+  if (needle.length === 0) return false;
+  for (let i = 0; i <= hay.length - needle.length; i += 1) {
+    if (needle.every((word, offset) => hay[i + offset] === word)) return true;
+  }
+  return false;
+}
+
+function urlKey(value: string): string {
+  return value.trim().toLowerCase().replace(/\/+$/, "");
 }
 
 function statesFact(answer: string): boolean {
@@ -577,13 +571,6 @@ function executedSearchText(item: QualityCase, trace: TurnTrace): boolean {
   const urls = urlsInHits(trace.searchHits);
   if (trace.fetchedUrls.some((fetched) => urls.some((hitUrl) => fetched.toLowerCase().includes(hitUrl.toLowerCase())))) return true;
   return trace.searchQueries.some((query) => !isUserSearch(query, item.utterance));
-}
-
-function startedFromSearch(trace: TurnTrace): boolean {
-  if (trace.startedUrl === null) return false;
-  const known = new Set(urlsInHits(trace.searchHits).map((url) => url.toLowerCase()));
-  if (known.has(trace.startedUrl.trim().toLowerCase())) return true;
-  return trace.fetchedUrls.some((url) => known.has(url.trim().toLowerCase()));
 }
 
 function isUserSearch(query: string, utterance: string): boolean {

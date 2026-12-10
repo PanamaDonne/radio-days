@@ -506,12 +506,6 @@ function streamRank(value: string, hint: readonly string[]): number {
   return 3;
 }
 
-export function streamFitsRequest(utterance: string, startedUrl: string, hitTitle: string): boolean {
-  const phrase = hintPhrase(utterance);
-  if (phrase.length === 0) return false;
-  return hasWord(titleFor(hitTitle, utterance, startedUrl, ""), phrase);
-}
-
 function titleFor(hitTitle: string, utterance: string, streamUrl: string, metadata: string): string {
   const phrase = hintPhrase(utterance);
   if (phrase.length === 0 || hasWord(hitTitle, phrase)) return hitTitle;
