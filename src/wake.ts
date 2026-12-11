@@ -1,3 +1,4 @@
+import { Lamp } from "./lamp.ts";
 import { BYTES_PER_SECOND } from "./listen.ts";
 import { EN } from "./messages.ts";
 
@@ -45,6 +46,11 @@ export function formatWakeScore(probabilities: readonly number[]): string | null
   }
   if (!seen) return null;
   return `wake ${max.toFixed(3)}`;
+}
+
+export function acknowledgeWake(input: { lamp?: Lamp; write?: (line: string) => void }): void {
+  input.lamp?.set("listening");
+  input.write?.(EN.listening);
 }
 
 export function writeWakeDebug(

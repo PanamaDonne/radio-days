@@ -1,5 +1,6 @@
 export const EN = {
   listeningForWake: "Listening for Hey Jarvis.",
+  listening: "Listening.",
   tokenCap: "This conversation has reached its limit.",
   failed: "The conversation could not be completed.",
   modelMissing: "The chat model is not selected.",

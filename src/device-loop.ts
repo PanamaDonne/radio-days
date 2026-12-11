@@ -1,6 +1,7 @@
 import { isSilence } from "./audio.ts";
-import { BYTES_PER_SECOND, decideListen, LISTEN_TIMEOUT_MS, SILENCE_RMS } from "./listen.ts";
-import { emptyWakeAudio, hear, PROBABILITY_CUTOFF, pushWakeAudio, type WakeAudio } from "./wake.ts";
+import { Lamp } from "./lamp.ts";
+import { BYTES_PER_SECOND, decideListen, LISTEN_TIMEOUT_MS, SILENCE_RMS, WAKE_TAIL_BYTES } from "./listen.ts";
+import { acknowledgeWake, emptyWakeAudio, hear, PROBABILITY_CUTOFF, pushWakeAudio, type WakeAudio } from "./wake.ts";
 
 const PREROLL_BYTES = BYTES_PER_SECOND;
 
@@ -11,6 +12,7 @@ export type DeviceState = {
   armedAt: number | null;
   pending: Buffer;
   sent: number;
+  voicedAfterWake: number;
 };
 
 export type DeviceEffect =
@@ -20,7 +22,7 @@ export type DeviceEffect =
   | { kind: "cancel" };
 
 export function emptyDeviceState(): DeviceState {
-  return { phase: "idle", armedAt: null, pending: Buffer.alloc(0), sent: 0 };
+  return { phase: "idle", armedAt: null, pending: Buffer.alloc(0), sent: 0, voicedAfterWake: 0 };
 }
 
 export function stepDevice(
@@ -46,30 +48,34 @@ export function stepDevice(
   let armedAt = state.armedAt;
   let pending = state.pending;
   let sent = state.sent;
+  let voicedAfterWake = state.voicedAfterWake;
   let woke = false;
   if (phase === "idle" && hear({ probabilities: input.probabilities, playbackActive: false, cutoff }).woke) {
     phase = "collecting";
     armedAt = input.now;
     woke = true;
+    voicedAfterWake = 0;
   }
   if (phase === "hold" && input.followUp && !isSilence(input.frame, SILENCE_RMS)) {
     phase = "collecting";
     pending = Buffer.alloc(0);
     sent = 0;
+    voicedAfterWake = WAKE_TAIL_BYTES;
   }
   if (phase === "idle") {
     const next = Buffer.concat([pending, input.frame]);
     const start = Math.max(0, next.length - PREROLL_BYTES);
     return {
-      state: { phase, armedAt, pending: Buffer.from(next.subarray(start)), sent: 0 },
+      state: { phase, armedAt, pending: Buffer.from(next.subarray(start)), sent: 0, voicedAfterWake: 0 },
       woke: false,
       effect: { kind: "idle" },
     };
   }
   if (phase === "hold") {
-    return { state: { phase, armedAt, pending, sent }, woke: false, effect: { kind: "idle" } };
+    return { state: { phase, armedAt, pending, sent, voicedAfterWake }, woke: false, effect: { kind: "idle" } };
   }
 
+  if (!woke && !isSilence(input.frame, SILENCE_RMS)) voicedAfterWake += input.frame.length;
   pending = Buffer.concat([pending, input.frame]);
   const decision = decideListen({
     armed: true,
@@ -77,13 +83,14 @@ export function stepDevice(
     now: input.now,
     pending,
     frame: input.frame,
+    awaitingRequest: voicedAfterWake < WAKE_TAIL_BYTES,
   });
   if (decision === "disarm" || decision === "skip-silent") {
     return { state: emptyDeviceState(), woke, effect: { kind: "cancel" } };
   }
   if (decision === "transcribe") {
     return {
-      state: { phase: "hold", armedAt, pending: Buffer.alloc(0), sent: 0 },
+      state: { phase: "hold", armedAt, pending: Buffer.alloc(0), sent: 0, voicedAfterWake: 0 },
       woke,
       effect: { kind: "end" },
     };
@@ -91,13 +98,18 @@ export function stepDevice(
   if (decision === "wait") {
     const forward = Buffer.from(pending.subarray(sent));
     return {
-      state: { phase: "collecting", armedAt, pending, sent: pending.length },
+      state: { phase: "collecting", armedAt, pending, sent: pending.length, voicedAfterWake },
       woke,
       effect: forward.length > 0 ? { kind: "forward", pcm: forward } : { kind: "idle" },
     };
   }
   const unreachable: never = decision;
   return unreachable;
+}
+
+function releaseLamp(lamp: Lamp | undefined): void {
+  if (lamp === undefined || lamp.state === "idle") return;
+  lamp.set("idle");
 }
 
 export type DeviceFrame =
@@ -120,6 +132,8 @@ export async function runDeviceLoop(input: {
   score: (pcm: Buffer) => readonly number[] | Promise<readonly number[]>;
   suspend: () => Promise<void> | void;
   cutoff?: number;
+  lamp?: Lamp;
+  onWake?: (line: string) => void;
   onScore?: (probabilities: readonly number[]) => void;
   now?: () => number;
   play: (audio: { pcm: Buffer; sampleRateHz: number }) => Promise<number>;
@@ -167,9 +181,11 @@ export async function runDeviceLoop(input: {
       });
       state = stepped.state;
       if (stepped.woke) {
+        acknowledgeWake({ lamp: input.lamp, write: input.onWake });
         await input.suspend();
         wakeAudio = emptyWakeAudio();
       }
+      if (stepped.effect.kind === "cancel") releaseLamp(input.lamp);
       const tag = answerId;
       if (stepped.effect.kind === "forward") {
         input.send(tag === undefined ? { type: "audio", pcmBase64: stepped.effect.pcm.toString("base64") } : { type: "audio", pcmBase64: stepped.effect.pcm.toString("base64"), answerId: tag });
@@ -218,7 +234,7 @@ export async function runDeviceLoop(input: {
         follow.up = true;
         if (reply.answerId !== undefined) {
           answerId = reply.answerId;
-          state = { phase: "hold", armedAt: now(), pending: Buffer.alloc(0), sent: 0 };
+          state = { phase: "hold", armedAt: now(), pending: Buffer.alloc(0), sent: 0, voicedAfterWake: 0 };
         }
         continue;
       }
@@ -227,6 +243,7 @@ export async function runDeviceLoop(input: {
         state = emptyDeviceState();
         follow.up = false;
         answerId = undefined;
+        releaseLamp(input.lamp);
         if (tag !== undefined) input.send({ type: "ready", answerId: tag });
         finish();
         continue;

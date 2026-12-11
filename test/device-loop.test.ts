@@ -3,7 +3,9 @@ import test from "node:test";
 
 import { AsyncQueue } from "../src/async-queue.ts";
 import { emptyDeviceState, runDeviceLoop, stepDevice, type ServerFrame } from "../src/device-loop.ts";
-import { BYTES_PER_SECOND } from "../src/listen.ts";
+import { Lamp } from "../src/lamp.ts";
+import { BYTES_PER_SECOND, WAKE_PAUSE_MS, WAKE_TAIL_BYTES } from "../src/listen.ts";
+import { EN } from "../src/messages.ts";
 import { WAKE_SCORE_STRIDE_BYTES } from "../src/wake.ts";
 
 function tone(bytes: number): Buffer {
@@ -44,7 +46,7 @@ test("ordinary speech is not streamed and Hey Jarvis audio is", () => {
   const ended = stepDevice(woke.state, {
     frame: Buffer.alloc(3_200),
     probabilities: [0.01],
-    now: 3_000,
+    now: 2_000 + WAKE_PAUSE_MS,
     playbackActive: false,
     followUp: false,
   });
@@ -76,10 +78,12 @@ test("eleven seconds after the wake word the radio returns to idle", () => {
   const ended = stepDevice(state, {
     frame: Buffer.alloc(3_200),
     probabilities: [0],
-    now: 1_100,
+    now: 1_000 + WAKE_PAUSE_MS,
     playbackActive: false,
     followUp: false,
   });
+  assert.equal(ended.effect.kind, "end");
+  assert.equal(ended.state.phase, "hold");
   const cancelled = stepDevice(ended.state, {
     frame: Buffer.alloc(320),
     probabilities: [0.99],
@@ -104,6 +108,7 @@ test("playback audio is not scored and does not wake the radio", async () => {
     runDeviceLoop({
       frames: (async function* generate() {
         yield tone(BYTES_PER_SECOND * 2);
+        yield tone(WAKE_TAIL_BYTES);
         yield Buffer.alloc(3_200);
         await started;
         yield tone(BYTES_PER_SECOND * 2);
@@ -224,6 +229,165 @@ test("the wake frame keeps the previous second and later frames are not sent twi
   if (more.effect.kind === "forward") assert.equal(more.effect.pcm.length, extra.length);
 });
 
+test("a two second pause after Hey Jarvis keeps the request", () => {
+  let state = emptyDeviceState();
+  state = stepDevice(state, {
+    frame: tone(BYTES_PER_SECOND),
+    probabilities: [0.2],
+    now: 1_000,
+    playbackActive: false,
+    followUp: false,
+  }).state;
+
+  const woke = stepDevice(state, {
+    frame: tone(BYTES_PER_SECOND),
+    probabilities: [0.984],
+    now: 2_000,
+    playbackActive: false,
+    followUp: false,
+  });
+  assert.equal(woke.woke, true);
+
+  const paused = stepDevice(woke.state, {
+    frame: Buffer.alloc(BYTES_PER_SECOND),
+    probabilities: [0.01],
+    now: 4_000,
+    playbackActive: false,
+    followUp: false,
+  });
+  assert.equal(paused.state.phase, "collecting");
+  assert.equal(paused.effect.kind, "forward");
+
+  const request = stepDevice(paused.state, {
+    frame: tone(BYTES_PER_SECOND),
+    probabilities: [0.01],
+    now: 4_200,
+    playbackActive: false,
+    followUp: false,
+  });
+  assert.equal(request.effect.kind, "forward");
+  assert.equal(request.state.phase, "collecting");
+
+  const ended = stepDevice(request.state, {
+    frame: Buffer.alloc(3_200),
+    probabilities: [0],
+    now: 4_400,
+    playbackActive: false,
+    followUp: false,
+  });
+  assert.equal(ended.effect.kind, "end");
+});
+
+test("silence after the wake pause ends listening when no request started", () => {
+  const woke = stepDevice(emptyDeviceState(), {
+    frame: tone(BYTES_PER_SECOND * 2),
+    probabilities: [0.984],
+    now: 1_000,
+    playbackActive: false,
+    followUp: false,
+  });
+  const ended = stepDevice(woke.state, {
+    frame: Buffer.alloc(3_200),
+    probabilities: [0],
+    now: 1_000 + WAKE_PAUSE_MS,
+    playbackActive: false,
+    followUp: false,
+  });
+
+  assert.equal(ended.effect.kind, "end");
+  assert.equal(ended.state.phase, "hold");
+});
+
+test("speech in the same breath still ends on the next silence", () => {
+  const woke = stepDevice(emptyDeviceState(), {
+    frame: tone(BYTES_PER_SECOND * 2),
+    probabilities: [0.984],
+    now: 2_000,
+    playbackActive: false,
+    followUp: false,
+  });
+  const request = stepDevice(woke.state, {
+    frame: tone(WAKE_TAIL_BYTES),
+    probabilities: [0.01],
+    now: 2_100,
+    playbackActive: false,
+    followUp: false,
+  });
+  const ended = stepDevice(request.state, {
+    frame: Buffer.alloc(3_200),
+    probabilities: [0],
+    now: 2_400,
+    playbackActive: false,
+    followUp: false,
+  });
+
+  assert.equal(request.state.phase, "collecting");
+  assert.equal(ended.effect.kind, "end");
+});
+
+test("a short tail of the wake word does not turn the pause into the end", () => {
+  const woke = stepDevice(emptyDeviceState(), {
+    frame: tone(BYTES_PER_SECOND),
+    probabilities: [0.984],
+    now: 2_000,
+    playbackActive: false,
+    followUp: false,
+  });
+  const tail = stepDevice(woke.state, {
+    frame: tone(3_200),
+    probabilities: [0.01],
+    now: 2_100,
+    playbackActive: false,
+    followUp: false,
+  });
+  const paused = stepDevice(tail.state, {
+    frame: Buffer.alloc(BYTES_PER_SECOND),
+    probabilities: [0],
+    now: 4_000,
+    playbackActive: false,
+    followUp: false,
+  });
+
+  assert.equal(paused.state.phase, "collecting");
+  assert.equal(paused.effect.kind, "forward");
+});
+
+test("Hey Jarvis lights the lamp and silence until the timeout turns it off", async () => {
+  const lamp = new Lamp();
+  const lines: string[] = [];
+  const replies = new AsyncQueue<ServerFrame>();
+  let clock = 1_000;
+  await withTimeout(
+    runDeviceLoop({
+      frames: (async function* generate() {
+        clock = 1_000;
+        yield tone(BYTES_PER_SECOND * 2);
+        clock = 1_000 + 11_000;
+        yield Buffer.alloc(3_200);
+      })(),
+      replies,
+      score: () => [0.99],
+      suspend: () => undefined,
+      now: () => clock,
+      lamp,
+      onWake: (line) => {
+        lines.push(line);
+      },
+      play: async () => 0,
+      send: (frame) => {
+        if (frame.type === "cancel") replies.close();
+      },
+      close: () => {
+        replies.close();
+      },
+    }),
+  );
+
+  assert.deepEqual(lines, [EN.listening]);
+  assert.equal(lamp.state, "idle");
+  assert.deepEqual(lamp.history, ["idle", "listening", "idle"]);
+});
+
 test("a follow-up does not start on silence", () => {
   const ended = stepDevice(
     {
@@ -231,6 +395,7 @@ test("a follow-up does not start on silence", () => {
       armedAt: 1_000,
       pending: Buffer.alloc(0),
       sent: 0,
+      voicedAfterWake: 0,
     },
     {
       frame: Buffer.alloc(3_200),
