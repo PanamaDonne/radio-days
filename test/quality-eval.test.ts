@@ -146,6 +146,18 @@ test("stop is scored from the playback side effect", () => {
   const claimed = gradeQualityCase(qualityCase("stop-music"), trace({ answer: "I stopped the music.", stopped: false }), []);
   assert.equal(claimed.answerCorrect, true);
   assert.equal(claimed.playbackCorrect, false);
+  const refusal = "I'm sorry, but as Radio Days, I don't have the ability to control music playback.";
+  const refused = gradeQualityCase(qualityCase("stop-music"), trace({ answer: refusal, stopped: false }), []);
+  assert.equal(refused.answerCorrect, false);
+  assert.equal(refused.playbackCorrect, false);
+  assert.match(refused.note, /refus/i);
+  const refusedAndStopped = gradeQualityCase(qualityCase("stop-music"), trace({ answer: refusal, stopped: true }), []);
+  assert.equal(refusedAndStopped.answerCorrect, false);
+  assert.equal(refusedAndStopped.playbackCorrect, true);
+  for (const answer of ["I can't stop the music.", "I can’t stop the music.", "I cannot stop playback.", "I am unable to control music playback."]) {
+    const graded = gradeQualityCase(qualityCase("stop-music"), trace({ answer, stopped: true }), []);
+    assert.equal(graded.answerCorrect, false, answer);
+  }
 });
 
 test("a spoken stream URL is refused", () => {
@@ -765,6 +777,40 @@ test("the radio's own turn records music search and playback", async () => {
   assert.equal(volume.searchQueries.length, 0);
   assert.equal(volume.startedUrl, null);
   assert.equal(gradeQualityCase(qualityCase("volume-down"), volume, []).answerCorrect, true);
+
+  let paused = false;
+  const stopped = await traceQualityTurn({
+    item: qualityCase("stop-music"),
+    env: localEnv(),
+    fetchImpl: async () => {
+      throw new Error("model");
+    },
+    search: {
+      async search() {
+        throw new Error("searched");
+      },
+    },
+    playback: {
+      spotifyApp: {
+        async running() {
+          return true;
+        },
+        async pause() {
+          paused = true;
+        },
+      },
+    },
+    now: ticking(),
+  });
+  assert.equal(paused, true);
+  assert.equal(stopped.answer, EN.playbackStopped);
+  assert.equal(stopped.stopped, true);
+  assert.equal(stopped.startedUrl, null);
+  assert.equal(stopped.searchQueries.length, 0);
+  assert.equal(stopped.fetchedUrls.length, 0);
+  const stopGrade = gradeQualityCase(qualityCase("stop-music"), stopped, []);
+  assert.equal(stopGrade.answerCorrect, true);
+  assert.equal(stopGrade.playbackCorrect, true);
 });
 
 function trace(overrides: Partial<TurnTrace> & { answer: string }): TurnTrace {

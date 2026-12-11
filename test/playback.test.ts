@@ -6,6 +6,7 @@ import { EN } from "../src/messages.ts";
 import { createMusicLog, type MusicEvent } from "../src/music/log.ts";
 import { playbackModules, type PlaybackModule } from "../src/playback.ts";
 import { replyTo } from "../src/reply.ts";
+import { startStationPlayer } from "../src/station.ts";
 import { spotifyAppIsRunning } from "../src/spotify-app.ts";
 
 const config = resolveConfig("default");
@@ -286,6 +287,112 @@ test("no module means a brief refusal and no station", async () => {
 
 test("the default modules are Spotify and then web radio", () => {
   assert.deepEqual(playbackModules().map((source) => source.id), ["spotify", "web-radio"]);
+});
+
+test("a stop phrase stops web radio and Spotify and does not ask the model", async () => {
+  for (const line of ["Stop the music.", "pause the radio", "Hey Jarvis, turn the music off", "stop playing"]) {
+    let paused = false;
+    const player = {
+      kills: 0,
+      kill() {
+        this.kills += 1;
+      },
+      on() {},
+    };
+    assert.equal(startStationPlayer(RADIO, { PATH: "/usr/bin" }, () => player), true, line);
+    let fetched = false;
+    const heard = await replyTo(line, config, 4, searchEnv, async () => {
+      fetched = true;
+      throw new Error("search-token");
+    }, {
+      playback: {
+        spotifyApp: {
+          async running() {
+            return true;
+          },
+          async pause() {
+            paused = true;
+          },
+          async play() {
+            throw new Error("search-token");
+          },
+        },
+      },
+    });
+    assert.equal(fetched, false, line);
+    assert.equal(paused, true, line);
+    assert.equal(player.kills, 1, line);
+    assert.equal(heard.calledModel, false, line);
+    assert.equal(heard.usedTokens, 4, line);
+    assert.equal(heard.text, EN.playbackStopped, line);
+    assert.equal(heard.stopped, true, line);
+    assert.equal(heard.stationUrl, undefined, line);
+    assert.equal(heard.startedUrl, undefined, line);
+    assert.equal(heard.text.includes("search-token"), false, line);
+  }
+});
+
+test("stopping still confirms when Spotify is quiet or the pause fails", async () => {
+  let paused = false;
+  const quiet = await replyTo("Stop the music.", config, 1, searchEnv, async () => {
+    throw new Error("model");
+  }, {
+    playback: {
+      spotifyApp: {
+        async running() {
+          return false;
+        },
+        async pause() {
+          paused = true;
+        },
+      },
+    },
+  });
+  assert.equal(paused, false);
+  assert.equal(quiet.text, EN.playbackStopped);
+  assert.equal(quiet.stopped, true);
+  assert.equal(quiet.calledModel, false);
+
+  const failed = await replyTo("Stop.", config, 0, searchEnv, async () => {
+    throw new Error("model");
+  }, {
+    playback: {
+      spotifyApp: {
+        async running() {
+          return true;
+        },
+        async pause() {
+          throw new Error("osascript blew up search-token");
+        },
+      },
+    },
+  });
+  assert.equal(failed.text, EN.playbackStopped);
+  assert.equal(failed.stopped, true);
+  assert.equal(failed.text.includes("search-token"), false);
+  assert.equal(failed.text.includes("osascript"), false);
+});
+
+test("don't stop the music stays a conversation", async () => {
+  let paused = false;
+  const heard = await replyTo("Don't stop the music.", config, 0, searchEnv, async () => {
+    return Response.json({ choices: [{ message: { content: "OK." } }], usage: { total_tokens: 2 } });
+  }, {
+    playback: {
+      spotifyApp: {
+        async running() {
+          return true;
+        },
+        async pause() {
+          paused = true;
+        },
+      },
+    },
+  });
+  assert.equal(paused, false);
+  assert.equal(heard.calledModel, true);
+  assert.equal(heard.stopped, undefined);
+  assert.equal(heard.text, "OK.");
 });
 
 test("the Spotify app check asks AppleScript and hides secrets", async () => {

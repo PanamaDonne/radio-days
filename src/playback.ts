@@ -85,6 +85,12 @@ export function playbackModules(extra: readonly PlaybackModule[] = []): readonly
   return [...extra, spotifyModule, webRadioModule];
 }
 
+export async function stopMusicPlayback(input: { env: NodeJS.ProcessEnv; spotifyApp?: SpotifyApp }): Promise<void> {
+  stopStationPlayback();
+  const app = input.spotifyApp ?? localSpotifyApp(input.env);
+  await pauseSpotify(app);
+}
+
 export async function playRequest(input: PlayRequest): Promise<PlayReply> {
   const modules = input.setup?.modules ?? playbackModules();
   const chosen = modules.find((source) => source.accepts(input.utterance));
