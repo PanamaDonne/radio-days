@@ -9,6 +9,7 @@ import { HOUSE_PORT, DEFAULT_HOUSE_URL, loadConfigFile, resolveConfig, type Radi
 import { configuredEnv } from "./env.ts";
 import { parseRadioArgs, reportedFailure } from "./cli.ts";
 import { runDeviceLoop, type ServerFrame } from "./device-loop.ts";
+import { Lamp } from "./lamp.ts";
 import { housePairingForServer } from "./admin/store.ts";
 import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseServer } from "./house-server.ts";
 import { clearStoredNotes } from "./memory/open.ts";
@@ -112,6 +113,7 @@ async function runDevice(audioDevice: string | null): Promise<void> {
     throw error;
   }
   process.stderr.write(`${EN.listeningForWake}\n`);
+  const lamp = new Lamp();
   const capture = captureCommand(process.platform, config.audioDevice);
   const mic = spawn(capture.command, capture.args, {
     stdio: ["ignore", "pipe", "pipe"],
@@ -142,6 +144,10 @@ async function runDevice(audioDevice: string | null): Promise<void> {
       score: (pcm) => wake.score(pcm),
       suspend: () => wake.suspend(),
       cutoff,
+      lamp,
+      onWake: (line) => {
+        process.stderr.write(`${line}\n`);
+      },
       onScore: (probabilities) => {
         writeWakeDebug(process.env, probabilities, (line) => {
           process.stderr.write(`${line}\n`);

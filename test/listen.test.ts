@@ -7,6 +7,7 @@ import {
   decideListen,
   LISTEN_TIMEOUT_MS,
   overlapTail,
+  WAKE_PAUSE_MS,
   WAKE_WINDOW_BYTES,
 } from "../src/listen.ts";
 
@@ -33,6 +34,47 @@ test("ten seconds after the wake phrase the radio returns to idle", () => {
   });
 
   assert.equal(decision, "disarm");
+});
+
+test("a two second pause after the wake word does not end listening", () => {
+  const armedAt = 1_000;
+  const decision = decideListen({
+    armed: true,
+    armedAt,
+    now: armedAt + 2_000,
+    pending: tone(WAKE_WINDOW_BYTES),
+    frame: Buffer.alloc(3_200),
+    awaitingRequest: true,
+  });
+
+  assert.equal(decision, "wait");
+});
+
+test("silence after the wake pause sends the utterance", () => {
+  const armedAt = 1_000;
+  const decision = decideListen({
+    armed: true,
+    armedAt,
+    now: armedAt + WAKE_PAUSE_MS,
+    pending: tone(WAKE_WINDOW_BYTES),
+    frame: Buffer.alloc(3_200),
+    awaitingRequest: true,
+  });
+
+  assert.equal(decision, "transcribe");
+});
+
+test("silence after the request ends listening during the wake pause", () => {
+  const armedAt = 1_000;
+  const decision = decideListen({
+    armed: true,
+    armedAt,
+    now: armedAt + 400,
+    pending: tone(WAKE_WINDOW_BYTES),
+    frame: Buffer.alloc(3_200),
+  });
+
+  assert.equal(decision, "transcribe");
 });
 
 test("silence is not sent to speech recognition", () => {

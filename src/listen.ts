@@ -3,6 +3,9 @@ import { isSilence } from "./audio.ts";
 export const SAMPLE_RATE_HZ = 16_000;
 export const BYTES_PER_SECOND = SAMPLE_RATE_HZ * 2;
 export const LISTEN_TIMEOUT_MS = 10_000;
+export const WAKE_PAUSE_MS = 3_000;
+export const WAKE_TAIL_MS = 400;
+export const WAKE_TAIL_BYTES = (BYTES_PER_SECOND * WAKE_TAIL_MS) / 1_000;
 export const SILENCE_RMS = 500;
 export const WAKE_WINDOW_BYTES = BYTES_PER_SECOND * 2;
 export const MAX_UTTERANCE_BYTES = BYTES_PER_SECOND * 15;
@@ -17,6 +20,7 @@ export function decideListen(input: {
   now: number;
   pending: Buffer;
   frame: Buffer;
+  awaitingRequest?: boolean;
 }): ListenDecision {
   if (
     input.armed &&
@@ -25,9 +29,13 @@ export function decideListen(input: {
   ) {
     return "disarm";
   }
+  const pauseOpen =
+    input.awaitingRequest === true &&
+    input.armedAt !== null &&
+    input.now - input.armedAt < WAKE_PAUSE_MS;
   const ready =
     input.pending.length >= MAX_UTTERANCE_BYTES ||
-    (isSilence(input.frame, SILENCE_RMS) && input.pending.length > MIN_SPEECH_BYTES);
+    (!pauseOpen && isSilence(input.frame, SILENCE_RMS) && input.pending.length > MIN_SPEECH_BYTES);
   if (!ready) return "wait";
   if (isSilence(input.pending, SILENCE_RMS)) return "skip-silent";
   return "transcribe";

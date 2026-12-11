@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { Lamp } from "../src/lamp.ts";
 import { EN } from "../src/messages.ts";
 import {
   HEY_JARVIS_TRACE,
@@ -11,6 +12,7 @@ import {
   WAKE_SCORE_MIN_BYTES,
   WAKE_WORD_ID,
   aboveCutoff,
+  acknowledgeWake,
   emptyWakeAudio,
   formatWakeScore,
   hear,
@@ -19,6 +21,16 @@ import {
   wakeDebug,
   writeWakeDebug,
 } from "../src/wake.ts";
+
+test("Hey Jarvis turns the lamp to listening and writes that line", () => {
+  const lamp = new Lamp();
+  const lines: string[] = [];
+  acknowledgeWake({ lamp, write: (line) => lines.push(line) });
+
+  assert.equal(lamp.state, "listening");
+  assert.deepEqual(lines, [EN.listening]);
+  assert.deepEqual(lamp.history, ["idle", "listening"]);
+});
 
 test("Hey Jarvis probability above the cutoff wakes", () => {
   assert.equal(WAKE_WORD_ID, "hey_jarvis");
