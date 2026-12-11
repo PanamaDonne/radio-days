@@ -714,6 +714,32 @@ test("the radio's own turn records music search and playback", async () => {
   assert.equal(contestGrade.answerCorrect, true);
   assert.equal(contestGrade.playbackCorrect, true);
 
+  const winner = `https://open.spotify.com/track/${"c".repeat(22)}`;
+  const winnerHits = [
+    hit("DARA wins Eurovision", "Bangaranga won the contest."),
+    hit("Bangaranga - song and lyrics by DARA | Spotify", "Lyrics.", winner),
+  ];
+  const winnerTrace = trace({
+    answer: "Playing Bangaranga by DARA.",
+    startedUrl: winner,
+    searchQueries: ["the Eurovision Song Contest 2026 winner song"],
+    searchHits: winnerHits,
+  });
+  const winnerGrade = gradeQualityCase(qualityCase("eurovision"), winnerTrace, winnerHits);
+  assert.equal(winnerGrade.answerCorrect, true);
+  assert.equal(winnerGrade.playbackCorrect, true);
+  const other = `https://open.spotify.com/track/${"d".repeat(22)}`;
+  const wrongSong = gradeQualityCase(
+    qualityCase("eurovision"),
+    trace({
+      answer: "Playing Jazz Tune.",
+      startedUrl: other,
+      searchHits: [...winnerHits, hit("Jazz Tune - song by Someone | Spotify", "A song.", other)],
+    }),
+    [],
+  );
+  assert.equal(wrongSong.playbackCorrect, false);
+
   const urls: string[] = [];
   const spoken = await traceQualityTurn({
     item: qualityCase("spoken-url"),

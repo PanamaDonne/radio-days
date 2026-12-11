@@ -441,7 +441,7 @@ function playedWhatWasAsked(item: QualityCase, trace: TurnTrace): boolean {
   if (trace.startedUrl === null) return false;
   const hit = sourceHit(trace);
   if (hit === null) return false;
-  return expectMatches(item, hit, trace.startedUrl);
+  return expectMatches(item, hit, trace.startedUrl, trace.searchHits);
 }
 
 // The stream's own hit, or the search page fetched immediately before that stream.
@@ -466,18 +466,48 @@ function sourceHit(trace: TurnTrace): SearchHit | null {
   return null;
 }
 
-function expectMatches(item: QualityCase, hit: SearchHit, startedUrl: string): boolean {
+function expectMatches(item: QualityCase, hit: SearchHit, startedUrl: string, evidence: readonly SearchHit[]): boolean {
   const expect = item.expect;
   if (expect === undefined) return false;
   if (expect.artist !== undefined) return sameName(hitArtist(hit.title), expect.artist);
   if (expect.station !== undefined) {
     return hasStationToken(hit.title, expect.station) || hasStationToken(startedUrl, expect.station);
   }
-  if (expect.words !== undefined) {
-    const heard = new Set(words(`${hit.title} ${hit.content}`));
-    return expect.words.every((word) => heard.has(word.toLowerCase()));
-  }
+  if (expect.words !== undefined) return wordsMatchPlay(expect.words, hit, startedUrl, evidence);
   return false;
+}
+
+// A catalog page often does not repeat the question. The played title still has
+// to appear in the other hits from this run, and those hits have to carry the words.
+function wordsMatchPlay(expected: readonly string[], hit: SearchHit, startedUrl: string, evidence: readonly SearchHit[]): boolean {
+  const heard = new Set(words(`${hit.title} ${hit.content}`));
+  if (expected.every((word) => heard.has(word.toLowerCase()))) return true;
+  if (!isCatalogPlay(startedUrl)) return false;
+  const titleWords = catalogTitleWords(hit.title);
+  if (titleWords.length === 0) return false;
+  const started = urlKey(startedUrl);
+  const rest = evidence
+    .filter((other) => urlKey(other.url ?? "") !== started)
+    .map((other) => `${other.title} ${other.content}`)
+    .join(" ");
+  const restWords = new Set(words(rest));
+  if (!titleWords.every((word) => restWords.has(word))) return false;
+  return expected.every((word) => restWords.has(word.toLowerCase()));
+}
+
+function isCatalogPlay(value: string): boolean {
+  return /^https:\/\/(?:open|play)\.spotify\.com\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(?:embed\/)?(?:album|artist|track)\/[A-Za-z0-9]{22}(?:[/?#]|$)/i.test(
+    value.trim(),
+  );
+}
+
+function catalogTitleWords(title: string): string[] {
+  const cleaned = title.replace(/\s+\|\s+spotify$/i, "").trim();
+  const song = /^(.*?)\s+-\s+song(?:\s+and\s+lyrics)?\s+by\s+/i.exec(cleaned);
+  const album = /^(.*?)\s+-\s+album by\s+/i.exec(cleaned);
+  const by = /^(.*?)\s+by\s+/i.exec(cleaned);
+  const name = (song?.[1] ?? album?.[1] ?? by?.[1] ?? cleaned).trim();
+  return words(name).filter((word) => word.length >= 4 && !STOP_WORDS.has(word));
 }
 
 function hitArtist(title: string): string {

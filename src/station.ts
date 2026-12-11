@@ -263,6 +263,10 @@ async function probe(
   return { ok: true, url, response, body, metadata: response.headers.get("icy-name") ?? "", page };
 }
 
+export function readLimitedBody(response: Response, max: number): Promise<Uint8Array> {
+  return peekBody(response, max);
+}
+
 async function peekBody(response: Response, max: number): Promise<Uint8Array> {
   const reader = response.body?.getReader();
   if (reader === undefined) return new Uint8Array();

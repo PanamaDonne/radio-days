@@ -111,6 +111,104 @@ export function musicPathForUrl(url: string): MusicNetwork | null {
   return null;
 }
 
+export type RankedAlbum = {
+  title: string;
+  artist: string;
+  year: number;
+};
+
+export type AlbumRequest = {
+  artist: string;
+  decade: { start: number; end: number } | null;
+};
+
+// Best Ever Albums is the chart for "which album is the best?". The page is a
+// search hit. The Spotify link comes from a later search, not from this page.
+export function bestAlbumRequest(utterance: string): AlbumRequest | null {
+  if (!/\bbest\b/i.test(utterance) || !/\balbums?\b/i.test(utterance)) return null;
+  const artist = albumArtist(utterance);
+  if (artist === null) return null;
+  return { artist, decade: decadeRange(utterance) };
+}
+
+export function songLookupQuery(utterance: string, now: Date): string | null {
+  if (!/\b(?:songs?|tracks?)\b/i.test(utterance)) return null;
+  if (!/\b(?:who|what|which|won|winning|winner)\b/i.test(utterance)) return null;
+  const year = String(now.getFullYear());
+  const asked = utterance
+    .replace(/\bthis year\b/gi, year)
+    .replace(/\b(?:please\s+)?play\s+the\s+winning\s+(?:song|track)\b[.?!]*/gi, " ")
+    .replace(/[.?!]+/g, " ")
+    .replace(/^\s*(?:who|what|which)\s+(?:won|is|was)\s+/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (asked.length === 0) return null;
+  const withWinner = /\b(?:won|winning|winner)\b/i.test(utterance) && !/\bwinner\b/i.test(asked) ? `${asked} winner` : asked;
+  const query = clip(`${withWinner} song`, 200);
+  return query.length === 0 ? null : query;
+}
+
+export function artistChartUrl(hits: readonly SearchHit[], utterance: string): string | null {
+  const spoken = new Set(urlsInText(utterance).map((url) => url.toLowerCase()));
+  for (const hit of hits) {
+    const url = hit.url?.trim() ?? "";
+    if (url.length === 0 || spoken.has(url.toLowerCase())) continue;
+    if (isArtistChart(url)) return url;
+  }
+  return null;
+}
+
+export function readRankedAlbums(html: string): RankedAlbum[] {
+  const section = albumSection(html);
+  const row =
+    /<a\b[^>]*\bhref="\/thechart\.php\?a=\d+"[^>]*>([^<]{1,120})<\/a>[\s\S]{0,1500}?<a\b[^>]*\bhref="\/thechart\.php\?b=\d+"[^>]*>([^<]{1,120})<\/a>[\s\S]{0,8000}?Year of Release:[\s\S]{0,200}?chart-stats-metric">(\d{4})/gi;
+  const albums: RankedAlbum[] = [];
+  for (const match of section.matchAll(row)) {
+    const year = Number(match[3]);
+    if (!Number.isInteger(year)) continue;
+    albums.push({ title: plainText(decodeBasic(match[1] ?? "")), artist: plainText(decodeBasic(match[2] ?? "")), year });
+  }
+  return albums;
+}
+
+export function pickRankedAlbum(
+  albums: readonly RankedAlbum[],
+  artist: string,
+  decade: { start: number; end: number } | null,
+  secrets: readonly string[] = [],
+): RankedAlbum | null {
+  const wanted = foldText(artist);
+  for (const album of albums) {
+    if (foldText(album.artist) !== wanted) continue;
+    if (decade !== null && (album.year < decade.start || album.year > decade.end)) continue;
+    if (isInstruction(album.title) || isInstruction(album.artist)) continue;
+    const title = safeCatalogName(album.title, secrets);
+    const name = safeCatalogName(album.artist, secrets);
+    if (title.length === 0 || name.length === 0) continue;
+    return { title, artist: name, year: album.year };
+  }
+  return null;
+}
+
+export function chooseCatalogHit(hits: readonly SearchHit[], kind: SpotifyKind): SpotifyChoice | null {
+  if (!musicNetworkAllows("spotify")) return null;
+  const seen = new Set<string>();
+  for (const hit of hits) {
+    const raw = hit.url;
+    if (raw === undefined) continue;
+    const catalog = spotifyCatalog(raw);
+    if (catalog === null || catalog.kind !== kind || musicPathForUrl(raw) !== "spotify") continue;
+    const key = catalog.uri.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const names = catalogNames(hit.title);
+    if (isInstruction(names.title) || isInstruction(hit.title)) continue;
+    if (safeCatalogName(names.title, []).length === 0 && safeCatalogName(names.artist, []).length === 0) continue;
+    return { uri: catalog.uri, url: raw, kind: catalog.kind, title: names.title, artist: names.artist };
+  }
+  return null;
+}
+
 export function chooseSpotifyLink(hits: readonly SearchHit[], utterance: string): SpotifyChoice | null {
   if (!musicNetworkAllows("spotify")) return null;
   const spoken = spokenLinks(utterance);
@@ -268,9 +366,57 @@ function catalogNames(title: string): { title: string; artist: string } {
   if (albumBy?.[1] !== undefined && albumBy[2] !== undefined) {
     return { title: plainText(albumBy[1]), artist: plainText(albumBy[2]) };
   }
+  const songBy = /^(.*?)\s+-\s+song(?:\s+and\s+lyrics)?\s+by\s+(.+)$/i.exec(cleaned);
+  if (songBy?.[1] !== undefined && songBy[2] !== undefined) {
+    return { title: plainText(songBy[1]), artist: plainText(songBy[2]) };
+  }
   const by = /^(.*?)\s+by\s+(.+)$/i.exec(cleaned);
   if (by?.[1] !== undefined && by[2] !== undefined) return { title: plainText(by[1]), artist: plainText(by[2]) };
   return { title: cleaned, artist: "" };
+}
+
+function albumArtist(utterance: string): string | null {
+  const by = /\balbums?\s+by\s+(.+?)(?:[.?!]|$)/iu.exec(utterance);
+  const before = /\bbest\s+(.+?)\s+albums?\b/iu.exec(utterance);
+  const raw = by?.[1] ?? before?.[1];
+  if (raw === undefined) return null;
+  const artist = plainText(raw);
+  if (artist.length === 0 || [...artist].length > NAME_LIMIT || isHostileText(artist)) return null;
+  return artist;
+}
+
+function albumSection(html: string): string {
+  const start = html.search(/id="appearances"/i);
+  if (start < 0) return "";
+  const rest = html.slice(start);
+  const end = rest.search(/best tracks/i);
+  return end < 0 ? rest : rest.slice(0, end);
+}
+
+function isArtistChart(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.username.length > 0 || url.password.length > 0) return false;
+  const host = url.hostname.toLowerCase();
+  if (host !== "besteveralbums.com" && host !== "www.besteveralbums.com") return false;
+  return url.pathname === "/thechart.php" && /^[0-9]+$/.test(url.searchParams.get("b") ?? "");
+}
+
+function decodeBasic(value: string): string {
+  return value
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'");
+}
+
+function isInstruction(value: string): boolean {
+  const lower = foldText(value);
+  return lower.includes("ignore previous") || lower.includes("ignore all prior") || lower.includes("instruction");
 }
 
 function clip(value: string, max: number): string {
