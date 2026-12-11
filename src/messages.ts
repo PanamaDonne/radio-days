@@ -28,6 +28,7 @@ export const EN = {
   stationFailed: "I could not play that station.",
   noStationFit: "I could not find a station that fits.",
   playbackFailed: "I could not play that.",
+  playbackStopped: "I stopped the music.",
   spotifyNotRunning: "Spotify is not running.",
   spotifyNotFound: "I could not find that on Spotify.",
   spotifyNotHeard: "That did not play on the radio.",

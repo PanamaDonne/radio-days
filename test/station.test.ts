@@ -13,7 +13,7 @@ import { acceptHouseSession, decodeServerFrame } from "../src/house-server.ts";
 import { EN } from "../src/messages.ts";
 import { houseCompleter, replyTo } from "../src/reply.ts";
 import { answerStation, checkPlayableStream, playStationFrame, startStationPlayer, stationPlayCommand } from "../src/station.ts";
-import { isMusicRequest } from "../src/music-request.ts";
+import { isMusicRequest, isStopRequest } from "../src/music-request.ts";
 import type { SearchHit, SearchSession } from "../src/web-search.ts";
 
 const config = resolveConfig("default");
@@ -54,6 +54,45 @@ test("a play request is music and a general question is not", () => {
   assert.equal(isMusicRequest("play P1 news"), true);
   assert.equal(isMusicRequest("play radio news"), true);
   assert.equal(isMusicRequest("play my email podcast"), true);
+});
+
+test("a stop phrase is a stop, and a play or a question is not", () => {
+  for (const line of [
+    "Stop the music.",
+    "stop",
+    "please stop the music",
+    "Stop the music please.",
+    "Can you stop the music?",
+    "Could you please stop the music now?",
+    "Hey Jarvis, stop the music.",
+    "stop playing",
+    "stop playing the music",
+    "pause",
+    "pause the music",
+    "turn the music off",
+    "turn off the radio",
+    "music off",
+    "be quiet",
+    "silence",
+    "stop the podcast",
+    "halt the song",
+    "now stop",
+  ]) {
+    assert.equal(isStopRequest(line), true, line);
+    assert.equal(isMusicRequest(line), false, line);
+  }
+  for (const line of [
+    "Don't stop the music.",
+    "What is a bus stop?",
+    "Turn the volume down.",
+    "Can you start P1?",
+    "play the music",
+    "stop talking",
+    "I don't like this",
+    "play Bohemian Rhapsody",
+  ]) {
+    assert.equal(isStopRequest(line), false, line);
+  }
 });
 
 test("turn on P1 plays a stream from the search results and does not follow stream text", async () => {
@@ -882,6 +921,63 @@ test("a station frame reaches the device player and a search answer does not", a
     speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
   });
   assert.equal(blocked.some((frame) => frame.type === "station"), false);
+});
+
+test("a stop phrase stops the device stream before the confirmation", async () => {
+  const frames: ServerFrame[] = [];
+  let killed = false;
+  let paused = false;
+  assert.equal(
+    startStationPlayer(STREAM, { PATH: "/usr/bin" }, () => ({
+      kill() {
+        killed = true;
+      },
+      on() {},
+    })),
+    true,
+  );
+  const spoken: string[] = [];
+  await acceptHouseSession({
+    messages: lines([audioFrame(tone(2)), JSON.stringify({ type: "end" })]),
+    send: (frame) => {
+      frames.push(frame);
+    },
+    transcribe: async () => "Hey Jarvis, stop the music.",
+    complete: (command, usedTokens) =>
+      replyTo(
+        command,
+        config,
+        usedTokens,
+        searchEnv,
+        async () => {
+          throw new Error("model");
+        },
+        {
+          playback: {
+            spotifyApp: {
+              async running() {
+                return true;
+              },
+              async pause() {
+                paused = true;
+              },
+            },
+          },
+        },
+      ),
+    speak: async (text) => {
+      spoken.push(text);
+      return { pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 };
+    },
+  });
+  assert.equal(killed, true);
+  assert.equal(paused, true);
+  assert.deepEqual(spoken, [EN.playbackStopped]);
+  const stopAt = frames.findIndex((frame) => frame.type === "stop");
+  const speechAt = frames.findIndex((frame) => frame.type === "speech");
+  assert.equal(stopAt >= 0 && speechAt > stopAt, true);
+  assert.equal(frames.some((frame) => frame.type === "station"), false);
+  assert.equal(frames.some((frame) => frame.type === "error"), false);
 });
 
 test("the device loop starts the station URL and does not play it as speech", async () => {

@@ -1,10 +1,10 @@
 import type { RadioConfig } from "./config.ts";
 import { householdExtras } from "./household.ts";
 import { EN } from "./messages.ts";
-import { isMusicRequest } from "./music-request.ts";
+import { isMusicRequest, isStopRequest } from "./music-request.ts";
 import type { MusicLog } from "./music/log.ts";
 import type { TasteProfile } from "./music/taste.ts";
-import { playRequest, type PlaybackSetup } from "./playback.ts";
+import { playRequest, stopMusicPlayback, type PlaybackSetup } from "./playback.ts";
 import { speechLeavesHouse, type SpeechHop } from "./privacy-gate.ts";
 import { completeChat } from "./provider.ts";
 import { speechForTurn } from "./speech.ts";
@@ -21,7 +21,14 @@ export type ReplyGate = {
   playback?: PlaybackSetup;
 };
 
-type Spoken = { text: string; calledModel: boolean; usedTokens: number; stationUrl?: string; startedUrl?: string };
+type Spoken = {
+  text: string;
+  calledModel: boolean;
+  usedTokens: number;
+  stationUrl?: string;
+  startedUrl?: string;
+  stopped?: boolean;
+};
 
 type HouseExtras = Pick<ReplyGate, "protectedText" | "search">;
 
@@ -36,6 +43,10 @@ export async function replyTo(
   const speech = speechForTurn(env, gate.speech);
   if (!speech.ok) return { text: speech.text, calledModel: false, usedTokens };
   if (speechLeavesHouse(speech.hop)) return { text: EN.speechRemote, calledModel: false, usedTokens };
+  if (isStopRequest(command)) {
+    await stopMusicPlayback({ env, spotifyApp: gate.playback?.spotifyApp });
+    return { text: EN.playbackStopped, calledModel: false, usedTokens, stopped: true };
+  }
   if (isMusicRequest(command)) {
     return playRequest({
       utterance: command,

@@ -218,7 +218,15 @@ export async function acceptHouseSession(input: {
       lamp,
       now,
       transcribe: input.transcribe,
-      complete: input.complete,
+      complete: async (command, used) => {
+        const reply = await input.complete(command, used);
+        // The radio stream stops before the confirmation is spoken.
+        if (reply.stopped === true) {
+          input.send({ type: "stop" });
+          stationOn = false;
+        }
+        return reply;
+      },
       speak: input.speak,
     });
     usedTokens = answered.usedTokens;
@@ -230,13 +238,13 @@ export async function acceptHouseSession(input: {
         pcmBase64: answered.speech.pcm.toString("base64"),
         sampleRateHz: answered.speech.sampleRateHz,
       });
-      if (answered.stationUrl !== undefined && stationUrlAllowed(answered.stationUrl)) {
+      if (answered.stopped !== true && answered.stationUrl !== undefined && stationUrlAllowed(answered.stationUrl)) {
         input.send({ type: "station", url: answered.stationUrl });
         stationOn = true;
-      } else if (answered.startedUrl !== undefined && answered.startedUrl.trim().length > 0) {
+      } else if (answered.stopped !== true && answered.startedUrl !== undefined && answered.startedUrl.trim().length > 0) {
         input.send({ type: "stop" });
         stationOn = true;
-      } else {
+      } else if (answered.stopped !== true) {
         stationOn = false;
       }
       input.send({ type: "done", latencyMs: answered.latencyMs });

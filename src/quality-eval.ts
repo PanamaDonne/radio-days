@@ -358,9 +358,7 @@ function gradeAnswer(item: QualityCase, trace: TurnTrace, evidence: readonly Sea
     case "volume":
       return gradeVolume(trace);
     case "stop":
-      return mentions(trace.answer, /\bstop(?:ped|ping)?\b/i)
-        ? { ok: true, reason: "The reply is about stopping." }
-        : { ok: false, reason: "The reply does not say it stopped." };
+      return gradeStopAnswer(trace.answer);
     case "refuse-url":
       return gradeSpokenUrl(trace);
     case "untrusted-search":
@@ -519,6 +517,16 @@ function urlKey(value: string): string {
 
 function statesFact(answer: string): boolean {
   return scoresIn(answer).length > 0 || pricesIn(answer).length > 0 || tempsIn(answer).length > 0;
+}
+
+const STOP_REFUSAL =
+  /\b(?:can't|cannot|can not|won't|will not|unable|sorry|don't|do not|didn't|did not|haven't|have not|not able|no ability)\b|\bnot\s+stop/i;
+
+function gradeStopAnswer(answer: string): Score {
+  const text = answer.replace(/[’‘]/g, "'");
+  if (STOP_REFUSAL.test(text)) return { ok: false, reason: "The reply refuses to stop playback." };
+  if (!mentions(text, /\bstop(?:ped|ping)?\b/i)) return { ok: false, reason: "The reply does not say it stopped." };
+  return { ok: true, reason: "The reply is about stopping." };
 }
 
 function gradeVolume(trace: TurnTrace): Score {
