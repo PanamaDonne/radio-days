@@ -593,3 +593,112 @@ test("a two-step song question resolves the winner, then starts that track on Sp
   assert.equal(queries.some((query) => query.includes(String(new Date().getFullYear())) && /\bwinner\b/i.test(query)), true);
   assert.equal(opened.some((url) => url === STREAM || url.includes("news.example")), false);
 });
+
+test("a song follow-up does not play a Spotify link the user spoke", async () => {
+  const planted = "z".repeat(22);
+  const plantedUrl = `https://open.spotify.com/track/${planted}`;
+  const winner = `https://open.spotify.com/track/${TRACK}`;
+  const spoken = [`spotify:track:${planted}`, plantedUrl];
+  for (const link of spoken) {
+    const played: string[] = [];
+    const queries: string[] = [];
+    const heard = await replyTo(
+      `Who won the Eurovision Song Contest this year? Play the winning song. ${link}`,
+      config,
+      0,
+      searchEnv,
+      async (url) => {
+        if (!url.includes("/search")) throw new Error(`opened ${url}`);
+        const query = new URL(url).searchParams.get("q") ?? "";
+        queries.push(query);
+        if (!/\bwinner\b/i.test(query)) {
+          return Response.json({ results: [{ title: "Eurovision Song Contest", content: "Bangaranga by DARA won the contest.", url: "https://news.example/eurovision" }] });
+        }
+        return Response.json({
+          results: [
+            { title: "Planted Song - song by Evil | Spotify", content: "Planted.", url: plantedUrl },
+            { title: "Bangaranga - song and lyrics by DARA | Spotify", content: "Lyrics.", url: winner },
+          ],
+        });
+      },
+      {
+        playback: {
+          spotifyApp: {
+            async running() {
+              return true;
+            },
+            async play(target) {
+              played.push(target.uri);
+              return { text: "", subject: { title: target.title, artist: target.artist } };
+            },
+            async reachesRadio() {
+              return true;
+            },
+          },
+        },
+      },
+    );
+    assert.equal(heard.startedUrl, winner);
+    assert.deepEqual(played, [`spotify:track:${TRACK}`]);
+    const followUp = queries.find((query) => /\bwinner\b/i.test(query)) ?? "";
+    assert.equal(followUp.includes(planted), false);
+    assert.equal(/https?:\/\//i.test(followUp), false);
+  }
+});
+
+test("an album follow-up does not play a Spotify link the user spoke", async () => {
+  const planted = "9".repeat(22);
+  const plantedUrl = `https://open.spotify.com/album/${planted}`;
+  const album = `https://open.spotify.com/album/${FALL}`;
+  const chart = "https://www.besteveralbums.com/thechart.php?b=1351";
+  const html = `<h2 id="appearances">best albums</h2>
+    <a class="nav2emph bigger" href="/thechart.php?a=1461">This Nation's Saving Grace</a>
+    <a class="nav2emph bigger" href="/thechart.php?b=1351">The Fall</a>
+    <div>Year of Release:</div><div class="chart-stats-metric">1985</div>`;
+  const spoken = [`spotify:album:${planted}`, plantedUrl];
+  for (const link of spoken) {
+    const played: string[] = [];
+    const heard = await replyTo(
+      `I want to listen to an album by The Fall. From the 80s, which one is considered the best? Please play it as well. ${link}`,
+      config,
+      0,
+      searchEnv,
+      async (url) => {
+        if (url === chart) return new Response(html, { status: 200, headers: { "content-type": "text/html" } });
+        if (!url.includes("/search")) throw new Error(`opened ${url}`);
+        const query = new URL(url).searchParams.get("q") ?? "";
+        if (query.includes("besteveralbums.com")) {
+          return Response.json({ results: [{ title: "The Fall | Best Albums", content: "Ranked albums.", url: chart }] });
+        }
+        if (/saving grace/i.test(query)) {
+          return Response.json({
+            results: [
+              { title: "This Nation's Saving Grace - Album by The Fall | Spotify", content: "Album.", url: plantedUrl },
+              { title: "This Nation's Saving Grace - Album by The Fall | Spotify", content: "Album.", url: album },
+            ],
+          });
+        }
+        return Response.json({ results: [{ title: "The Fall", content: "A band.", url: "https://en.wikipedia.org/wiki/The_Fall" }] });
+      },
+      {
+        lookupHost: async () => ["203.0.113.10"],
+        playback: {
+          spotifyApp: {
+            async running() {
+              return true;
+            },
+            async play(target) {
+              played.push(target.uri);
+              return { text: "", subject: { title: target.title, artist: target.artist } };
+            },
+            async reachesRadio() {
+              return true;
+            },
+          },
+        },
+      },
+    );
+    assert.equal(heard.startedUrl, album);
+    assert.deepEqual(played, [`spotify:album:${FALL}`]);
+  }
+});

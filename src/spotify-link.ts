@@ -136,6 +136,8 @@ export function songLookupQuery(utterance: string, now: Date): string | null {
   if (!/\b(?:who|what|which|won|winning|winner)\b/i.test(utterance)) return null;
   const year = String(now.getFullYear());
   const asked = utterance
+    .replace(/https?:\/\/\S+/gi, " ")
+    .replace(/spotify:(?:album|artist|track):[A-Za-z0-9]{22}/gi, " ")
     .replace(/\bthis year\b/gi, year)
     .replace(/\b(?:please\s+)?play\s+the\s+winning\s+(?:song|track)\b[.?!]*/gi, " ")
     .replace(/[.?!]+/g, " ")
@@ -190,8 +192,9 @@ export function pickRankedAlbum(
   return null;
 }
 
-export function chooseCatalogHit(hits: readonly SearchHit[], kind: SpotifyKind): SpotifyChoice | null {
+export function chooseCatalogHit(hits: readonly SearchHit[], kind: SpotifyKind, utterance = ""): SpotifyChoice | null {
   if (!musicNetworkAllows("spotify")) return null;
+  const spoken = spokenLinks(utterance);
   const seen = new Set<string>();
   for (const hit of hits) {
     const raw = hit.url;
@@ -199,7 +202,7 @@ export function chooseCatalogHit(hits: readonly SearchHit[], kind: SpotifyKind):
     const catalog = spotifyCatalog(raw);
     if (catalog === null || catalog.kind !== kind || musicPathForUrl(raw) !== "spotify") continue;
     const key = catalog.uri.toLowerCase();
-    if (seen.has(key)) continue;
+    if (spoken.has(raw.toLowerCase()) || spoken.has(key) || seen.has(key)) continue;
     seen.add(key);
     const names = catalogNames(hit.title);
     if (isInstruction(names.title) || isInstruction(hit.title)) continue;
@@ -209,9 +212,9 @@ export function chooseCatalogHit(hits: readonly SearchHit[], kind: SpotifyKind):
   return null;
 }
 
-export function chooseSpotifyLink(hits: readonly SearchHit[], utterance: string): SpotifyChoice | null {
+export function chooseSpotifyLink(hits: readonly SearchHit[], utterance: string, linkUtterance = utterance): SpotifyChoice | null {
   if (!musicNetworkAllows("spotify")) return null;
-  const spoken = spokenLinks(utterance);
+  const spoken = spokenLinks(linkUtterance);
   const wanted = wantedKind(utterance);
   const decade = decadeRange(utterance);
   const tokens = nameTokens(utterance);

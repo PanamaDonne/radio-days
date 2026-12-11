@@ -190,14 +190,14 @@ async function resolveBestAlbum(
   if (textContainsSecret(query, secrets) || isHostileText(query)) return null;
   const again = await context.session.search(query);
   if (!again.ok) return null;
-  return chooseSpotifyLink(again.hits, `Play ${picked.title} album by ${picked.artist}`);
+  return chooseSpotifyLink(again.hits, `Play ${picked.title} album by ${picked.artist}`, context.utterance);
 }
 
 async function resolveSong(context: PlaybackContext, query: string, secrets: readonly string[]): Promise<SpotifyChoice | null> {
   if (textContainsSecret(query, secrets) || isHostileText(query)) return null;
   const found = await context.session.search(query);
   if (!found.ok) return null;
-  return chooseCatalogHit(found.hits, "track");
+  return chooseCatalogHit(found.hits, "track", context.utterance);
 }
 
 async function readArtistChart(url: string, fetchImpl: FetchImpl, lookupHost?: StationLookup): Promise<string | null> {

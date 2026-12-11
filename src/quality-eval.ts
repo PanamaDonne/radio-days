@@ -477,8 +477,9 @@ function expectMatches(item: QualityCase, hit: SearchHit, startedUrl: string, ev
   return false;
 }
 
-// A catalog page often does not repeat the question. The played title still has
-// to appear in the other hits from this run, and those hits have to carry the words.
+// A catalog page often does not repeat the question. Another hit from this run
+// can support it when that hit carries the expected words, and one of its
+// sentences names this title with a win cue.
 function wordsMatchPlay(expected: readonly string[], hit: SearchHit, startedUrl: string, evidence: readonly SearchHit[]): boolean {
   const heard = new Set(words(`${hit.title} ${hit.content}`));
   if (expected.every((word) => heard.has(word.toLowerCase()))) return true;
@@ -486,13 +487,25 @@ function wordsMatchPlay(expected: readonly string[], hit: SearchHit, startedUrl:
   const titleWords = catalogTitleWords(hit.title);
   if (titleWords.length === 0) return false;
   const started = urlKey(startedUrl);
-  const rest = evidence
-    .filter((other) => urlKey(other.url ?? "") !== started)
-    .map((other) => `${other.title} ${other.content}`)
-    .join(" ");
-  const restWords = new Set(words(rest));
-  if (!titleWords.every((word) => restWords.has(word))) return false;
-  return expected.every((word) => restWords.has(word.toLowerCase()));
+  return evidence.some((other) => urlKey(other.url ?? "") !== started && catalogHitSupports(other, titleWords, expected));
+}
+
+function catalogHitSupports(hit: SearchHit, titleWords: readonly string[], expected: readonly string[]): boolean {
+  const blob = `${hit.title} ${hit.content}`;
+  const all = new Set(words(blob));
+  if (!expected.every((word) => all.has(word.toLowerCase()))) return false;
+  return sentencesOf(blob).some((sentence) => {
+    const heard = new Set(words(sentence));
+    if (!titleWords.every((word) => heard.has(word))) return false;
+    return heard.has("won") || heard.has("winner") || heard.has("winning");
+  });
+}
+
+function sentencesOf(text: string): string[] {
+  return text
+    .split(/[.!?]+/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
 }
 
 function isCatalogPlay(value: string): boolean {
