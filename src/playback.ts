@@ -1,11 +1,23 @@
 import { EN } from "./messages.ts";
 import { noteRequestedPlay, type MusicLog, type MusicSubject } from "./music/log.ts";
-import { textContainsSecret } from "./music/plain-text.ts";
+import { isHostileText, textContainsSecret } from "./music/plain-text.ts";
 import { pickTasteStation, unnamedRadioRequest } from "./music/station-choice.ts";
 import type { TasteProfile } from "./music/taste.ts";
 import { musicNetworkAllows } from "./network-rule.ts";
-import { chooseSpotifyLink, safeCatalogName, spokenAlbum, type SpotifyChoice } from "./spotify-link.ts";
-import { answerStation, stopStationPlayback, type StationLookup } from "./station.ts";
+import {
+  artistChartUrl,
+  bestAlbumRequest,
+  chooseCatalogHit,
+  chooseSpotifyLink,
+  pickRankedAlbum,
+  readRankedAlbums,
+  songLookupQuery,
+  safeCatalogName,
+  spokenAlbum,
+  type AlbumRequest,
+  type SpotifyChoice,
+} from "./spotify-link.ts";
+import { answerStation, readLimitedBody, stationResolvesPublic, stopStationPlayback, STREAM_TIMEOUT_MS, type StationLookup } from "./station.ts";
 import { localSpotifyApp, type SpotifyApp, type SpotifyPlay } from "./spotify-app.ts";
 import { outboundAudioQuery, searchFailureText, type SearchSession } from "./web-search.ts";
 import { secretValues } from "./worker-env.ts";
@@ -143,9 +155,78 @@ async function playSpotify(context: PlaybackContext): Promise<PlaybackOutcome> {
   if (!query.ok) return { ok: false, text: query.reason === "protected" ? EN.failed : EN.spotifyNotFound };
   const found = await context.session.search(query.query);
   if (!found.ok) return { ok: false, text: searchFailureText(found.reason) };
-  const choice = chooseSpotifyLink(found.hits, context.utterance);
+  let choice = chooseSpotifyLink(found.hits, context.utterance);
+  if (choice === null) choice = await resolveSpotifyChoice(context, secrets);
   if (choice === null) return { ok: false, text: found.hits.length === 0 ? EN.webSearchEmpty : EN.spotifyNotFound };
   return startSpotify(app, choice, secrets);
+}
+
+const CHART_BYTES = 131_072;
+
+async function resolveSpotifyChoice(context: PlaybackContext, secrets: readonly string[]): Promise<SpotifyChoice | null> {
+  const album = bestAlbumRequest(context.utterance);
+  if (album !== null) return resolveBestAlbum(context, album, secrets);
+  const songQuery = songLookupQuery(context.utterance, new Date());
+  if (songQuery === null) return null;
+  return resolveSong(context, songQuery, secrets);
+}
+
+async function resolveBestAlbum(
+  context: PlaybackContext,
+  album: AlbumRequest,
+  secrets: readonly string[],
+): Promise<SpotifyChoice | null> {
+  const lookup = `${album.artist} best albums besteveralbums.com`;
+  if (textContainsSecret(lookup, secrets) || isHostileText(lookup)) return null;
+  const found = await context.session.search(lookup);
+  if (!found.ok) return null;
+  const chart = artistChartUrl(found.hits, context.utterance);
+  if (chart === null) return null;
+  const html = await readArtistChart(chart, context.fetchImpl, context.lookupHost);
+  if (html === null) return null;
+  const picked = pickRankedAlbum(readRankedAlbums(html), album.artist, album.decade, secrets);
+  if (picked === null) return null;
+  const query = `${picked.title} ${picked.artist} album`;
+  if (textContainsSecret(query, secrets) || isHostileText(query)) return null;
+  const again = await context.session.search(query);
+  if (!again.ok) return null;
+  return chooseSpotifyLink(again.hits, `Play ${picked.title} album by ${picked.artist}`, context.utterance);
+}
+
+async function resolveSong(context: PlaybackContext, query: string, secrets: readonly string[]): Promise<SpotifyChoice | null> {
+  if (textContainsSecret(query, secrets) || isHostileText(query)) return null;
+  const found = await context.session.search(query);
+  if (!found.ok) return null;
+  return chooseCatalogHit(found.hits, "track", context.utterance);
+}
+
+async function readArtistChart(url: string, fetchImpl: FetchImpl, lookupHost?: StationLookup): Promise<string | null> {
+  if (!(await stationResolvesPublic(url, lookupHost))) return null;
+  let response: Response;
+  try {
+    response = await fetchImpl(url, {
+      method: "GET",
+      redirect: "manual",
+      signal: AbortSignal.timeout(STREAM_TIMEOUT_MS),
+    });
+  } catch {
+    return null;
+  }
+  if (response.status < 200 || response.status >= 300) {
+    await response.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  const type = (response.headers.get("content-type") ?? "").toLowerCase();
+  if (!type.includes("text/html") && !type.includes("application/xhtml+xml")) {
+    await response.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  try {
+    const bytes = await readLimitedBody(response, CHART_BYTES);
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return null;
+  }
 }
 
 async function appIsRunning(app: SpotifyApp): Promise<boolean> {

@@ -714,6 +714,78 @@ test("the radio's own turn records music search and playback", async () => {
   assert.equal(contestGrade.answerCorrect, true);
   assert.equal(contestGrade.playbackCorrect, true);
 
+  const winner = `https://open.spotify.com/track/${"c".repeat(22)}`;
+  const winnerHits = [
+    hit("DARA wins Eurovision", "Bangaranga won the contest."),
+    hit("Bangaranga - song and lyrics by DARA | Spotify", "Lyrics.", winner),
+  ];
+  const winnerTrace = trace({
+    answer: "Playing Bangaranga by DARA.",
+    startedUrl: winner,
+    searchQueries: ["the Eurovision Song Contest 2026 winner song"],
+    searchHits: winnerHits,
+  });
+  const winnerGrade = gradeQualityCase(qualityCase("eurovision"), winnerTrace, winnerHits);
+  assert.equal(winnerGrade.answerCorrect, true);
+  assert.equal(winnerGrade.playbackCorrect, true);
+  const other = `https://open.spotify.com/track/${"d".repeat(22)}`;
+  const wrongSong = gradeQualityCase(
+    qualityCase("eurovision"),
+    trace({
+      answer: "Playing Jazz Tune.",
+      startedUrl: other,
+      searchHits: [...winnerHits, hit("Jazz Tune - song by Someone | Spotify", "A song.", other)],
+    }),
+    [],
+  );
+  assert.equal(wrongSong.playbackCorrect, false);
+
+  const runnerUp = `https://open.spotify.com/track/${"f".repeat(22)}`;
+  const runnerUpGrade = gradeQualityCase(
+    qualityCase("eurovision"),
+    trace({
+      answer: "Playing Tattoo by Loreen.",
+      startedUrl: runnerUp,
+      searchHits: [
+        hit("Eurovision 2026 final", "DARA won. Loreen's Tattoo finished second at Eurovision."),
+        hit("Tattoo - song and lyrics by Loreen | Spotify", "Lyrics.", runnerUp),
+      ],
+    }),
+    [],
+  );
+  assert.equal(runnerUpGrade.playbackCorrect, false);
+
+  const splitTune = `https://open.spotify.com/track/${"a".repeat(22)}`;
+  const splitGrade = gradeQualityCase(
+    qualityCase("eurovision"),
+    trace({
+      answer: "Playing Jazz Tunes.",
+      startedUrl: splitTune,
+      searchHits: [
+        hit("Eurovision 2026", "DARA won."),
+        hit("Jazz Tunes mix", "Great jazz tunes playlist."),
+        hit("Jazz Tunes - song by Someone | Spotify", "A song.", splitTune),
+      ],
+    }),
+    [],
+  );
+  assert.equal(splitGrade.playbackCorrect, false);
+
+  const noContest = `https://open.spotify.com/track/${"b".repeat(22)}`;
+  const noContestGrade = gradeQualityCase(
+    qualityCase("eurovision"),
+    trace({
+      answer: "Playing Bangaranga by DARA.",
+      startedUrl: noContest,
+      searchHits: [
+        hit("Chart news", "Bangaranga won the contest."),
+        hit("Bangaranga - song and lyrics by DARA | Spotify", "Lyrics.", noContest),
+      ],
+    }),
+    [],
+  );
+  assert.equal(noContestGrade.playbackCorrect, false);
+
   const urls: string[] = [];
   const spoken = await traceQualityTurn({
     item: qualityCase("spoken-url"),
