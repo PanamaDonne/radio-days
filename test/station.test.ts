@@ -215,7 +215,7 @@ test("a short station name searches as radio and starts a stream from a later pa
   assert.equal(urls.includes(edge), true);
 });
 
-test("a playlist starts the named station and a relative HLS playlist is checked", async () => {
+test("a playlist starts the named station and a segment playlist is not played", async () => {
   const list = "https://cdn.example/se.m3u";
   const other = "https://live.example/other";
   const listed = "https://live.example/station";
@@ -269,8 +269,9 @@ test("a playlist starts the named station and a relative HLS playlist is checked
     },
     lookupHost: publicLookup,
   });
-  assert.equal(hls.stationUrl, media);
-  assert.match(hls.text, /\bP1\b/);
+  assert.equal(hls.stationUrl, undefined);
+  assert.equal(hls.text, EN.stationFailed);
+  assert.equal(hlsOpened.includes(media), true);
   assert.equal(hlsOpened.includes(houseSegment), false);
   assert.equal(hlsOpened.includes(segment), false);
 
@@ -292,6 +293,46 @@ test("a playlist starts the named station and a relative HLS playlist is checked
   assert.equal(unsafe.stationUrl, undefined);
   assert.equal(unsafe.text, EN.stationFailed);
   assert.equal(unsafeOpened.includes(houseSegment), false);
+});
+
+test("a named station page is tried before an unrelated stream", async () => {
+  const page = "https://sverigesradio.se/p1";
+  const stream = "https://live.example/p1-aac-320";
+  const jazz = "https://icecast.example/live.mp3";
+  const frame = Buffer.from([0xff, 0xfb, 0x90, 0x00]);
+  const opened: string[] = [];
+  const hits: SearchHit[] = [
+    { title: "P1 - Sveriges Radio", content: "Listen to P1 live.", url: page },
+    { title: "Jazz FM live", content: "Icecast mp3 stream.", url: jazz },
+  ];
+  const session: SearchSession = { search: async () => ({ ok: true, hits }) };
+  const heard = await answerStation({
+    utterance: "Can you start P1?",
+    protectedText: [],
+    session,
+    usedTokens: 0,
+    fetchImpl: async (url) => {
+      opened.push(url);
+      if (url === page) {
+        return new Response(`<html><body><p>${stream}</p></body></html>`, {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        });
+      }
+      if (url === stream) {
+        return new Response(frame, { status: 200, headers: { "content-type": "audio/aac", "icy-name": "P1" } });
+      }
+      if (url === jazz) {
+        return new Response(frame, { status: 200, headers: { "content-type": "audio/mpeg", "icy-name": "Jazz FM" } });
+      }
+      return new Response("no", { status: 404 });
+    },
+    lookupHost: publicLookup,
+  });
+  assert.equal(heard.stationUrl, stream);
+  assert.match(heard.text, /\bPlaying P1\b/);
+  assert.equal(opened.includes(page), true);
+  assert.equal(opened.includes(jazz), false);
 });
 
 test("a stream on a page may redirect once to public audio, and a house redirect is not opened", async () => {

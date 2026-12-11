@@ -166,10 +166,14 @@ function playableCandidates(hits: readonly SearchHit[], utterance: string): { ur
 
 function hitScore(hit: SearchHit, hint: readonly string[]): number {
   const url = hit.url ?? "";
+  const titleHit = hint.some((token) => wordOnBoundary(hit.title, token));
+  const urlHit = url.length > 0 && hint.some((token) => wordOnBoundary(url, token));
+  const contentHit = hint.some((token) => wordOnBoundary(hit.content, token));
+  if (!titleHit && !urlHit && !contentHit) return 0;
   let score = 0;
-  if (hint.some((token) => wordOnBoundary(hit.title, token))) score += 3;
-  if (url.length > 0 && hint.some((token) => wordOnBoundary(url, token))) score += 3;
-  if (hint.some((token) => wordOnBoundary(hit.content, token))) score += 1;
+  if (titleHit) score += 3;
+  if (urlHit) score += 3;
+  if (contentHit) score += 1;
   if (url.length > 0 && looksLikeStream(url)) score += 8;
   if (/(?:\.m3u8?|\.pls|\bmp3\b|\baac\b|icecast|shoutcast)/i.test(`${url}\n${hit.content}`)) score += 4;
   if (/\b(?:radio|station|listen|live|stream)\b/i.test(`${hit.title}\n${url}`)) score += 2;
@@ -227,9 +231,7 @@ async function resolvePlayable(
         if (resolved.ok) return resolved;
       }
     }
-    if (!probed.page && (await publicSegments(entries.urls, lookupHost, options.blocked))) {
-      return { ok: true, url: probed.url, metadata: probed.metadata };
-    }
+    // The player is started with --access-references=no, so it will not open segments in this playlist.
     return { ok: false };
   }
   if (!directPlayable(probed.url, probed.response, probed.body)) return { ok: false };
@@ -532,27 +534,6 @@ function pathEndsWith(url: string, pattern: RegExp): boolean {
   } catch {
     return false;
   }
-}
-
-async function publicSegments(
-  urls: readonly string[],
-  lookupHost: StationLookup,
-  blocked: readonly string[] | undefined,
-): Promise<boolean> {
-  if (urls.length === 0) return false;
-  const hosts = new Map<string, string>();
-  for (const entry of urls) {
-    if (!isMediaSegment(entry) || isBlocked(entry, blocked) || !stationUrlAllowed(entry)) return false;
-    try {
-      hosts.set(new URL(entry).hostname, entry);
-    } catch {
-      return false;
-    }
-  }
-  for (const entry of hosts.values()) {
-    if (!(await stationResolvesPublic(entry, lookupHost))) return false;
-  }
-  return true;
 }
 
 function looksLikeStream(value: string): boolean {
