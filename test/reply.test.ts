@@ -113,7 +113,7 @@ test("replyTo searches for turn on P1", async () => {
     lookupHost: async () => ["203.0.113.10"],
   });
   assert.equal(played.stationUrl, "https://streams.example/p1");
-  assert.equal(new URL(urls[0] ?? "").searchParams.get("q"), "P1");
+  assert.equal(new URL(urls[0] ?? "").searchParams.get("q"), "P1 radio");
   assert.equal(urls.some((url) => url.includes("/chat/completions")), false);
 });
 
