@@ -78,10 +78,12 @@ test("eleven seconds after the wake word the radio returns to idle", () => {
   const ended = stepDevice(state, {
     frame: Buffer.alloc(3_200),
     probabilities: [0],
-    now: 1_100,
+    now: 1_000 + WAKE_PAUSE_MS,
     playbackActive: false,
     followUp: false,
   });
+  assert.equal(ended.effect.kind, "end");
+  assert.equal(ended.state.phase, "hold");
   const cancelled = stepDevice(ended.state, {
     frame: Buffer.alloc(320),
     probabilities: [0.99],
