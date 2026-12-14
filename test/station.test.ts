@@ -478,6 +478,175 @@ test("jazz radio plays a stream from a web page and names jazz", async () => {
   assert.match(heard.text, /\bjazz\b/i);
 });
 
+test("a mentioned bitrate mount plays and a mentioned audio file does not", async () => {
+  const page = "https://news.example/jazz";
+  const live = "https://cdn.example/6285_128k";
+  const file = "https://cdn.example/jingle.mp3";
+  const about = "https://news.example/about";
+  const urls: string[] = [];
+  const heard = await answerStation({
+    utterance: "Play some jazz radio.",
+    protectedText: [],
+    session: found(page, "Jazz directory"),
+    usedTokens: 0,
+    fetchImpl: async (url) => {
+      urls.push(url);
+      if (url === page) {
+        const html = `<html><p>${file}</p><a href="${about}">About</a><p>${live}</p></html>`;
+        return new Response(html, { status: 200, headers: { "content-type": "text/html" } });
+      }
+      return new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), {
+        status: 200,
+        headers: { "content-type": "audio/mpeg", "icy-name": "Jazz24" },
+      });
+    },
+    lookupHost: publicLookup,
+  });
+  assert.equal(heard.stationUrl, live);
+  assert.match(heard.text, /\bjazz\b/i);
+  assert.equal(urls.includes(file), false);
+  assert.equal(urls.includes(about), false);
+});
+
+test("a short bitrate file mentioned on a page is not a station", async () => {
+  const page = "https://news.example/jazz";
+  const cases = [
+    {
+      name: "four bytes with a content length",
+      clip: "https://cdn.example/1_128k",
+      response: () =>
+        new Response(Uint8Array.of(0xff, 0xfb, 0x90, 0x00), {
+          status: 200,
+          headers: { "content-type": "audio/mpeg", "content-length": "4" },
+        }),
+    },
+    {
+      name: "four bytes and no content length",
+      clip: "https://cdn.example/3_320k",
+      response: () => {
+        const body = new ReadableStream({
+          start(controller) {
+            controller.enqueue(Uint8Array.of(0xff, 0xfb, 0x90, 0x00));
+            controller.close();
+          },
+        });
+        return new Response(body, { status: 200, headers: { "content-type": "audio/mpeg" } });
+      },
+    },
+    {
+      name: "a song-sized file",
+      clip: "https://cdn.example/12_64k",
+      response: () => {
+        const chunk = new Uint8Array(16_384);
+        chunk[0] = 0xff;
+        chunk[1] = 0xfb;
+        chunk[2] = 0x90;
+        const body = new ReadableStream({
+          start(controller) {
+            controller.enqueue(chunk);
+          },
+        });
+        return new Response(body, { status: 200, headers: { "content-type": "audio/mpeg", "content-length": "900000" } });
+      },
+    },
+  ];
+  for (const item of cases) {
+    const urls: string[] = [];
+    const heard = await answerStation({
+      utterance: "Play some jazz radio.",
+      protectedText: [],
+      session: found(page, "Jazz directory"),
+      usedTokens: 0,
+      fetchImpl: async (url) => {
+        urls.push(url);
+        if (url === page) {
+          return new Response(`<html><p>${item.clip}</p></html>`, { status: 200, headers: { "content-type": "text/html" } });
+        }
+        return item.response();
+      },
+      lookupHost: publicLookup,
+    });
+    assert.equal(urls.includes(item.clip), true, item.name);
+    assert.equal(heard.stationUrl, undefined, item.name);
+    assert.equal(heard.text, EN.stationFailed, item.name);
+  }
+});
+
+test("a silent bitrate mention does not use up the lookup", { timeout: 20_000 }, async () => {
+  const page = "https://news.example/jazz";
+  const silent = "https://cdn.example/9_128k";
+  const live = "https://cdn.example/6285_128k";
+  const urls: string[] = [];
+  const started = Date.now();
+  const heard = await answerStation({
+    utterance: "Play some jazz radio.",
+    protectedText: [],
+    session: found(page, "Jazz directory"),
+    usedTokens: 0,
+    fetchImpl: async (url, init) => {
+      urls.push(url);
+      if (url === page) {
+        return new Response(`<html><p>${silent}</p><p>${live}</p></html>`, {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        });
+      }
+      if (url === silent) return hangingAudio(init?.signal);
+      return new Response(Uint8Array.of(0xff, 0xfb, 0x90, 0x00), {
+        status: 200,
+        headers: { "content-type": "audio/mpeg", "icy-name": "Jazz24" },
+      });
+    },
+    lookupHost: publicLookup,
+  });
+  assert.equal(heard.stationUrl, live);
+  assert.equal(urls.includes(silent), true);
+  assert.equal(Date.now() - started < 3_000, true, String(Date.now() - started));
+});
+
+test("a live bitrate mount with no station headers still plays", { timeout: 20_000 }, async () => {
+  const page = "https://news.example/jazz";
+  const live = "https://cdn.example/6285_128k";
+  const started = Date.now();
+  const heard = await answerStation({
+    utterance: "Play some jazz radio.",
+    protectedText: [],
+    session: found(page, "Jazz24"),
+    usedTokens: 0,
+    fetchImpl: async (url, init) => {
+      if (url === page) {
+        return new Response(`<html><p>${live}</p></html>`, { status: 200, headers: { "content-type": "text/html" } });
+      }
+      const signal = init?.signal;
+      let pending: ReturnType<typeof setTimeout> | undefined;
+      const body = new ReadableStream({
+        async pull(controller) {
+          if (signal?.aborted) {
+            controller.error(signal.reason ?? new Error("aborted"));
+            return;
+          }
+          const chunk = new Uint8Array(1024);
+          chunk[0] = 0xff;
+          chunk[1] = 0xfb;
+          chunk[2] = 0x90;
+          controller.enqueue(chunk);
+          await new Promise<void>((resolve) => {
+            pending = setTimeout(resolve, 50);
+          });
+        },
+        cancel() {
+          if (pending !== undefined) clearTimeout(pending);
+        },
+      });
+      return new Response(body, { status: 200, headers: { "content-type": "audio/mpeg" } });
+    },
+    lookupHost: publicLookup,
+  });
+  assert.equal(heard.stationUrl, live);
+  assert.match(heard.text, /\bjazz\b/i);
+  assert.equal(Date.now() - started < 3_000, true, String(Date.now() - started));
+});
+
 test("Radio Banana FM stays not found when the page has no stream", async () => {
   const page = "https://news.example/banana";
   const urls: string[] = [];
@@ -667,7 +836,10 @@ test("a poster attribute is not the stream, and an unclosed audio tag does not s
       fetchImpl: async (url) => {
         urls.push(url);
         if (url === page) return new Response(html, { status: 200, headers: { "content-type": "text/html" } });
-        return new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), { status: 200, headers: { "content-type": "audio/mpeg" } });
+        return new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), {
+          status: 200,
+          headers: { "content-type": "audio/mpeg", "icy-name": "Jazz24" },
+        });
       },
       lookupHost: publicLookup,
     });
@@ -1695,6 +1867,37 @@ test("P1 starts the stream listed on a later live-stream page", async () => {
   assert.equal(urls.includes(live), true);
   assert.equal(urls.includes(edge), true);
 });
+
+function hangingAudio(signal: AbortSignal | null | undefined): Response {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = (): void => {
+    if (timer !== undefined) clearTimeout(timer);
+  };
+  const body = new ReadableStream({
+    start(controller) {
+      const fail = (): void => {
+        stop();
+        try {
+          controller.error(signal?.reason ?? new Error("aborted"));
+        } catch {
+          // The reader already cancelled this body.
+        }
+      };
+      signal?.addEventListener("abort", fail, { once: true });
+      timer = setTimeout(() => {
+        try {
+          controller.enqueue(Uint8Array.of(0xff, 0xfb, 0x90, 0x00));
+        } catch {
+          // The probe stopped reading.
+        }
+      }, 30_000);
+    },
+    cancel() {
+      stop();
+    },
+  });
+  return new Response(body, { status: 200, headers: { "content-type": "audio/mpeg" } });
+}
 
 function found(url: string, title = "Jazz"): SearchSession {
   const hit: SearchHit = { title, content: "Live.", url };

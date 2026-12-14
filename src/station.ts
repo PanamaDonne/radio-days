@@ -339,7 +339,7 @@ async function probe(
   }
   const page = isHtmlPage(response);
   const icy = response.headers.has("icy-name") || response.headers.has("icy-metaint");
-  const measureClip = fromPage && isAudioFile(url) && !mountPoint(url) && !icy && contentLength(response) === null;
+  const measureClip = fromPage && pageClipUrl(url) && !icy && contentLength(response) === null;
   const cap = page ? PAGE_SNIFF_BYTES : measureClip ? CLIP_PROBE_BYTES : PLAYLIST_SNIFF_BYTES;
   let peeked: { bytes: Uint8Array; ended: boolean };
   try {
@@ -663,6 +663,20 @@ function isAudioFile(url: string): boolean {
   return pathEndsWith(url, /\.(?:mp3|aac|ogg|opus|flac|m4a|wav)$/);
 }
 
+// A page can name a live mount by its bitrate, with no audio extension.
+// That address still gets the same short-clip decision and the same probe limit as an audio file.
+function pageClipUrl(url: string): boolean {
+  return (isAudioFile(url) || bitrateNamed(url)) && !mountPoint(url);
+}
+
+function bitrateNamed(url: string): boolean {
+  try {
+    return isBitratePath(streamPath(new URL(url)));
+  } catch {
+    return false;
+  }
+}
+
 function mountPoint(url: string): boolean {
   try {
     const parsed = new URL(url);
@@ -711,7 +725,13 @@ function looksLikeStream(value: string): boolean {
   const path = streamPath(url);
   if (/\.(?:mp3|aac|ogg|opus|flac|m4a|wav|m3u8?|pls|asx|xspf)$/.test(path)) return true;
   if (/(?:mp3|aac|ogg|opus|flac|m3u8?|pls|asx|xspf)/.test(path)) return true;
+  if (isBitratePath(path)) return true;
   return /(?:stream|icecast|shoutcast)/.test(host) || /(?:stream|icecast|shoutcast)/.test(path);
+}
+
+// A live mount is often named by its bitrate, with no audio extension and no "stream" in the host.
+function isBitratePath(path: string): boolean {
+  return /\/\d+_\d+k$/i.test(path);
 }
 
 function streamPath(url: URL): string {
@@ -888,7 +908,7 @@ function directPlayable(
     response.headers.has("icy-metaint") ||
     (type.length === 0 && audioPath(url));
   if (!audio) return false;
-  if (fromPage && isAudioFile(url) && !mountPoint(url)) {
+  if (fromPage && pageClipUrl(url)) {
     if (finiteFile) return finiteEpisode(response, body, ended);
     if (!liveCarrier(response, body, ended)) return false;
   }

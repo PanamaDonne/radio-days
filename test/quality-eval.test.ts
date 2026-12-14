@@ -710,6 +710,12 @@ test("the radio's own turn records music search and playback", async () => {
           headers: { "content-type": "text/html" },
         });
       }
+      if (url === jazzStream) {
+        return new Response(Uint8Array.of(0xff, 0xfb, 0x90, 0x00), {
+          status: 200,
+          headers: { "content-type": "audio/mpeg", "icy-name": "Jazz24" },
+        });
+      }
       return audio();
     },
     search: session([hit("Jazz24", "Listen live.", jazzPage)]),

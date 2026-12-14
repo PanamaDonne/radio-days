@@ -258,7 +258,40 @@ export function bestEverPage(value: string): boolean {
 }
 
 export function linkedArtistChart(html: string, baseUrl: string): string | null {
-  const pattern = /\bhref\s*=\s*["']([^"']+)["']/gi;
+  return firstChartLink(html, baseUrl, null);
+}
+
+// The chart link whose text is the artist. A different artist on the same page is not used.
+export function namedChartLink(html: string, baseUrl: string, artist: string): string | null {
+  const wanted = foldText(plainText(artist));
+  if (wanted.length === 0) return null;
+  return firstChartLink(html, baseUrl, wanted);
+}
+
+// The chart site's own search form, filled with the artist. The address comes from the page.
+export function chartSiteSearch(html: string, baseUrl: string, artist: string): string | null {
+  if (!bestEverPage(baseUrl)) return null;
+  const name = plainText(artist);
+  if (name.length === 0 || [...name].length > NAME_LIMIT || isHostileText(name)) return null;
+  const form = searchForm(html);
+  if (form === null) return null;
+  let action: URL;
+  try {
+    action = new URL(form.action, baseUrl);
+  } catch {
+    return null;
+  }
+  if (action.protocol !== "https:" || action.username.length > 0 || action.password.length > 0) return null;
+  if (!bestEverPage(action.href)) return null;
+  action.hash = "";
+  action.search = "";
+  for (const field of form.hidden) action.searchParams.set(field.name, field.value);
+  action.searchParams.set(form.query, name);
+  return action.href;
+}
+
+function firstChartLink(html: string, baseUrl: string, artist: string | null): string | null {
+  const pattern = /<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([^<]{1,120})<\/a>/gi;
   for (const match of html.matchAll(pattern)) {
     const raw = decodeBasic(match[1] ?? "").trim();
     if (raw.length === 0) continue;
@@ -268,9 +301,76 @@ export function linkedArtistChart(html: string, baseUrl: string): string | null 
     } catch {
       continue;
     }
-    if (isArtistChart(absolute)) return absolute;
+    if (!isArtistChart(absolute)) continue;
+    if (artist === null) return absolute;
+    if (foldText(plainText(decodeBasic(match[2] ?? ""))) === artist) return absolute;
   }
   return null;
+}
+
+type SearchForm = { action: string; query: string; hidden: { name: string; value: string }[] };
+
+function searchForm(html: string): SearchForm | null {
+  let from = 0;
+  const lower = html.toLowerCase();
+  while (from < html.length) {
+    const start = lower.indexOf("<form", from);
+    if (start < 0) return null;
+    const tagEnd = html.indexOf(">", start);
+    if (tagEnd < 0 || tagEnd - start > 2_048) {
+      from = start + 5;
+      continue;
+    }
+    const tag = html.slice(start, tagEnd + 1);
+    const bodyEnd = lower.indexOf("</form>", tagEnd);
+    if (bodyEnd < 0) return null;
+    const body = html.slice(tagEnd + 1, Math.min(bodyEnd, tagEnd + 1 + 4_000));
+    from = bodyEnd + 7;
+    if (formMethod(tag) === "post") continue;
+    if (/type\s*=\s*["']?password\b/i.test(body)) continue;
+    const action = attr(tag, "action");
+    const query = textField(body);
+    if (action === null || query === null) continue;
+    return { action, query, hidden: hiddenFields(body) };
+  }
+  return null;
+}
+
+function formMethod(tag: string): string {
+  return (attr(tag, "method") ?? "get").toLowerCase();
+}
+
+function textField(body: string): string | null {
+  for (const tag of inputTags(body)) {
+    const type = (attr(tag, "type") ?? "text").toLowerCase();
+    if (type !== "text" && type !== "search") continue;
+    const name = attr(tag, "name");
+    if (name !== null && name.length > 0 && name.length < 40) return name;
+  }
+  return null;
+}
+
+function hiddenFields(body: string): { name: string; value: string }[] {
+  const fields: { name: string; value: string }[] = [];
+  for (const tag of inputTags(body)) {
+    if ((attr(tag, "type") ?? "").toLowerCase() !== "hidden") continue;
+    const name = attr(tag, "name");
+    const value = attr(tag, "value");
+    if (name === null || value === null || name.length === 0 || name.length > 40) continue;
+    fields.push({ name, value });
+    if (fields.length >= 4) break;
+  }
+  return fields;
+}
+
+function inputTags(body: string): string[] {
+  return [...body.matchAll(/<input\b[^>]*>/gi)].map((match) => match[0] ?? "").filter((tag) => tag.length > 0);
+}
+
+function attr(tag: string, name: string): string | null {
+  const match = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag);
+  const value = match?.[1] ?? match?.[2] ?? match?.[3];
+  return value === undefined || value.length === 0 ? null : decodeBasic(value);
 }
 
 const GENERIC_SONG_NAME = new Set([
