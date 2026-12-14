@@ -131,22 +131,53 @@ export function bestAlbumRequest(utterance: string): AlbumRequest | null {
   return { artist, decade: decadeRange(utterance) };
 }
 
+const LOOKUP_SKIP = new Set([
+  "a",
+  "an",
+  "and",
+  "contest",
+  "contests",
+  "of",
+  "play",
+  "please",
+  "song",
+  "songs",
+  "the",
+  "this",
+  "track",
+  "tracks",
+  "what",
+  "which",
+  "who",
+  "winner",
+  "winning",
+  "wins",
+  "won",
+  "year",
+]);
+
+// A full question is a poor search. An engine that looks the text up as a page
+// title answers in milliseconds with no hits. A winner question searches for
+// the name, the year, and "winner". Other song questions keep the name check.
 export function songLookupQuery(utterance: string, now: Date): string | null {
   if (!/\b(?:songs?|tracks?)\b/i.test(utterance)) return null;
-  if (!/\b(?:who|what|which|won|winning|winner)\b/i.test(utterance)) return null;
+  if (!/\b(?:won|wins|winning|winner)\b/i.test(utterance)) return null;
   const year = String(now.getFullYear());
-  const asked = utterance
+  const stripped = utterance
     .replace(/https?:\/\/\S+/gi, " ")
     .replace(/spotify:(?:album|artist|track):[A-Za-z0-9]{22}/gi, " ")
     .replace(/\bthis year\b/gi, year)
     .replace(/\b(?:please\s+)?play\s+the\s+winning\s+(?:song|track)\b[.?!]*/gi, " ")
-    .replace(/[.?!]+/g, " ")
-    .replace(/^\s*(?:who|what|which)\s+(?:won|is|was)\s+/i, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (asked.length === 0) return null;
-  const withWinner = /\b(?:won|winning|winner)\b/i.test(utterance) && !/\bwinner\b/i.test(asked) ? `${asked} winner` : asked;
-  const query = clip(`${withWinner} song`, 200);
+    .replace(/[.?!]+/g, " ");
+  const words = stripped.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const kept = words.filter((word) => {
+    if (LOOKUP_SKIP.has(word.toLowerCase())) return false;
+    return word.length >= 3 || /\d/.test(word);
+  });
+  if (kept.length === 0) return null;
+  const asked = kept.join(" ");
+  const withWinner = /\b(?:won|wins|winning|winner)\b/i.test(utterance) && !/\bwinner\b/i.test(asked) ? `${asked} winner` : asked;
+  const query = clip(withWinner, 200);
   return query.length === 0 ? null : query;
 }
 
@@ -208,6 +239,31 @@ export function chooseCatalogHit(hits: readonly SearchHit[], kind: SpotifyKind, 
     if (isInstruction(names.title) || isInstruction(hit.title)) continue;
     if (safeCatalogName(names.title, []).length === 0 && safeCatalogName(names.artist, []).length === 0) continue;
     return { uri: catalog.uri, url: raw, kind: catalog.kind, title: names.title, artist: names.artist };
+  }
+  return null;
+}
+
+// A track link in the winner search is used when the question or another hit
+// names that title, and the artist when the hit has one. The link's own title
+// does not count.
+export function chooseNamedTrack(hits: readonly SearchHit[], utterance: string): SpotifyChoice | null {
+  for (let index = 0; index < hits.length; index += 1) {
+    const hit = hits[index];
+    if (hit === undefined) continue;
+    const choice = chooseCatalogHit([hit], "track", utterance);
+    if (choice === null) continue;
+    const support = [utterance];
+    for (let other = 0; other < hits.length; other += 1) {
+      if (other === index) continue;
+      const row = hits[other];
+      if (row === undefined) continue;
+      support.push(`${row.title} ${row.content}`);
+    }
+    const text = support.join(" ");
+    const titleOk = choice.title.length === 0 || nameAppears(choice.title, text);
+    const artistOk = choice.artist.length === 0 || nameAppears(choice.artist, text);
+    if (choice.title.length === 0 && choice.artist.length === 0) continue;
+    if (titleOk && artistOk) return choice;
   }
   return null;
 }
@@ -393,20 +449,16 @@ const LOSER_CUE = /\b(?:second|third|runner-up|runner up)\b/i;
 
 export function readWinningSong(value: string, year?: number): { title: string; artist: string } | null {
   const sentences = visibleSentences(value).filter((sentence) => !skipSongSentence(sentence, year));
-  let title = "";
-  let artist = "";
-  const take = (nextTitle: string, nextArtist: string): void => {
-    if (title.length === 0) title = songName(nextTitle);
-    if (artist.length === 0) artist = songName(nextArtist);
-  };
+  let best: { title: string; artist: string; rank: number } | null = null;
   for (const sentence of sentences) {
-    const paired = titleByArtist(sentence);
-    if (paired !== null) take(paired.title, paired.artist);
-    if (!WIN_CUE.test(sentence) && !/\bthanks to\b/i.test(sentence)) continue;
-    take(titleIn(sentence), artistIn(sentence));
+    const pair = pairInSentence(sentence);
+    if (pair === null) continue;
+    const rank = sentenceRank(sentence, year);
+    if (best !== null && rank <= best.rank) continue;
+    best = { title: pair.title, artist: pair.artist, rank };
   }
-  if (title.length === 0 || artist.length === 0) return null;
-  return { title, artist };
+  if (best === null) return null;
+  return { title: best.title, artist: best.artist };
 }
 
 export function safeCatalogName(value: string, secrets: readonly string[]): string {
@@ -600,6 +652,38 @@ function namesAnotherYear(sentence: string, year: number): boolean {
   return years.length > 0 && years.every((value) => value !== year);
 }
 
+function pairInSentence(sentence: string): { title: string; artist: string } | null {
+  const paired = titleByArtist(sentence);
+  let title = paired === null ? "" : songName(paired.title);
+  let artist = paired === null ? "" : songName(paired.artist);
+  if ((title.length === 0 || artist.length === 0) && (WIN_CUE.test(sentence) || /\bthanks to\b/i.test(sentence))) {
+    if (title.length === 0) title = songName(titleIn(sentence));
+    if (artist.length === 0) artist = songName(artistIn(sentence));
+  }
+  if (title.length === 0 || artist.length === 0) return null;
+  return { title, artist };
+}
+
+function sentenceRank(sentence: string, year: number | undefined): number {
+  let rank = 0;
+  if (year !== undefined && sentenceNamesYear(sentence, year)) rank += 2;
+  if (/\bthe winner\b/i.test(sentence)) rank += 1;
+  return rank;
+}
+
+function sentenceNamesYear(sentence: string, year: number): boolean {
+  for (const match of sentence.matchAll(/\b((?:19|20)\d{2})\b/g)) {
+    if (Number(match[1]) === year) return true;
+  }
+  return false;
+}
+
+function nameAppears(name: string, text: string): boolean {
+  const phrase = foldText(name).trim();
+  if (phrase.length === 0) return false;
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(phrase)}(?:[^\\p{L}\\p{N}]|$)`, "u").test(foldText(text));
+}
+
 function songName(value: string): string {
   const cleaned = safeCatalogName(value.replace(/[,.]+$/g, ""), []);
   if (cleaned.length === 0 || GENERIC_SONG_NAME.has(foldText(cleaned))) return "";
@@ -626,6 +710,8 @@ function titleIn(sentence: string): string {
 }
 
 function artistIn(sentence: string): string {
+  const performed = /\bperformed by\s+([A-Z][\p{L}\p{N}'’.-]{1,40})\b/u.exec(sentence);
+  if (performed?.[1] !== undefined) return performed[1];
   const role = /\b(?:star|singer)\s+([A-Z][\p{L}\p{N}'’.-]{1,40})\s+(?:has\s+)?(?:won|wins)\b/u.exec(sentence);
   if (role?.[1] !== undefined) return role[1];
   const named = /\b([A-Z][\p{L}\p{N}'’.-]{1,40})\s+(?:has\s+)?(?:won|wins)\b/u.exec(sentence);

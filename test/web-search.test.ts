@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { resolveConfig } from "../src/config.ts";
+import { episodeSearchQuery } from "../src/podcast.ts";
 import { replyTo } from "../src/reply.ts";
+import { readWinningSong, songLookupQuery } from "../src/spotify-link.ts";
 import { openSearchSession, outboundAudioQuery, webSearchTerms } from "../src/web-search.ts";
 
 const config = resolveConfig("default");
@@ -166,3 +168,30 @@ test("an empty SearXNG answer has no hits", async () => {
   assert.equal(found.ok, true);
   if (found.ok) assert.deepEqual(found.hits, []);
 });
+
+test("a winner question and a podcast title are short search queries", () => {
+  assert.equal(
+    songLookupQuery("Who won the Eurovision Song Contest this year? Play the winning song.", new Date("2026-12-14T12:00:00Z")),
+    "Eurovision 2026 winner",
+  );
+  assert.equal(episodeSearchQuery("the latest episode of the Sommar i P1 podcast"), "Sommar i P1 podcast");
+  assert.deepEqual(
+    readWinningSong('The winner was Bulgaria with the song "Bangaranga", performed by Dara.', 2026),
+    { title: "Bangaranga", artist: "Dara" },
+  );
+});
+
+test("a wikipedia summary is a hit when SearXNG puts it in an infobox", async () => {
+  const page = "https://en.wikipedia.org/wiki/Eurovision_Song_Contest_2026";
+  const summary = 'The winner was Bulgaria with the song "Bangaranga", performed by Dara.';
+  const session = openSearchSession({ RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080" }, async () =>
+    Response.json({
+      results: [],
+      infoboxes: [{ infobox: "Eurovision Song Contest 2026", content: summary, urls: [{ title: "Wikipedia", url: page }] }],
+    }),
+  );
+  const found = await session.search("Eurovision 2026 winner");
+  assert.equal(found.ok, true);
+  if (found.ok) assert.deepEqual(found.hits, [{ title: "Eurovision Song Contest 2026", content: summary, url: page }]);
+});
+

@@ -10,7 +10,7 @@ import {
   bestAlbumRequest,
   bestEverPage,
   chartSiteSearch,
-  chooseCatalogHit,
+  chooseNamedTrack,
   chooseSpotifyLink,
   linkedArtistChart,
   namedChartLink,
@@ -25,7 +25,7 @@ import {
 } from "./spotify-link.ts";
 import { answerStation, readLimitedBody, stationResolvesPublic, stopStationPlayback, STATION_DEADLINE_MS, STREAM_TIMEOUT_MS, urlWasSpoken, type StationLookup } from "./station.ts";
 import { localSpotifyApp, type SpotifyApp, type SpotifyPlay } from "./spotify-app.ts";
-import { outboundAudioQuery, searchFailureText, type SearchSession } from "./web-search.ts";
+import { outboundAudioQuery, searchFailureText, type SearchHit, type SearchSession } from "./web-search.ts";
 import { secretValues } from "./worker-env.ts";
 
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
@@ -165,6 +165,15 @@ async function playSpotify(context: PlaybackContext): Promise<PlaybackOutcome> {
   if (textContainsSecret(context.utterance, secrets)) return { ok: false, text: EN.failed };
   const query = outboundAudioQuery(context.utterance, context.protectedText);
   if (!query.ok) return { ok: false, text: query.reason === "protected" ? EN.failed : EN.spotifyNotFound };
+  const lookup = songLookupQuery(context.utterance, new Date());
+  if (lookup !== null) {
+    if (textContainsSecret(lookup, secrets) || isHostileText(lookup)) return { ok: false, text: EN.failed };
+    const found = await context.session.search(lookup);
+    if (!found.ok) return { ok: false, text: searchFailureText(found.reason) };
+    const choice = await resolveSong(context, lookup, secrets, found.hits);
+    if (choice === null) return { ok: false, text: found.hits.length === 0 ? EN.webSearchEmpty : EN.spotifyNotFound };
+    return startSpotify(app, choice, secrets);
+  }
   const found = await context.session.search(query.query);
   if (!found.ok) return { ok: false, text: searchFailureText(found.reason) };
   let choice = chooseSpotifyLink(found.hits, context.utterance);
@@ -180,9 +189,7 @@ const MAX_ARTICLE_PAGES = 3;
 async function resolveSpotifyChoice(context: PlaybackContext, secrets: readonly string[]): Promise<SpotifyChoice | null> {
   const album = bestAlbumRequest(context.utterance);
   if (album !== null) return resolveBestAlbum(context, album, secrets);
-  const songQuery = songLookupQuery(context.utterance, new Date());
-  if (songQuery === null) return null;
-  return resolveSong(context, songQuery, secrets);
+  return null;
 }
 
 async function resolveBestAlbum(
@@ -270,13 +277,16 @@ async function searchCatalog(
   return chooseSpotifyLink(found.hits, asked, context.utterance);
 }
 
-async function resolveSong(context: PlaybackContext, query: string, secrets: readonly string[]): Promise<SpotifyChoice | null> {
+async function resolveSong(
+  context: PlaybackContext,
+  query: string,
+  secrets: readonly string[],
+  hits: readonly SearchHit[],
+): Promise<SpotifyChoice | null> {
   if (textContainsSecret(query, secrets) || isHostileText(query)) return null;
-  const found = await context.session.search(query);
-  if (!found.ok) return null;
-  const direct = chooseCatalogHit(found.hits, "track", context.utterance);
+  const direct = chooseNamedTrack(hits, context.utterance);
   if (direct !== null) return direct;
-  const winner = await winningSong(context, found.hits, contestYear(query));
+  const winner = await winningSong(context, hits, contestYear(query));
   if (winner === null) return null;
   const follow = `${winner.title} ${winner.artist} song`;
   return searchCatalog(context, follow, `Play ${winner.title} song by ${winner.artist}`, secrets);
