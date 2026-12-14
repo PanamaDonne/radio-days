@@ -560,6 +560,45 @@ test("the eval command fails when playback was asked for and only text came back
   }
 });
 
+test("the live eval waits after a web request before the next case", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "radio-days-eval-"));
+  try {
+    const order: string[] = [];
+    await runQualityCommand([], localEnv(), {
+      cases: [
+        qualityCase("start-p1"),
+        qualityCase("jazz-radio"),
+        qualityCase("volume-down"),
+        qualityCase("stop-music"),
+        qualityCase("sommar-podcast"),
+        qualityCase("spoken-url"),
+      ],
+      resultDir: dir,
+      referenceSearch: async () => [],
+      wait: async (ms) => {
+        order.push(`wait ${ms}`);
+      },
+      ask: async (item) => {
+        order.push(item.id);
+        return trace({ answer: "Playing." });
+      },
+    });
+    assert.deepEqual(order, [
+      "start-p1",
+      "wait 4000",
+      "jazz-radio",
+      "wait 4000",
+      "volume-down",
+      "stop-music",
+      "sommar-podcast",
+      "wait 4000",
+      "spoken-url",
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the eval command passes only when every case did what was asked", async () => {
   const dir = mkdtempSync(join(tmpdir(), "radio-days-eval-"));
   try {
