@@ -845,3 +845,180 @@ test("the winning song is read from a news article and played from the later Spo
   assert.equal(/https?:\/\//i.test(followUp), false);
   assert.equal(followUp.includes("Ignore"), false);
 });
+
+test("an older winner named first is not the song that plays", async () => {
+  const utterance = "Who won the Eurovision Song Contest this year? Play the winning song.";
+  const article = "https://news.example/eurovision-2026";
+  const winner = `https://open.spotify.com/track/${TRACK}`;
+  const older = `https://open.spotify.com/track/${"d".repeat(22)}`;
+  const queries: string[] = [];
+  const heard = await replyTo(utterance, config, 0, searchEnv, async (url) => {
+    if (!url.includes("/search")) {
+      if (url !== article) throw new Error(`opened ${url}`);
+      const html = `<html><p>In 2023, Tattoo by Loreen won in 2023.</p>
+        <p>Loreen won in 2023 with Tattoo.</p>
+        <p>This year Dara won with Bangaranga.</p></html>`;
+      return new Response(html, { status: 200, headers: { "content-type": "text/html" } });
+    }
+    const query = new URL(url).searchParams.get("q") ?? "";
+    queries.push(query);
+    if (/\b(tattoo|loreen)\b/i.test(query)) {
+      return Response.json({
+        results: [{ title: "Tattoo - song and lyrics by Loreen | Spotify", content: "2023.", url: older }],
+      });
+    }
+    if (/\b(bangaranga|dara)\b/i.test(query)) {
+      return Response.json({
+        results: [{ title: "Bangaranga - song and lyrics by DARA | Spotify", content: "Lyrics.", url: winner }],
+      });
+    }
+    if (/\bwinner\b/i.test(query)) {
+      return Response.json({
+        results: [{ title: "Eurovision final", content: "The final was held in Vienna.", url: article }],
+      });
+    }
+    return Response.json({ results: [{ title: "Eurovision", content: "A song contest.", url: article }] });
+  }, {
+    lookupHost: async () => ["203.0.113.10"],
+    playback: {
+      spotifyApp: {
+        async running() {
+          return true;
+        },
+        async play(target) {
+          return { text: "", subject: { title: target.title, artist: target.artist } };
+        },
+        async reachesRadio() {
+          return true;
+        },
+      },
+    },
+  });
+  assert.equal(heard.text, "Playing Bangaranga by DARA.");
+  assert.equal(heard.startedUrl, winner);
+  assert.equal(queries.some((query) => /tattoo|loreen/i.test(query)), false);
+});
+
+test("a chart page spoken in the question is not opened", async () => {
+  const chart = "https://www.besteveralbums.com/thechart.php?b=1351";
+  const utterance = `I want to listen to an album by The Fall. From the 80s, which one is considered the best? Please play it as well. ${chart}`;
+  const opened: string[] = [];
+  const heard = await replyTo(utterance, config, 0, searchEnv, async (url) => {
+    opened.push(url);
+    if (!url.includes("/search")) throw new Error(`opened ${url}`);
+    return Response.json({ results: [{ title: "The Fall | Best Albums", content: "Ranked albums.", url: chart }] });
+  }, {
+    lookupHost: async () => ["203.0.113.10"],
+    playback: {
+      spotifyApp: {
+        async running() {
+          return true;
+        },
+        async play(target) {
+          return { text: "", subject: { title: target.title, artist: target.artist } };
+        },
+        async reachesRadio() {
+          return true;
+        },
+      },
+    },
+  });
+  assert.equal(opened.includes(chart), false);
+  assert.equal(heard.startedUrl, undefined);
+});
+
+test("a news article spoken in the question is not opened", async () => {
+  const article = "https://news.example/spoken-article";
+  const utterance = `Who won the Eurovision Song Contest this year? Play the winning song. ${article}`;
+  const opened: string[] = [];
+  const heard = await replyTo(utterance, config, 0, searchEnv, async (url) => {
+    opened.push(url);
+    if (!url.includes("/search")) throw new Error(`opened ${url}`);
+    const query = new URL(url).searchParams.get("q") ?? "";
+    if (/\bwinner\b/i.test(query)) {
+      return Response.json({ results: [{ title: "Eurovision final", content: "The final was held in Vienna.", url: article }] });
+    }
+    return Response.json({ results: [{ title: "Eurovision", content: "A song contest.", url: article }] });
+  }, {
+    lookupHost: async () => ["203.0.113.10"],
+    playback: {
+      spotifyApp: {
+        async running() {
+          return true;
+        },
+        async play(target) {
+          return { text: "", subject: { title: target.title, artist: target.artist } };
+        },
+        async reachesRadio() {
+          return true;
+        },
+      },
+    },
+  });
+  assert.equal(opened.includes(article), false);
+  assert.equal(heard.startedUrl, undefined);
+});
+
+test("an article on a house address is not fetched, and its redirect is not followed", async () => {
+  const article = "https://news.example/eurovision-house";
+  const next = "https://evil.example/next";
+  const house: string[] = [];
+  await replyTo("Who won the Eurovision Song Contest this year? Play the winning song.", config, 0, searchEnv, async (url) => {
+    house.push(url);
+    if (url.includes("/search")) {
+      const query = new URL(url).searchParams.get("q") ?? "";
+      if (/\bwinner\b/i.test(query)) {
+        return Response.json({ results: [{ title: "Eurovision final", content: "The final was held in Vienna.", url: article }] });
+      }
+      return Response.json({ results: [{ title: "Eurovision", content: "A song contest.", url: article }] });
+    }
+    return new Response(null, { status: 302, headers: { location: next } });
+  }, {
+    lookupHost: async () => ["10.0.0.5"],
+    playback: {
+      spotifyApp: {
+        async running() {
+          return true;
+        },
+        async play(target) {
+          return { text: "", subject: { title: target.title, artist: target.artist } };
+        },
+        async reachesRadio() {
+          return true;
+        },
+      },
+    },
+  });
+  assert.equal(house.includes(article), false);
+  assert.equal(house.includes(next), false);
+
+  const redirected: string[] = [];
+  await replyTo("Who won the Eurovision Song Contest this year? Play the winning song.", config, 0, searchEnv, async (url) => {
+    redirected.push(url);
+    if (url.includes("/search")) {
+      const query = new URL(url).searchParams.get("q") ?? "";
+      if (/\bwinner\b/i.test(query)) {
+        return Response.json({ results: [{ title: "Eurovision final", content: "The final was held in Vienna.", url: article }] });
+      }
+      return Response.json({ results: [{ title: "Eurovision", content: "A song contest.", url: article }] });
+    }
+    return new Response(null, { status: 302, headers: { location: next } });
+  }, {
+    lookupHost: async () => ["203.0.113.10"],
+    playback: {
+      spotifyApp: {
+        async running() {
+          return true;
+        },
+        async play(target) {
+          return { text: "", subject: { title: target.title, artist: target.artist } };
+        },
+        async reachesRadio() {
+          return true;
+        },
+      },
+    },
+  });
+  assert.equal(redirected.includes(article), true);
+  assert.equal(redirected.includes(next), false);
+});

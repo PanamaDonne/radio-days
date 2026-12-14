@@ -47,6 +47,7 @@ type PlayableOptions = {
   signal?: AbortSignal;
   fromPage?: boolean;
   followOneRedirect?: boolean;
+  finiteFile?: boolean;
 };
 
 type PlayableStream = { ok: true; url: string; metadata: string } | { ok: false; pageWithoutStream: boolean };
@@ -227,6 +228,12 @@ export function urlsInText(text: string): string[] {
   return urlsIn(text);
 }
 
+export function urlWasSpoken(utterance: string, url: string): boolean {
+  const wanted = url.trim().toLowerCase();
+  if (wanted.length === 0) return false;
+  return urlsIn(utterance).some((item) => item.toLowerCase() === wanted);
+}
+
 function urlsIn(text: string): string[] {
   const found: string[] = [];
   const pattern = /https?:\/\/[^\s<>"']+/gi;
@@ -282,7 +289,7 @@ async function resolvePlayable(
     // The player is started with --access-references=no, so it will not open segments in this playlist.
     return { ok: false, pageWithoutStream: false };
   }
-  if (!directPlayable(probed.url, probed.response, probed.body, options.fromPage === true, probed.ended)) {
+  if (!directPlayable(probed.url, probed.response, probed.body, options.fromPage === true, probed.ended, options.finiteFile === true)) {
     return { ok: false, pageWithoutStream: probed.page && entries.urls.length === 0 };
   }
   return { ok: true, url: probed.url, metadata: probed.metadata };
@@ -862,7 +869,14 @@ function markupUrls(text: string): string[] {
   return found;
 }
 
-function directPlayable(url: string, response: Response, body: Uint8Array, fromPage = false, ended = false): boolean {
+function directPlayable(
+  url: string,
+  response: Response,
+  body: Uint8Array,
+  fromPage = false,
+  ended = false,
+  finiteFile = false,
+): boolean {
   const type = mediaType(response.headers.get("content-type"));
   if (type.startsWith("text/") || type === "application/xhtml+xml" || type === "application/json") return false;
   if (body.byteLength > 0 && !audioMagic(body)) return false;
@@ -874,8 +888,18 @@ function directPlayable(url: string, response: Response, body: Uint8Array, fromP
     response.headers.has("icy-metaint") ||
     (type.length === 0 && audioPath(url));
   if (!audio) return false;
-  if (fromPage && isAudioFile(url) && !mountPoint(url) && !liveCarrier(response, body, ended)) return false;
+  if (fromPage && isAudioFile(url) && !mountPoint(url)) {
+    if (finiteFile) return finiteEpisode(response, body, ended);
+    if (!liveCarrier(response, body, ended)) return false;
+  }
   return true;
+}
+
+function finiteEpisode(response: Response, body: Uint8Array, ended: boolean): boolean {
+  if (response.headers.has("icy-name") || response.headers.has("icy-metaint")) return false;
+  const length = contentLength(response);
+  if (length !== null) return length >= SHORT_CLIP_BYTES;
+  return ended && body.byteLength >= SHORT_CLIP_BYTES;
 }
 
 function mediaType(header: string | null): string {

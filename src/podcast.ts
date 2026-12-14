@@ -9,6 +9,7 @@ import {
   STREAM_TIMEOUT_MS,
   STATION_DEADLINE_MS,
   urlsInText,
+  urlWasSpoken,
   wordOnBoundary,
   type StationLookup,
 } from "./station.ts";
@@ -91,9 +92,9 @@ async function episodeFromHit(
   signal: AbortSignal,
 ): Promise<EpisodePlay | null> {
   const page = hit.url?.trim() ?? "";
-  if (page.length === 0 || !pageAllowed(page)) return null;
+  if (page.length === 0 || !pageAllowed(page) || urlWasSpoken(input.utterance, page)) return null;
   const showName = speakableLabel(hit.title, input.secrets);
-  if (isEpisodeFile(page)) return probeEpisode(page, showName, showName, input, signal);
+  if (isEpisodeFile(page)) return probeEpisode(page, showName, showName, input, signal, false);
   const document = await readPage(page, input.fetchImpl, input.lookupHost, signal);
   if (document === null) return null;
   let episodes = episodesInDocument(document.text, document.type, page);
@@ -114,7 +115,7 @@ async function episodeFromHit(
     if (!isEpisodeFile(episode.url)) continue;
     probes += 1;
     const name = spoken.length > 0 ? spoken : showName;
-    const played = await probeEpisode(episode.url, name, showName, input, signal);
+    const played = await probeEpisode(episode.url, name, showName, input, signal, true);
     if (played !== null) return played;
   }
   return null;
@@ -126,6 +127,7 @@ async function probeEpisode(
   showName: string,
   input: { utterance: string; fetchImpl: FetchImpl; lookupHost?: StationLookup; secrets: readonly string[] },
   signal: AbortSignal,
+  followRedirect: boolean,
 ): Promise<EpisodePlay | null> {
   const name = speakableLabel(title, input.secrets);
   if (name.length === 0) return null;
@@ -134,7 +136,8 @@ async function probeEpisode(
     blocked: urlsInText(input.utterance),
     signal,
     fromPage: true,
-    followOneRedirect: true,
+    finiteFile: true,
+    followOneRedirect: followRedirect,
   });
   if (!opened.ok) return null;
   const show = speakableLabel(showName, input.secrets);

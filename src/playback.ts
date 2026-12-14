@@ -21,7 +21,7 @@ import {
   type AlbumRequest,
   type SpotifyChoice,
 } from "./spotify-link.ts";
-import { answerStation, readLimitedBody, stationResolvesPublic, stopStationPlayback, STATION_DEADLINE_MS, STREAM_TIMEOUT_MS, type StationLookup } from "./station.ts";
+import { answerStation, readLimitedBody, stationResolvesPublic, stopStationPlayback, STATION_DEADLINE_MS, STREAM_TIMEOUT_MS, urlWasSpoken, type StationLookup } from "./station.ts";
 import { localSpotifyApp, type SpotifyApp, type SpotifyPlay } from "./spotify-app.ts";
 import { outboundAudioQuery, searchFailureText, type SearchSession } from "./web-search.ts";
 import { secretValues } from "./worker-env.ts";
@@ -211,6 +211,7 @@ async function artistChartFor(context: PlaybackContext, hits: readonly { title: 
   let looked = 0;
   for (const hit of hits) {
     const url = hit.url?.trim() ?? "";
+    if (urlWasSpoken(context.utterance, url)) continue;
     if (!bestEverPage(url) || artistChartUrl([{ title: "", content: "", url }], context.utterance) !== null) continue;
     if (looked >= MAX_CHART_PAGES) break;
     looked += 1;
@@ -240,7 +241,7 @@ async function resolveSong(context: PlaybackContext, query: string, secrets: rea
   if (!found.ok) return null;
   const direct = chooseCatalogHit(found.hits, "track", context.utterance);
   if (direct !== null) return direct;
-  const winner = await winningSong(context, found.hits);
+  const winner = await winningSong(context, found.hits, contestYear(query));
   if (winner === null) return null;
   const follow = `${winner.title} ${winner.artist} song`;
   return searchCatalog(context, follow, `Play ${winner.title} song by ${winner.artist}`, secrets);
@@ -249,20 +250,27 @@ async function resolveSong(context: PlaybackContext, query: string, secrets: rea
 async function winningSong(
   context: PlaybackContext,
   hits: readonly { title: string; content: string; url?: string }[],
+  year: number | undefined,
 ): Promise<{ title: string; artist: string } | null> {
-  const fromHits = readWinningSong(hits.map((hit) => `${hit.title}. ${hit.content}`).join(" "));
+  const fromHits = readWinningSong(hits.map((hit) => `${hit.title}. ${hit.content}`).join(" "), year);
   if (fromHits !== null) return fromHits;
   let looked = 0;
   for (const hit of hits) {
     const url = hit.url?.trim() ?? "";
-    if (url.length === 0 || !url.startsWith("https://") || looked >= MAX_ARTICLE_PAGES) continue;
+    if (url.length === 0 || !url.startsWith("https://") || urlWasSpoken(context.utterance, url) || looked >= MAX_ARTICLE_PAGES) continue;
     looked += 1;
     const html = await readArtistChart(url, context.fetchImpl, context.lookupHost);
     if (html === null) continue;
-    const winner = readWinningSong(html);
+    const winner = readWinningSong(html, year);
     if (winner !== null) return winner;
   }
   return null;
+}
+
+function contestYear(query: string): number | undefined {
+  const match = /\b((?:19|20)\d{2})\b/.exec(query);
+  if (match?.[1] === undefined) return undefined;
+  return Number(match[1]);
 }
 
 async function readArtistChart(url: string, fetchImpl: FetchImpl, lookupHost?: StationLookup): Promise<string | null> {

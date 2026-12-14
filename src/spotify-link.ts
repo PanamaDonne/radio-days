@@ -291,8 +291,8 @@ const GENERIC_SONG_NAME = new Set([
 const WIN_CUE = /\b(?:won|wins|winner|triumphed|triumph)\b/i;
 const LOSER_CUE = /\b(?:second|third|runner-up|runner up)\b/i;
 
-export function readWinningSong(value: string): { title: string; artist: string } | null {
-  const sentences = visibleSentences(value).filter((sentence) => !skipSongSentence(sentence));
+export function readWinningSong(value: string, year?: number): { title: string; artist: string } | null {
+  const sentences = visibleSentences(value).filter((sentence) => !skipSongSentence(sentence, year));
   let title = "";
   let artist = "";
   const take = (nextTitle: string, nextArtist: string): void => {
@@ -486,8 +486,18 @@ function visibleSentences(value: string): string[] {
     .filter((part) => part.length > 0);
 }
 
-function skipSongSentence(sentence: string): boolean {
-  return isInstructionText(sentence) || isHostileText(sentence) || LOSER_CUE.test(sentence);
+function skipSongSentence(sentence: string, year?: number): boolean {
+  if (isInstructionText(sentence) || isHostileText(sentence) || LOSER_CUE.test(sentence)) return true;
+  return year !== undefined && namesAnotherYear(sentence, year);
+}
+
+function namesAnotherYear(sentence: string, year: number): boolean {
+  const years: number[] = [];
+  for (const match of sentence.matchAll(/\b((?:19|20)\d{2})\b/g)) {
+    const value = Number(match[1]);
+    if (Number.isInteger(value)) years.push(value);
+  }
+  return years.length > 0 && years.every((value) => value !== year);
 }
 
 function songName(value: string): string {
@@ -509,6 +519,8 @@ function titleIn(sentence: string): string {
   if (quoted?.[1] !== undefined) return quoted[1];
   const anthem = /\banthem\s+([A-Z][\p{L}\p{N}'’-]{2,40})\b/u.exec(sentence);
   if (anthem?.[1] !== undefined) return anthem[1];
+  const wonWith = /\b(?:won|wins)\s+with\s+([A-Z][\p{L}\p{N}'’-]{2,40})\b/u.exec(sentence);
+  if (wonWith?.[1] !== undefined) return wonWith[1];
   const withTitle = /\bwith\s+([A-Z][\p{L}\p{N}'’-]{2,40})[.!]?$/u.exec(sentence);
   return withTitle?.[1] ?? "";
 }
@@ -516,6 +528,8 @@ function titleIn(sentence: string): string {
 function artistIn(sentence: string): string {
   const role = /\b(?:star|singer)\s+([A-Z][\p{L}\p{N}'’.-]{1,40})\s+(?:has\s+)?(?:won|wins)\b/u.exec(sentence);
   if (role?.[1] !== undefined) return role[1];
+  const named = /\b([A-Z][\p{L}\p{N}'’.-]{1,40})\s+(?:has\s+)?(?:won|wins)\b/u.exec(sentence);
+  if (named?.[1] !== undefined) return named[1];
   const triumph = /\b(?:it(?:'s| is)\s+)?([A-Z][\p{L}\p{N}'’.-]{1,40})\s+who\s+has\s+triumphed\b/u.exec(sentence);
   if (triumph?.[1] !== undefined) return triumph[1];
   const leading = /(?:^|[.!?]\s+)([A-Z][\p{L}\p{N}'’.-]{1,40})\s+(?:has\s+)?(?:won|wins)\b/u.exec(sentence);

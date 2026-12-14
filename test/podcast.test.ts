@@ -159,9 +159,101 @@ test("a podcast feed plays the newest episode file and not a live mount", async 
   assert.equal(urls.includes(older), false);
 });
 
-function episodeAudio(): Response {
+test("a search hit that is already an episode file does not follow a redirect", async () => {
+  const episode = "https://cdn.example/sommar-latest.mp3";
+  const other = "https://evil.example/other.mp3";
+  const urls: string[] = [];
+  const heard = await replyTo("Play the latest episode of the Sommar i P1 podcast.", config, 0, searchEnv, async (url) => {
+    urls.push(url);
+    if (url.includes("/search")) {
+      return Response.json({
+        results: [{ title: "Sommar i P1", content: "The latest episode.", url: episode }],
+      });
+    }
+    if (url === episode) return new Response(null, { status: 302, headers: { location: other } });
+    return episodeAudio();
+  }, { lookupHost: publicLookup });
+  assert.equal(heard.stationUrl, undefined);
+  assert.equal(heard.text, EN.episodeFailed);
+  assert.equal(urls.includes(other), false);
+});
+
+test("a show page spoken in the question is not opened", async () => {
+  const show = "https://news.example/sommar";
+  const urls: string[] = [];
+  const heard = await replyTo(`Play the latest episode of the Sommar i P1 podcast. ${show}`, config, 0, searchEnv, async (url) => {
+    urls.push(url);
+    if (url.includes("/search")) {
+      return Response.json({
+        results: [{ title: "Sommar i P1", content: "The latest episode is Niklas Radstrom.", url: show }],
+      });
+    }
+    return episodeAudio();
+  }, { lookupHost: publicLookup });
+  assert.equal(urls.includes(show), false);
+  assert.equal(heard.stationUrl, undefined);
+  assert.equal(heard.text, EN.episodeFailed);
+});
+
+test("a live mp3 player on a show page is not an episode", async () => {
+  const show = "https://news.example/sommar";
+  const live = "https://radio.example/p1-live.mp3";
+  const cases: { headers: Record<string, string>; open: boolean }[] = [
+    { headers: { "content-type": "audio/mpeg", "icy-name": "P1 Live" }, open: false },
+    { headers: { "content-type": "audio/mpeg" }, open: true },
+  ];
+  for (const item of cases) {
+    const heard = await replyTo("Play the latest episode of the Sommar i P1 podcast.", config, 0, searchEnv, async (url) => {
+      if (url.includes("/search")) {
+        return Response.json({
+          results: [{ title: "Sommar i P1", content: "Podcast episodes.", url: show }],
+        });
+      }
+      if (url === show) {
+        return new Response(`<html><audio src="${live}"></audio></html>`, { status: 200, headers: { "content-type": "text/html" } });
+      }
+      if (!item.open) return episodeAudio(item.headers);
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(Uint8Array.of(0xff, 0xfb, 0x90, 0x00));
+        },
+      });
+      return new Response(body, { status: 200, headers: item.headers });
+    }, { lookupHost: publicLookup });
+    assert.equal(heard.stationUrl, undefined, JSON.stringify(item.headers));
+    assert.equal(heard.text, EN.episodeFailed, JSON.stringify(item.headers));
+  }
+});
+
+test("a show page on a house address is not fetched, and its redirect is not followed", async () => {
+  const show = "https://news.example/sommar";
+  const next = "https://evil.example/show";
+  const house: string[] = [];
+  await replyTo("Play the latest episode of the Sommar i P1 podcast.", config, 0, searchEnv, async (url) => {
+    house.push(url);
+    if (url.includes("/search")) {
+      return Response.json({ results: [{ title: "Sommar i P1", content: "Podcast episodes.", url: show }] });
+    }
+    return new Response(null, { status: 302, headers: { location: next } });
+  }, { lookupHost: async () => ["10.0.0.5"] });
+  assert.equal(house.includes(show), false);
+  assert.equal(house.includes(next), false);
+
+  const redirected: string[] = [];
+  await replyTo("Play the latest episode of the Sommar i P1 podcast.", config, 0, searchEnv, async (url) => {
+    redirected.push(url);
+    if (url.includes("/search")) {
+      return Response.json({ results: [{ title: "Sommar i P1", content: "Podcast episodes.", url: show }] });
+    }
+    return new Response(null, { status: 302, headers: { location: next } });
+  }, { lookupHost: publicLookup });
+  assert.equal(redirected.includes(show), true);
+  assert.equal(redirected.includes(next), false);
+});
+
+function episodeAudio(headers: Record<string, string> = { "content-type": "audio/mpeg", "content-length": "8000000" }): Response {
   return new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), {
     status: 200,
-    headers: { "content-type": "audio/mpeg", "content-length": "8000000" },
+    headers,
   });
 }
