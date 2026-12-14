@@ -9,6 +9,7 @@ import {
   resolvedAddressesAreLoopback,
 } from "./local-url.ts";
 import { EN } from "./messages.ts";
+import { stripCourtesyPhrases } from "./music-request.ts";
 import { musicNetworkAllows } from "./network-rule.ts";
 import { scrubError } from "./secrets.ts";
 
@@ -37,12 +38,23 @@ export function outboundAudioQuery(
   protectedText: readonly string[],
 ): { ok: true; query: string } | { ok: false; reason: "empty" | "protected" } {
   const withoutUrls = utterance.replace(/https?:\/\/\S+/gi, " ");
-  const bare = withoutUrls.trim().replace(/[.!?]+$/g, "").replace(/\s+/g, " ").trim();
-  const stripped = bare.replace(/^(?:please\s+)?(?:turn on|play|put on|start)(?:\s+|$)/i, "").trim();
-  const query = clip(stripped, 200);
+  let current = withoutUrls.trim().replace(/[.!?]+$/g, "").replace(/\s+/g, " ").trim();
+  const lead = /^(?:turn on|play|put on|start)(?:\s+|$)/i;
+  for (let guard = 0; guard < 4; guard += 1) {
+    const next = stripCourtesyPhrases(current).replace(lead, "").trim();
+    if (next === current) break;
+    current = next;
+  }
+  const query = widenStationCode(clip(current, 200));
   if (query.length === 0) return { ok: false, reason: "empty" };
   if (holdsProtected(query, protectedText)) return { ok: false, reason: "protected" };
   return { ok: true, query };
+}
+
+// A code such as P1 is too short for a web search, so the query names radio in general.
+function widenStationCode(query: string): string {
+  if (!/^[\p{L}]{1,3}\d{1,2}$/u.test(query)) return query;
+  return `${query} radio`;
 }
 
 export function openSearchSession(

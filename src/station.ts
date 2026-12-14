@@ -11,7 +11,7 @@ import { outboundAudioQuery, searchFailureText, type SearchHit, type SearchSessi
 import { envForLocalModels } from "./worker-env.ts";
 
 export const STREAM_TIMEOUT_MS = 8_000;
-const MAX_CANDIDATES = 3;
+const MAX_CANDIDATES = 8;
 const MAX_PAGE_STREAMS = 3;
 const PLAYLIST_SNIFF_BYTES = 8_192;
 const PAGE_SNIFF_BYTES = 131_072;
@@ -145,19 +145,39 @@ function playingLine(name: string, metadata: string): string {
 
 function playableCandidates(hits: readonly SearchHit[], utterance: string): { url: string; title: string }[] {
   const spoken = new Set(urlsIn(utterance).map((url) => url.toLowerCase()));
+  const hint = hintTokens(utterance);
+  const ranked = hits
+    .map((hit, index) => ({ hit, index, score: hitScore(hit, hint) }))
+    .sort((left, right) => right.score - left.score || left.index - right.index);
   const out: { url: string; title: string }[] = [];
   const seen = new Set<string>();
-  for (const hit of hits) {
-    const url = hit.url;
+  for (const item of ranked) {
+    const url = item.hit.url;
     if (url === undefined) continue;
     const key = url.toLowerCase();
     if (spoken.has(key) || seen.has(key)) continue;
     if (!stationUrlAllowed(url)) continue;
     seen.add(key);
-    out.push({ url, title: hit.title });
+    out.push({ url, title: item.hit.title });
     if (out.length >= MAX_CANDIDATES) return out;
   }
   return out;
+}
+
+function hitScore(hit: SearchHit, hint: readonly string[]): number {
+  const url = hit.url ?? "";
+  const titleHit = hint.some((token) => wordOnBoundary(hit.title, token));
+  const urlHit = url.length > 0 && hint.some((token) => wordOnBoundary(url, token));
+  const contentHit = hint.some((token) => wordOnBoundary(hit.content, token));
+  if (!titleHit && !urlHit && !contentHit) return 0;
+  let score = 0;
+  if (titleHit) score += 3;
+  if (urlHit) score += 3;
+  if (contentHit) score += 1;
+  if (url.length > 0 && looksLikeStream(url)) score += 8;
+  if (/(?:\.m3u8?|\.pls|\bmp3\b|\baac\b|icecast|shoutcast)/i.test(`${url}\n${hit.content}`)) score += 4;
+  if (/\b(?:radio|station|listen|live|stream)\b/i.test(`${hit.title}\n${url}`)) score += 2;
+  return score;
 }
 
 export function urlsInText(text: string): string[] {
@@ -191,6 +211,7 @@ async function resolvePlayable(
   lookupHost: StationLookup,
   nested: boolean,
   options: PlayableOptions,
+  depth = 0,
 ): Promise<{ ok: true; url: string; metadata: string } | { ok: false }> {
   const blocked = blockedIdentities(options.blocked);
   const probed = await probe(url, fetchImpl, lookupHost, nested, blocked);
@@ -202,12 +223,15 @@ async function resolvePlayable(
     blocked,
   });
   if (entries.playlist) {
-    if (nested) return { ok: false };
-    for (const entry of entries.urls) {
-      if (sameUrl(entry, url) || isBlocked(entry, options.blocked) || !(await stationResolvesPublic(entry, lookupHost))) continue;
-      const resolved = await resolvePlayable(entry, fetchImpl, lookupHost, true, options);
-      if (resolved.ok) return resolved;
+    if (depth < 2) {
+      const targets = entries.urls.filter((entry) => !isMediaSegment(entry)).slice(0, MAX_PAGE_STREAMS);
+      for (const entry of targets) {
+        if (sameUrl(entry, url) || isBlocked(entry, options.blocked) || !(await stationResolvesPublic(entry, lookupHost))) continue;
+        const resolved = await resolvePlayable(entry, fetchImpl, lookupHost, true, options, depth + 1);
+        if (resolved.ok) return resolved;
+      }
     }
+    // The player is started with --access-references=no, so it will not open segments in this playlist.
     return { ok: false };
   }
   if (!directPlayable(probed.url, probed.response, probed.body)) return { ok: false };
@@ -299,32 +323,48 @@ function streamEntries(
 ): { playlist: boolean; urls: string[] } {
   if (bytes.byteLength === 0 || audioMagic(bytes)) return { playlist: false, urls: [] };
   if (scan.page) return pageEntries(bytes, scan);
-  return listEntries(bytes);
+  return listEntries(bytes, scan.baseUrl, hintTokens(scan.hint));
 }
 
-function listEntries(bytes: Uint8Array): { playlist: boolean; urls: string[] } {
-  const urls: string[] = [];
+function listEntries(bytes: Uint8Array, baseUrl: string, hint: readonly string[]): { playlist: boolean; urls: string[] } {
+  const found: { url: string; label: string; index: number }[] = [];
   const seen = new Set<string>();
   let playlist = false;
-  const add = (raw: string): void => {
+  const add = (raw: string, label: string): void => {
     playlist = true;
     if (!/^https?:\/\//i.test(raw)) return;
     const key = raw.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
-    urls.push(raw);
+    found.push({ url: raw, label, index: found.length });
   };
   for (const text of playlistTexts(bytes)) {
+    let label = "";
     for (const line of text.split(/\r?\n/)) {
       const trimmed = line.trim();
+      if (trimmed.startsWith("#EXTINF")) {
+        const comma = trimmed.lastIndexOf(",");
+        label = comma >= 0 ? trimmed.slice(comma + 1).trim() : "";
+        continue;
+      }
       if (trimmed.length === 0 || trimmed.startsWith("#")) continue;
       const raw = entryUrl(trimmed);
-      if (raw !== null) add(raw);
+      if (raw !== null) {
+        add(raw, label);
+        label = "";
+        continue;
+      }
+      const relative = relativeStream(baseUrl, trimmed);
+      if (relative !== null) {
+        add(relative, label);
+        label = "";
+      }
     }
-    for (const raw of markupUrls(text)) add(raw);
+    for (const raw of markupUrls(text)) add(raw, "");
     if (/<(?:asx|playlist|location|tracklist|ref)\b|\[playlist\]/i.test(text)) playlist = true;
   }
-  return { playlist, urls };
+  found.sort((left, right) => streamRank(left.url, hint, left.label) - streamRank(right.url, hint, right.label) || left.index - right.index);
+  return { playlist, urls: found.map((item) => item.url) };
 }
 
 function pageEntries(
@@ -472,6 +512,30 @@ function absoluteHttp(base: string, raw: string): string | null {
   }
 }
 
+function relativeStream(base: string, raw: string): string | null {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith("//") || /[\s<>"']/.test(raw)) return null;
+  const absolute = absoluteHttp(base, raw);
+  if (absolute === null) return null;
+  if (!(looksLikeStream(absolute) || isMediaSegment(absolute) || isPlaylistFile(absolute))) return null;
+  return absolute;
+}
+
+function isMediaSegment(url: string): boolean {
+  return pathEndsWith(url, /\.(?:ts|m4s)$/);
+}
+
+function isPlaylistFile(url: string): boolean {
+  return pathEndsWith(url, /\.(?:m3u8?|pls|asx|xspf)$/);
+}
+
+function pathEndsWith(url: string, pattern: RegExp): boolean {
+  try {
+    return pattern.test(streamPath(new URL(url)));
+  } catch {
+    return false;
+  }
+}
+
 function looksLikeStream(value: string): boolean {
   let url: URL;
   try {
@@ -494,16 +558,16 @@ function streamPath(url: URL): string {
   }
 }
 
-function streamRank(value: string, hint: readonly string[]): number {
+function streamRank(value: string, hint: readonly string[], label = ""): number {
   let url: URL;
   try {
     url = new URL(value);
   } catch {
     return 4;
   }
-  const hay = `${url.hostname}${streamPath(url)}`;
-  const hinted = hint.some((token) => hay.includes(token));
-  const direct = /(?:mp3|aac|ogg|opus|flac|m4a|wav)/.test(hay);
+  const hay = `${label}\n${url.hostname}\n${streamPath(url)}`;
+  const hinted = hint.some((token) => wordOnBoundary(hay, token));
+  const direct = /(?:mp3|aac|ogg|opus|flac|m4a|wav)/.test(streamPath(url));
   if (hinted && direct) return 0;
   if (hinted) return 1;
   if (direct) return 2;

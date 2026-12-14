@@ -17,6 +17,11 @@ test("search terms are the user's English words and nothing else", () => {
   assert.equal(protectedPlay.ok, false);
   const emptyPlay = outboundAudioQuery("play", []);
   assert.equal(emptyPlay.ok, false);
+  assert.deepEqual(outboundAudioQuery("Can you start P1?", []), { ok: true, query: "P1 radio" });
+  assert.deepEqual(outboundAudioQuery("turn on P1", []), { ok: true, query: "P1 radio" });
+  assert.deepEqual(outboundAudioQuery("put on P2", []), { ok: true, query: "P2 radio" });
+  assert.deepEqual(outboundAudioQuery("Play some jazz radio.", []), { ok: true, query: "some jazz radio" });
+  assert.deepEqual(outboundAudioQuery("Can you play Abbey Road", []), { ok: true, query: "Abbey Road" });
 });
 
 test("SearXNG stays on the home server and the token is not spoken", async () => {
