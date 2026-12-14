@@ -348,7 +348,7 @@ test("the graded hit is the page that produced the stream", async () => {
     now: ticking(),
   });
   const sommarGrade = gradeQualityCase(qualityCase("sommar-podcast"), sommar, sommar.searchHits);
-  assert.equal(sommar.startedUrl, rock);
+  assert.equal(sommar.startedUrl, null);
   assert.equal(sommarGrade.playbackCorrect, false);
 
   const p1 = await traceQualityTurn({
