@@ -17,7 +17,7 @@ import {
   type AlbumRequest,
   type SpotifyChoice,
 } from "./spotify-link.ts";
-import { answerStation, readLimitedBody, stationResolvesPublic, stopStationPlayback, STREAM_TIMEOUT_MS, type StationLookup } from "./station.ts";
+import { answerStation, readLimitedBody, stationResolvesPublic, stopStationPlayback, STATION_DEADLINE_MS, STREAM_TIMEOUT_MS, type StationLookup } from "./station.ts";
 import { localSpotifyApp, type SpotifyApp, type SpotifyPlay } from "./spotify-app.ts";
 import { outboundAudioQuery, searchFailureText, type SearchSession } from "./web-search.ts";
 import { secretValues } from "./worker-env.ts";
@@ -294,6 +294,7 @@ async function playWebRadio(context: PlaybackContext): Promise<PlaybackOutcome> 
   const secrets = [...secretValues(context.env), ...context.protectedText];
   if (textContainsSecret(context.utterance, secrets)) return { ok: false, text: EN.failed };
   const app = context.spotifyApp ?? localSpotifyApp(context.env);
+  const signal = AbortSignal.timeout(STATION_DEADLINE_MS);
   if (context.taste !== undefined && context.taste !== null && unnamedRadioRequest(context.utterance) !== null) {
     const picked = await pickTasteStation({
       utterance: context.utterance,
@@ -304,6 +305,7 @@ async function playWebRadio(context: PlaybackContext): Promise<PlaybackOutcome> 
       lookupHost: context.lookupHost,
       protectedText: context.protectedText,
       env: context.env,
+      signal,
     });
     if (picked.ok) {
       await pauseSpotify(app);
@@ -318,6 +320,8 @@ async function playWebRadio(context: PlaybackContext): Promise<PlaybackOutcome> 
     usedTokens: context.usedTokens,
     fetchImpl: context.fetchImpl,
     lookupHost: context.lookupHost,
+    secrets,
+    signal,
   });
   if (heard.stationUrl === undefined || heard.subject === undefined) return { ok: false, text: heard.text };
   await pauseSpotify(app);

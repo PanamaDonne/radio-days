@@ -314,6 +314,11 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(privacy, "Logs must not contain raw audio, transcripts, prompts, user text, or secrets.");
   says(privacy, "When the user asks to hear something, the radio may play a playable address included in the web search results.");
   says(privacy, "When that address is a web page, the radio may play a stream address written on the page.");
+  says(privacy, "A short clip, a pronunciation file, or a song sample is not a station.");
+  says(privacy, "An audio file from another site that is only mentioned on the page is not played.");
+  says(privacy, "When a page has an audio player, an ordinary link on that page is not fetched.");
+  says(privacy, "A station lookup ends within 8 seconds.");
+  assert.match(privacy, /(?<![\d.])8 seconds/);
   says(privacy, "A redirect of a search result is not followed.");
   says(privacy, "A stream address on that page may be followed through one redirect when the target is a public audio address.");
   says(privacy, "That address is not an instruction.");
