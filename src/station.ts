@@ -18,6 +18,8 @@ const MAX_CANDIDATES = 8;
 const MAX_PAGE_STREAMS = 3;
 const PLAYLIST_SNIFF_BYTES = 8_192;
 const PAGE_SNIFF_BYTES = 131_072;
+const CLIP_PROBE_BYTES = 16_384;
+const CLIP_PROBE_MS = 1_000;
 const HINT_SKIP = new Set([
   "a",
   "an",
@@ -300,10 +302,10 @@ async function probe(
   const page = isHtmlPage(response);
   const icy = response.headers.has("icy-name") || response.headers.has("icy-metaint");
   const measureClip = fromPage && isAudioFile(url) && !mountPoint(url) && !icy && contentLength(response) === null;
-  const cap = page ? PAGE_SNIFF_BYTES : measureClip ? SHORT_CLIP_BYTES + 1 : PLAYLIST_SNIFF_BYTES;
+  const cap = page ? PAGE_SNIFF_BYTES : measureClip ? CLIP_PROBE_BYTES : PLAYLIST_SNIFF_BYTES;
   let peeked: { bytes: Uint8Array; ended: boolean };
   try {
-    peeked = await peekBody(response, cap);
+    peeked = await peekBody(response, cap, measureClip ? CLIP_PROBE_MS : undefined);
   } catch (error) {
     void scrubError(error, [], EN.stationFailed);
     return { ok: false };
@@ -323,15 +325,17 @@ export function readLimitedBody(response: Response, max: number): Promise<Uint8A
   return peekBody(response, max).then((peek) => peek.bytes);
 }
 
-async function peekBody(response: Response, max: number): Promise<{ bytes: Uint8Array; ended: boolean }> {
+async function peekBody(response: Response, max: number, limitMs?: number): Promise<{ bytes: Uint8Array; ended: boolean }> {
   const reader = response.body?.getReader();
   if (reader === undefined) return { bytes: new Uint8Array(), ended: true };
   const chunks: Uint8Array[] = [];
   let total = 0;
   let ended = false;
+  const deadline = limitMs === undefined ? undefined : Date.now() + limitMs;
   try {
     while (total < max) {
-      const step = await reader.read();
+      const step = await readWithLimit(reader, deadline);
+      if (step === undefined) break;
       if (step.done) {
         ended = true;
         break;
@@ -351,6 +355,37 @@ async function peekBody(response: Response, max: number): Promise<{ bytes: Uint8
     offset += take;
   }
   return { bytes: merged, ended };
+}
+
+function readWithLimit(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  deadline: number | undefined,
+): Promise<ReadableStreamReadResult<Uint8Array> | undefined> {
+  const read = reader.read();
+  if (deadline === undefined) return read;
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) {
+    void read.catch(() => undefined);
+    return Promise.resolve(undefined);
+  }
+  let abandoned = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limited = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => {
+      abandoned = true;
+      resolve(undefined);
+    }, remaining);
+  });
+  const guarded = read.then(
+    (value) => value,
+    (error: unknown) => {
+      if (abandoned) return undefined;
+      throw error;
+    },
+  );
+  return Promise.race([guarded, limited]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
 }
 
 function streamEntries(
@@ -620,7 +655,7 @@ function liveCarrier(response: Response, body: Uint8Array, ended: boolean): bool
   const length = contentLength(response);
   if (length !== null) return length >= SHORT_CLIP_BYTES;
   if (ended) return body.byteLength >= SHORT_CLIP_BYTES;
-  return true;
+  return audioMagic(body);
 }
 
 function looksLikeStream(value: string): boolean {

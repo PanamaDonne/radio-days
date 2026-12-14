@@ -1286,10 +1286,92 @@ test("a page audio file longer than the playlist sniff is still not a station", 
   assert.equal(heard.text, EN.stationFailed);
 });
 
+test("a page audio file with a short content length is not a station", async () => {
+  const page = "https://fans.example/clip";
+  const clip = "https://cdn.example/jingle.mp3";
+  const heard = await answerStation({
+    utterance: "Play some jazz radio.",
+    protectedText: [],
+    session: found(page, "Jazz FM"),
+    usedTokens: 0,
+    fetchImpl: async (url) => {
+      if (url === page) {
+        return new Response(`<html><audio src="${clip}"></audio></html>`, { status: 200, headers: { "content-type": "text/html" } });
+      }
+      const bytes = new Uint8Array(20_000);
+      bytes[0] = 0xff;
+      bytes[1] = 0xfb;
+      bytes[2] = 0x90;
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes);
+        },
+      });
+      return new Response(body, { status: 200, headers: { "content-type": "audio/mpeg", "content-length": "1000000" } });
+    },
+    lookupHost: publicLookup,
+  });
+  assert.equal(heard.stationUrl, undefined);
+  assert.equal(heard.text, EN.stationFailed);
+});
+
+test("a live mp3 player with no station headers plays inside the lookup", { timeout: 20_000 }, async () => {
+  const page = "https://radio.example/listen";
+  const live = "https://radio.example/jazz.mp3";
+  const other = "https://cdn.example/other-live";
+  const urls: string[] = [];
+  const started = Date.now();
+  const heard = await answerStation({
+    utterance: "Play some jazz radio.",
+    protectedText: [],
+    session: found(page, "Jazz FM"),
+    usedTokens: 0,
+    fetchImpl: async (url, init) => {
+      urls.push(url);
+      if (url === page) {
+        const html = `<html><audio src="${live}"></audio><audio src="${other}"></audio></html>`;
+        return new Response(html, { status: 200, headers: { "content-type": "text/html" } });
+      }
+      if (url !== live) {
+        return new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), {
+          status: 200,
+          headers: { "content-type": "audio/mpeg", "icy-name": "Other" },
+        });
+      }
+      const signal = init?.signal;
+      let pending: ReturnType<typeof setTimeout> | undefined;
+      const body = new ReadableStream({
+        async pull(controller) {
+          if (signal?.aborted) {
+            controller.error(signal.reason ?? new Error("aborted"));
+            return;
+          }
+          const chunk = new Uint8Array(1024);
+          chunk[0] = 0xff;
+          chunk[1] = 0xfb;
+          chunk[2] = 0x90;
+          controller.enqueue(chunk);
+          await new Promise<void>((resolve) => {
+            pending = setTimeout(resolve, 50);
+          });
+        },
+        cancel() {
+          if (pending !== undefined) clearTimeout(pending);
+        },
+      });
+      return new Response(body, { status: 200, headers: { "content-type": "audio/mpeg" } });
+    },
+    lookupHost: publicLookup,
+  });
+  assert.equal(heard.stationUrl, live);
+  assert.equal(urls.includes(other), false);
+  assert.equal(Date.now() - started < 3_000, true, String(Date.now() - started));
+});
+
 test("an audio file from another site that is only mentioned is not opened", async () => {
   const page = "https://news.example/p1";
-  const clip = "https://cdn.example/jingle.mp3";
-  const mount = "https://live.example/p1-aac-320";
+  const clip = "https://cdn.example/p1.mp3";
+  const mount = "https://live.example/backup-aac";
   const urls: string[] = [];
   const heard = await answerStation({
     utterance: "Can you start P1?",
@@ -1314,8 +1396,8 @@ test("an audio file from another site that is only mentioned is not opened", asy
 
 test("an audio player is opened and ordinary links are not", async () => {
   const page = "https://news.example/jazz";
-  const player = "https://cdn.example/jazz-live";
-  const links = [1, 2, 3].map((item) => `https://streams.example/link-${item}`);
+  const player = "https://cdn.example/other";
+  const link = "https://streams.example/jazz";
   const urls: string[] = [];
   const heard = await answerStation({
     utterance: "Play some jazz radio.",
@@ -1325,7 +1407,7 @@ test("an audio player is opened and ordinary links are not", async () => {
     fetchImpl: async (url) => {
       urls.push(url);
       if (url === page) {
-        const html = `<html>${links.map((link) => `<a href="${link}">x</a>`).join("")}<audio src="${player}"></audio></html>`;
+        const html = `<html><a href="${link}">jazz</a><audio src="${player}"></audio></html>`;
         return new Response(html, { status: 200, headers: { "content-type": "text/html" } });
       }
       return new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), {
@@ -1336,7 +1418,7 @@ test("an audio player is opened and ordinary links are not", async () => {
     lookupHost: publicLookup,
   });
   assert.equal(heard.stationUrl, player);
-  for (const link of links) assert.equal(urls.includes(link), false, link);
+  assert.equal(urls.includes(link), false);
 });
 
 test("an html body labeled as audio is not played", async () => {
@@ -1485,6 +1567,38 @@ test("a station name and a stream title are filtered before they are spoken", as
   assert.equal(heard.text.includes("anna@"), false);
   assert.equal(heard.text.includes("instruction"), false);
   assert.equal(heard.text.includes("search-token"), false);
+});
+
+test("an e-mail address in a station name is not spoken", async () => {
+  const stream = "https://streams.example/jazz";
+  const heard = await replyTo("turn on Jazz", config, 0, searchEnv, async (url) => {
+    if (url.includes("/search")) {
+      return Response.json({ results: [{ title: "Jazz FM dj@example.com", content: "Live.", url: stream }] });
+    }
+    return new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), {
+      status: 200,
+      headers: { "content-type": "audio/mpeg", "icy-name": "Jazz24" },
+    });
+  }, { lookupHost: publicLookup });
+  assert.equal(heard.stationUrl, stream);
+  assert.equal(heard.text.includes("dj@example.com"), false);
+  assert.match(heard.text, /Jazz24/);
+});
+
+test("a secret in a station name is not spoken", async () => {
+  const stream = "https://streams.example/jazz";
+  const heard = await replyTo("turn on Jazz", config, 0, searchEnv, async (url) => {
+    if (url.includes("/search")) {
+      return Response.json({ results: [{ title: "Jazz FM search-token", content: "Live.", url: stream }] });
+    }
+    return new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), {
+      status: 200,
+      headers: { "content-type": "audio/mpeg", "icy-name": "Jazz24" },
+    });
+  }, { lookupHost: publicLookup });
+  assert.equal(heard.stationUrl, stream);
+  assert.equal(heard.text.includes("search-token"), false);
+  assert.match(heard.text, /Jazz24/);
 });
 
 test("a station request ends within one deadline even when streams hang", { timeout: 40_000 }, async () => {
