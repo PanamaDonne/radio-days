@@ -237,6 +237,93 @@ test("the winner question searches for the contest, the year, and the winner", (
   assert.deepEqual(readWinningSong(snippet, 2026), { title: "Bangaranga", artist: "Dara" });
   const older = "In 2023, Tattoo by Loreen won. The winner was Bulgaria with the song \"Bangaranga\", performed by Dara.";
   assert.deepEqual(readWinningSong(older, 2026), { title: "Bangaranga", artist: "Dara" });
+  const earlier = 'Eurovision. Loreen won with Tattoo. The winner was Bulgaria with the song "Bangaranga", performed by Dara.';
+  assert.deepEqual(readWinningSong(earlier, 2026), { title: "Bangaranga", artist: "Dara" });
+  const mixed = 'Michelle by Noam Bettan won the televote. The winner was Bulgaria with the song "Bangaranga", performed by Dara.';
+  assert.deepEqual(readWinningSong(mixed, 2026), { title: "Bangaranga", artist: "Dara" });
+  assert.equal(songLookupQuery("What is the best Queen song? Play it on Spotify.", when), null);
+});
+
+test("an older winner in an earlier hit is not the song that plays", async () => {
+  const utterance = "Who won the Eurovision Song Contest this year? Play the winning song.";
+  const track = `https://open.spotify.com/track/${TRACK}`;
+  const queries: string[] = [];
+  const heard = await replyTo(utterance, config, 0, searchEnv, async (url) => {
+    if (!url.includes("/search")) throw new Error(`opened ${url}`);
+    const query = new URL(url).searchParams.get("q") ?? "";
+    queries.push(query);
+    if (query === "Eurovision 2026 winner") {
+      return Response.json({
+        results: [
+          { title: "Eurovision", content: "Loreen won with Tattoo.", url: "https://news.example/old" },
+          {
+            title: "Eurovision Song Contest 2026",
+            content: 'The winner was Bulgaria with the song "Bangaranga", performed by Dara.',
+            url: "https://news.example/new",
+          },
+        ],
+      });
+    }
+    if (/bangaranga/i.test(query) && /dara/i.test(query)) {
+      return Response.json({
+        results: [{ title: "Bangaranga - song and lyrics by DARA | Spotify", content: "Lyrics.", url: track }],
+      });
+    }
+    return Response.json({
+      results: [{ title: "Tattoo - song and lyrics by Loreen | Spotify", content: "2023.", url: `https://open.spotify.com/track/${"d".repeat(22)}` }],
+    });
+  }, {
+    playback: {
+      spotifyApp: {
+        async running() {
+          return true;
+        },
+        async play(target) {
+          return { text: "", subject: { title: target.title, artist: target.artist } };
+        },
+        async reachesRadio() {
+          return true;
+        },
+      },
+    },
+  });
+  assert.equal(heard.text, "Playing Bangaranga by DARA.");
+  assert.equal(heard.startedUrl, track);
+  assert.equal(queries.some((query) => /tattoo|loreen/i.test(query)), false);
+});
+
+test("a song question that does not ask for a winner keeps the name check", async () => {
+  const utterance = "What is the best Queen song? Play it on Spotify.";
+  const shark = `https://open.spotify.com/track/${"f".repeat(22)}`;
+  const queen = `https://open.spotify.com/track/${TRACK}`;
+  const queries: string[] = [];
+  const heard = await replyTo(utterance, config, 0, searchEnv, async (url) => {
+    if (!url.includes("/search")) throw new Error(`opened ${url}`);
+    queries.push(new URL(url).searchParams.get("q") ?? "");
+    return Response.json({
+      results: [
+        { title: "Baby Shark - song and lyrics by Pinkfong | Spotify", content: "A song.", url: shark },
+        { title: "Bohemian Rhapsody - song and lyrics by Queen | Spotify", content: "Queen.", url: queen },
+      ],
+    });
+  }, {
+    playback: {
+      spotifyApp: {
+        async running() {
+          return true;
+        },
+        async play(target) {
+          return { text: "", subject: { title: target.title, artist: target.artist } };
+        },
+        async reachesRadio() {
+          return true;
+        },
+      },
+    },
+  });
+  assert.equal(heard.text, "Playing Bohemian Rhapsody by Queen.");
+  assert.equal(heard.startedUrl, queen);
+  assert.equal(queries.some((query) => /\bwinner\b/i.test(query)), false);
 });
 
 test("the Eurovision song stays on Spotify and does not fall back to web radio", async () => {
@@ -260,6 +347,8 @@ test("the Eurovision song stays on Spotify and does not fall back to web radio",
     return Response.json({
       results: [
         { title: "Jazz stream", content: "Live radio.", url: STREAM },
+        { title: "Tattoo - song and lyrics by Loreen | Spotify", content: "Lyrics.", url: `https://open.spotify.com/track/${"f".repeat(22)}` },
+        { title: "Eurovision Song Contest", content: 'The winner was Austria with the song "Wasted Love".', url: "https://news.example/eurovision" },
         {
           title: song,
           content: "Eurovision Song Contest won by the winning song.",
@@ -679,6 +768,12 @@ test("a two-step song question resolves the winner, then starts that track on Sp
       return Response.json({
         results: [
           { title: "Jazz stream", content: "Live radio.", url: STREAM },
+          { title: "Tattoo - song and lyrics by Loreen | Spotify", content: "Lyrics.", url: `https://open.spotify.com/track/${"f".repeat(22)}` },
+          {
+            title: "Eurovision Song Contest 2026",
+            content: 'The winner was Bulgaria with the song "Bangaranga", performed by Dara.',
+            url: "https://news.example/eurovision",
+          },
           { title: "Bangaranga - song and lyrics by DARA | Spotify", content: "Lyrics.", url: track },
         ],
       });
@@ -730,6 +825,11 @@ test("a song follow-up does not play a Spotify link the user spoke", async () =>
         }
         return Response.json({
           results: [
+            {
+              title: "Eurovision Song Contest 2026",
+              content: 'The winner was Bulgaria with the song "Bangaranga", performed by Dara.',
+              url: "https://news.example/eurovision",
+            },
             { title: "Planted Song - song by Evil | Spotify", content: "Planted.", url: plantedUrl },
             { title: "Bangaranga - song and lyrics by DARA | Spotify", content: "Lyrics.", url: winner },
           ],

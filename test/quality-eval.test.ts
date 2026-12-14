@@ -722,7 +722,7 @@ test("the radio's own turn records music search and playback", async () => {
       throw new Error("web radio opened");
     },
     search: session([
-      hit("Jazz24", "Live jazz radio.", jazzPage),
+      hit("Jazz24", 'The winner was Austria with the song "Wasted Love". Live jazz radio.', jazzPage),
       hit("Wasted Love", "Eurovision Song Contest won by the winning song.", track),
     ]),
     playback: {

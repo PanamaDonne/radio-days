@@ -9,7 +9,7 @@ import {
   artistChartUrl,
   bestAlbumRequest,
   bestEverPage,
-  chooseCatalogHit,
+  chooseNamedTrack,
   chooseSpotifyLink,
   linkedArtistChart,
   pickRankedAlbum,
@@ -249,7 +249,7 @@ async function resolveSong(
   hits: readonly SearchHit[],
 ): Promise<SpotifyChoice | null> {
   if (textContainsSecret(query, secrets) || isHostileText(query)) return null;
-  const direct = chooseCatalogHit(hits, "track", context.utterance);
+  const direct = chooseNamedTrack(hits, context.utterance);
   if (direct !== null) return direct;
   const winner = await winningSong(context, hits, contestYear(query));
   if (winner === null) return null;
