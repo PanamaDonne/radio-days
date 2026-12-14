@@ -711,7 +711,13 @@ function looksLikeStream(value: string): boolean {
   const path = streamPath(url);
   if (/\.(?:mp3|aac|ogg|opus|flac|m4a|wav|m3u8?|pls|asx|xspf)$/.test(path)) return true;
   if (/(?:mp3|aac|ogg|opus|flac|m3u8?|pls|asx|xspf)/.test(path)) return true;
+  if (isBitratePath(path)) return true;
   return /(?:stream|icecast|shoutcast)/.test(host) || /(?:stream|icecast|shoutcast)/.test(path);
+}
+
+// A live mount is often named by its bitrate, with no audio extension and no "stream" in the host.
+function isBitratePath(path: string): boolean {
+  return /\/\d+_\d+k$/i.test(path);
 }
 
 function streamPath(url: URL): string {

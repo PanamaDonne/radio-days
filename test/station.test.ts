@@ -478,6 +478,36 @@ test("jazz radio plays a stream from a web page and names jazz", async () => {
   assert.match(heard.text, /\bjazz\b/i);
 });
 
+test("a mentioned bitrate mount plays and a mentioned audio file does not", async () => {
+  const page = "https://news.example/jazz";
+  const live = "https://cdn.example/6285_128k";
+  const file = "https://cdn.example/jingle.mp3";
+  const about = "https://news.example/about";
+  const urls: string[] = [];
+  const heard = await answerStation({
+    utterance: "Play some jazz radio.",
+    protectedText: [],
+    session: found(page, "Jazz directory"),
+    usedTokens: 0,
+    fetchImpl: async (url) => {
+      urls.push(url);
+      if (url === page) {
+        const html = `<html><p>${file}</p><a href="${about}">About</a><p>${live}</p></html>`;
+        return new Response(html, { status: 200, headers: { "content-type": "text/html" } });
+      }
+      return new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), {
+        status: 200,
+        headers: { "content-type": "audio/mpeg", "icy-name": "Jazz24" },
+      });
+    },
+    lookupHost: publicLookup,
+  });
+  assert.equal(heard.stationUrl, live);
+  assert.match(heard.text, /\bjazz\b/i);
+  assert.equal(urls.includes(file), false);
+  assert.equal(urls.includes(about), false);
+});
+
 test("Radio Banana FM stays not found when the page has no stream", async () => {
   const page = "https://news.example/banana";
   const urls: string[] = [];
