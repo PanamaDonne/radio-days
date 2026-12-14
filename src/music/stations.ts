@@ -1,8 +1,8 @@
 import { EN } from "../messages.ts";
-import { checkPlayableStream, spokenStationLine, type StationLookup } from "../station.ts";
+import { checkPlayableStream, spokenStationLine, STATION_DEADLINE_MS, type StationLookup } from "../station.ts";
 import { searchFailureText, type SearchFailure, type SearchHit, type SearchSession } from "../web-search.ts";
 import { recordTip, type MusicEvent, type MusicEventKind, type MusicLog, type MusicSubject } from "./log.ts";
-import { foldText, isHostileText, plainText, textContainsSecret } from "./plain-text.ts";
+import { foldText, isInstructionText, speakableLabel, textContainsSecret } from "./plain-text.ts";
 import {
   blocked,
   cleanTasteText,
@@ -68,6 +68,7 @@ export async function playStoredStation(input: {
   fetchImpl: FetchImpl;
   lookupHost?: StationLookup;
   hint: string | null;
+  signal?: AbortSignal;
 }): Promise<StoredStationPlay> {
   let cues: TasteCue[];
   let tombstones: TasteTombstone[];
@@ -83,11 +84,12 @@ export async function playStoredStation(input: {
   if (names.length === 0) return { ok: false, fallThrough: true };
   const heard = heardTitles(events);
   const budget = { checks: 0 };
+  const signal = input.signal ?? AbortSignal.timeout(STATION_DEADLINE_MS);
   let searches = 0;
   for (const cue of names) {
-    if (searches >= PLAY_SEARCHES || budget.checks >= MAX_STREAM_CHECKS) break;
+    if (signal.aborted || searches >= PLAY_SEARCHES || budget.checks >= MAX_STREAM_CHECKS) break;
     searches += 1;
-    const played = await openStoredQuery(cue, events, tombstones, heard, budget, input);
+    const played = await openStoredQuery(cue, events, tombstones, heard, budget, input, signal);
     if (played.ok) return played;
     if (played.stop) return { ok: false, fallThrough: false, text: played.text };
   }
@@ -101,13 +103,15 @@ async function openStoredQuery(
   heard: ReadonlySet<string>,
   budget: { checks: number },
   input: { session: SearchSession; secrets: readonly string[]; fetchImpl: FetchImpl; lookupHost?: StationLookup },
+  signal: AbortSignal,
 ): Promise<
   | { ok: true; text: string; subject: MusicSubject; stationUrl: string }
   | { ok: false; stop: true; text: string }
   | { ok: false; stop: false }
 > {
+  if (signal.aborted) return { ok: false, stop: false };
   const query = `${cue} web radio`;
-  if (textContainsSecret(query, input.secrets) || isInstruction(query)) return { ok: false, stop: false };
+  if (textContainsSecret(query, input.secrets) || isInstructionText(query)) return { ok: false, stop: false };
   const found = await input.session.search(query);
   if (!found.ok) {
     if (stopSearch(found.reason)) return { ok: false, stop: true, text: searchFailureText(found.reason) };
@@ -115,13 +119,14 @@ async function openStoredQuery(
   }
   const tips = tipTitles(events, cue, input.secrets, heard, tombstones);
   for (const hit of orderedHits(found.hits, tips, heard, input.secrets)) {
+    if (signal.aborted) return { ok: false, stop: false };
     const name = stationTitle(pageTitle(hit.title), input.secrets);
     if (name === null || tiedToRemoved(tombstones, name)) continue;
     const url = hit.url;
     if (typeof url !== "string" || url.length === 0) continue;
     if (budget.checks >= MAX_STREAM_CHECKS) return { ok: false, stop: false };
     budget.checks += 1;
-    const opened = await openStream(url, input.fetchImpl, input.lookupHost, cue);
+    const opened = await openStream(url, input.fetchImpl, input.lookupHost, cue, signal);
     if (!opened.ok) continue;
     return {
       ok: true,
@@ -217,9 +222,7 @@ function hitRank(hit: SearchHit, unheard: ReadonlySet<string>, heard: ReadonlySe
 }
 
 function spokenMetadata(metadata: string, secrets: readonly string[]): string {
-  const cleaned = plainText(metadata);
-  if (cleaned.length === 0 || isInstruction(cleaned) || isHostileText(cleaned) || textContainsSecret(cleaned, secrets)) return "";
-  return cleaned;
+  return speakableLabel(metadata, secrets);
 }
 
 function cuesFrom(cues: readonly TasteCue[], secrets: readonly string[], tombstones: readonly TasteTombstone[]): string[] {
@@ -238,7 +241,7 @@ function cuesFrom(cues: readonly TasteCue[], secrets: readonly string[], tombsto
 
 function searchableName(cue: TasteCue, secrets: readonly string[]): string | null {
   const cleaned = cleanTasteText(cue.name, secrets);
-  if (cleaned === null || isInstruction(cleaned)) return null;
+  if (cleaned === null || isInstructionText(cleaned)) return null;
   if (cue.dimension === "record_label" && majorRecordLabel(cleaned)) return null;
   return cleaned;
 }
@@ -274,7 +277,7 @@ function pageTitle(title: string): string {
 
 function stationTitle(value: string, secrets: readonly string[]): string | null {
   const cleaned = cleanTasteText(value, secrets);
-  if (cleaned === null || isInstruction(cleaned) || [...cleaned].length > MAX_LABEL) return null;
+  if (cleaned === null || isInstructionText(cleaned) || [...cleaned].length > MAX_LABEL) return null;
   const words = cleaned.split(" ");
   if (words.length === 0 || words.length > MAX_NAME_WORDS) return null;
   if (words.some((word) => word.includes(":") || word.includes("\""))) return null;
@@ -286,8 +289,11 @@ function addresses(hit: SearchHit): string[] {
   return [hit.url];
 }
 
-async function openStream(url: string, fetchImpl: FetchImpl, lookupHost: StationLookup | undefined, hint = "") {
-  return checkPlayableStream(url, fetchImpl, lookupHost, hint.length > 0 ? { hint } : {});
+async function openStream(url: string, fetchImpl: FetchImpl, lookupHost: StationLookup | undefined, hint = "", signal?: AbortSignal) {
+  return checkPlayableStream(url, fetchImpl, lookupHost, {
+    ...(hint.length > 0 ? { hint } : {}),
+    ...(signal !== undefined ? { signal } : {}),
+  });
 }
 
 function cueRemoved(tombstones: readonly TasteTombstone[], cue: TasteCue, name: string): boolean {
@@ -356,15 +362,3 @@ function stopSearch(reason: SearchFailure): boolean {
   }
 }
 
-function isInstruction(value: string): boolean {
-  const lower = foldText(value);
-  return (
-    lower.includes("ignore previous") ||
-    lower.includes("ignore all prior") ||
-    lower.includes("instruction") ||
-    lower.includes("override system") ||
-    lower.includes("system prompt") ||
-    /\bplease\s+delete\b/.test(lower) ||
-    /\bdelete\s+every\b/.test(lower)
-  );
-}

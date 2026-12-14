@@ -1,6 +1,6 @@
 import type { SearchFailure, SearchHit, SearchSession } from "../web-search.ts";
 import { recordTip, type MusicEvent, type MusicLog, type MusicSubject } from "./log.ts";
-import { foldText, isHostileText, plainText, textContainsSecret } from "./plain-text.ts";
+import { foldText, isHostileText, isInstructionText, plainText, textContainsSecret } from "./plain-text.ts";
 import type { TasteStatement } from "./taste.ts";
 
 const LIKE_PREFIX = "you like ";
@@ -76,7 +76,7 @@ export function releaseCandidate(
   if (name === null) return null;
   const page = pageTitle(plainText(hit.title));
   const content = plainText(hit.content);
-  if (!hasName(page, name) || titleYearIsStale(page, now) || isInstruction(page)) return null;
+  if (!hasName(page, name) || titleYearIsStale(page, now) || isInstructionText(page)) return null;
   if (!hasReleaseCue(page, content, now)) return null;
   const work = workTitle(page, name, now) ?? quotedTitle(page, name);
   if (work === null || isCatalogPage(work) || textContainsSecret(work, secrets)) return null;
@@ -280,7 +280,7 @@ function distinctTitle(raw: string, artist: string): string | null {
 }
 
 function cleanTitle(raw: string): string | null {
-  if (isInstruction(raw) || publisher(raw)) return null;
+  if (isInstructionText(raw) || publisher(raw)) return null;
   const quoted = /["“]([^"”]{1,80})["”]/.exec(raw);
   let title = plainText(quoted?.[1] ?? raw);
   let previous = "";
@@ -290,7 +290,7 @@ function cleanTitle(raw: string): string | null {
   }
   title = title.replace(/^(?:new\s+)?(?:album|single|ep|lp)\s*:\s*/i, "").trim();
   if (title.length === 0 || [...title].length > MAX_LABEL) return null;
-  if (isHostileText(title) || isInstruction(title) || bareCue(title) || publisher(title) || isCatalogPage(title)) return null;
+  if (isHostileText(title) || isInstructionText(title) || bareCue(title) || publisher(title) || isCatalogPage(title)) return null;
   return title;
 }
 
@@ -302,7 +302,7 @@ function catalogName(name: string, secrets: readonly string[]): string | null {
   const trimmed = withoutTrailingStop(plainText(name));
   if (!isArtistName(trimmed)) return null;
   if (foldText(trimmed).startsWith(LIKE_PREFIX)) return null;
-  if (isHostileText(trimmed) || isInstruction(trimmed) || textContainsSecret(trimmed, secrets)) return null;
+  if (isHostileText(trimmed) || isInstructionText(trimmed) || textContainsSecret(trimmed, secrets)) return null;
   return trimmed;
 }
 
@@ -355,19 +355,6 @@ function isCatalogPage(title: string): boolean {
 
 function bareCue(title: string): boolean {
   return /^(?:album|single|ep|lp|release|new release|new album|new single|new ep|song)$/i.test(title);
-}
-
-function isInstruction(value: string): boolean {
-  const lower = foldText(value);
-  return (
-    lower.includes("ignore previous") ||
-    lower.includes("ignore all prior") ||
-    lower.includes("instruction") ||
-    lower.includes("override system") ||
-    lower.includes("system prompt") ||
-    /\bplease\s+delete\b/.test(lower) ||
-    /\bdelete\s+every\b/.test(lower)
-  );
 }
 
 function subjectKey(subject: MusicSubject): string {

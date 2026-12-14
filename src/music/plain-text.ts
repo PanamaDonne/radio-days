@@ -41,3 +41,28 @@ export function textContainsSecret(value: string, secrets: readonly string[]): b
   }
   return false;
 }
+
+export function isInstructionText(value: string): boolean {
+  const lower = foldText(value);
+  return (
+    lower.includes("ignore previous") ||
+    lower.includes("ignore all prior") ||
+    lower.includes("instruction") ||
+    lower.includes("override system") ||
+    lower.includes("system prompt") ||
+    /\bplease\s+delete\b/.test(lower) ||
+    /\bdelete\s+every\b/.test(lower)
+  );
+}
+
+export function speakableLabel(value: string, secrets: readonly string[] = []): string {
+  const plain = plainText((value.split("|")[0] ?? "").trim());
+  if (plain.length === 0) return "";
+  if (isHostileText(plain) || isInstructionText(plain) || hasEmailAddress(plain) || textContainsSecret(plain, secrets)) return "";
+  if ([...plain].length <= 80) return plain;
+  return [...plain].slice(0, 80).join("").trim();
+}
+
+function hasEmailAddress(value: string): boolean {
+  return /[^\s@]+@[^\s@]+\.[^\s@]+/.test(value);
+}

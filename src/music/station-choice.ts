@@ -25,6 +25,7 @@ export async function pickTasteStation(input: {
   lookupHost?: StationLookup;
   protectedText: readonly string[];
   env: NodeJS.ProcessEnv;
+  signal?: AbortSignal;
 }): Promise<TasteStationPick> {
   const request = unnamedRadioRequest(input.utterance);
   if (request === null) return { ok: false, fallThrough: true };
@@ -38,6 +39,7 @@ export async function pickTasteStation(input: {
     fetchImpl: input.fetchImpl,
     lookupHost: input.lookupHost,
     hint: request.hint,
+    signal: input.signal,
   });
 }
 
