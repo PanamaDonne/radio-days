@@ -482,6 +482,33 @@ test("two saved runs show what was gained and lost", () => {
   assert.match(formatQualityComparison(lost), /answer lost/);
 });
 
+test("a failed play keeps the search hit URLs", async () => {
+  const stream = "https://streams.example/jazz.mp3";
+  const run = await runQualityEval({
+    startedAt: "2026-12-14T12:00:00.000Z",
+    model: "qwen2.5:7b",
+    cases: [qualityCase("jazz-radio")],
+    referenceSearch: async () => [],
+    ask: async () =>
+      trace({
+        answer: "I could not play that station.",
+        searchQueries: ["jazz radio"],
+        searchHits: [hit("Jazz FM", "A page.", stream), hit("No address", "Text.")],
+      }),
+  });
+  const jazz = run.cases.find((item) => item.id === "jazz-radio");
+  assert.equal(jazz?.playbackCorrect, false);
+  assert.deepEqual(jazz?.hitUrls, [stream]);
+  const dir = mkdtempSync(join(tmpdir(), "radio-days-eval-"));
+  try {
+    const written = writeQualityRun(dir, run);
+    const read = readQualityRun(written);
+    assert.deepEqual(read?.cases.find((item) => item.id === "jazz-radio")?.hitUrls, [stream]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a result file round-trips and stays inside the result directory", () => {
   const dir = mkdtempSync(join(tmpdir(), "radio-days-eval-"));
   try {

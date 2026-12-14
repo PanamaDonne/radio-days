@@ -59,6 +59,7 @@ export type QualityCaseResult = {
   stopped: boolean;
   searched: boolean;
   note: string;
+  hitUrls?: readonly string[];
 };
 
 export type QualityRun = {
@@ -348,7 +349,18 @@ async function scoreOne(
     stopped: trace.stopped,
     searched: trace.searchQueries.length > 0,
     note: grade.note,
+    ...failedPlayHits(grade.playbackCorrect, trace.searchHits),
   };
+}
+
+function failedPlayHits(playbackCorrect: boolean, hits: readonly SearchHit[]): { hitUrls: string[] } | Record<string, never> {
+  if (playbackCorrect) return {};
+  const hitUrls: string[] = [];
+  for (const hit of hits) {
+    const url = hit.url?.trim() ?? "";
+    if (url.length > 0) hitUrls.push(url);
+  }
+  return { hitUrls };
 }
 
 function gradeAnswer(item: QualityCase, trace: TurnTrace, evidence: readonly SearchHit[]): Score {
@@ -798,6 +810,8 @@ function parseCaseResult(value: unknown): QualityCaseResult | null {
   }
   if (typeof value.searched !== "boolean") return null;
   if (value.startedUrl !== null && typeof value.startedUrl !== "string") return null;
+  const hitUrls = readHitUrls(value.hitUrls);
+  if (hitUrls === null) return null;
   return {
     id: value.id,
     utterance: value.utterance,
@@ -809,7 +823,14 @@ function parseCaseResult(value: unknown): QualityCaseResult | null {
     stopped: value.stopped,
     searched: value.searched,
     note: value.note,
+    ...hitUrls,
   };
+}
+
+function readHitUrls(value: unknown): { hitUrls: string[] } | Record<string, never> | null {
+  if (value === undefined) return {};
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) return null;
+  return { hitUrls: value };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -169,6 +169,62 @@ test("an empty SearXNG answer has no hits", async () => {
   if (found.ok) assert.deepEqual(found.hits, []);
 });
 
+test("an empty result from unresponsive engines is tried once more", async () => {
+  const waits: number[] = [];
+  let calls = 0;
+  const down = { results: [], unresponsive_engines: [["bing", "HTTP connection error"], ["brave", "Suspended: too many requests"]] };
+  const session = openSearchSession(
+    { RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080" },
+    async () => {
+      calls += 1;
+      if (calls === 1) return Response.json(down);
+      return Response.json({
+        results: [{ title: "P1", content: "Live.", url: "https://edge1.sr.se/p1-aac-320" }],
+        unresponsive_engines: [["brave", "Suspended: too many requests"]],
+      });
+    },
+    {
+      wait: async (ms) => {
+        waits.push(ms);
+      },
+    },
+  );
+  const found = await session.search("P1 radio");
+  assert.deepEqual(waits, [5_000]);
+  assert.equal(calls, 2);
+  assert.equal(found.ok, true);
+  if (found.ok) assert.deepEqual(found.hits, [{ title: "P1", content: "Live.", url: "https://edge1.sr.se/p1-aac-320" }]);
+
+  let failedCalls = 0;
+  const stillDown = openSearchSession(
+    { RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080" },
+    async () => {
+      failedCalls += 1;
+      return Response.json(down);
+    },
+    { wait: async () => {} },
+  );
+  const failed = await stillDown.search("P1 radio");
+  assert.equal(failedCalls, 2);
+  assert.equal(failed.ok, false);
+  if (!failed.ok) assert.equal(failed.reason, "failed");
+
+  let honestCalls = 0;
+  const answered = openSearchSession(
+    { RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080" },
+    async () => {
+      honestCalls += 1;
+      if (honestCalls === 1) return Response.json(down);
+      return Response.json({ results: [], unresponsive_engines: [] });
+    },
+    { wait: async () => {} },
+  );
+  const empty = await answered.search("Radio Banana FM");
+  assert.equal(honestCalls, 2);
+  assert.equal(empty.ok, true);
+  if (empty.ok) assert.deepEqual(empty.hits, []);
+});
+
 test("a winner question and a podcast title are short search queries", () => {
   assert.equal(
     songLookupQuery("Who won the Eurovision Song Contest this year? Play the winning song.", new Date("2026-12-14T12:00:00Z")),
