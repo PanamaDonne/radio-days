@@ -186,22 +186,41 @@ async function searchLocal(
 }
 
 function readHits(payload: unknown): SearchHit[] {
-  const rows = record(payload)?.results;
-  if (!Array.isArray(rows)) return [];
+  const body = record(payload);
   const hits: SearchHit[] = [];
+  collectHits(body?.results, hits, false);
+  collectHits(body?.infoboxes, hits, true);
+  return hits;
+}
+
+function collectHits(rows: unknown, hits: SearchHit[], infobox: boolean): void {
+  if (!Array.isArray(rows)) return;
   for (const row of rows) {
+    if (hits.length >= KEPT_HITS) return;
     const value = record(row);
     if (value === null) continue;
-    const title = typeof value.title === "string" ? value.title : "";
+    const rawTitle = infobox ? value.infobox : value.title;
+    const title = typeof rawTitle === "string" ? rawTitle : "";
     const content = typeof value.content === "string" ? value.content : "";
-    const url = typeof value.url === "string" ? value.url.trim() : "";
+    const rawUrl = infobox ? infoboxUrl(value) : typeof value.url === "string" ? value.url : "";
+    const url = rawUrl.trim();
     if (title.trim().length === 0 && content.trim().length === 0 && url.length === 0) continue;
     const hit: SearchHit = { title, content };
     if (url.length > 0) hit.url = url;
     hits.push(hit);
-    if (hits.length >= KEPT_HITS) break;
   }
-  return hits;
+}
+
+function infoboxUrl(value: Record<string, unknown>): string {
+  const id = typeof value.id === "string" ? value.id.trim() : "";
+  if (/^https?:\/\//i.test(id)) return id;
+  if (!Array.isArray(value.urls)) return "";
+  for (const item of value.urls) {
+    const row = record(item);
+    const url = typeof row?.url === "string" ? row.url.trim() : "";
+    if (/^https?:\/\//i.test(url)) return url;
+  }
+  return "";
 }
 
 function record(value: unknown): Record<string, unknown> | null {

@@ -51,6 +51,15 @@ export function isEpisodeRequest(utterance: string): boolean {
   return /\bepisodes?\b/i.test(utterance) && /\bpodcasts?\b/i.test(utterance);
 }
 
+// The spoken request is "play the latest episode of X podcast". Search engines
+// match the show, not that sentence.
+export function episodeSearchQuery(query: string): string {
+  const named = /\bepisodes?\s+of\s+(?:the\s+)?(.+?)\s+podcasts?\b/i.exec(query);
+  const show = named?.[1]?.replace(/\s+/g, " ").trim() ?? "";
+  if (show.length === 0 || show.length > 120) return query;
+  return `${show} podcast`;
+}
+
 export async function findPodcastEpisode(input: {
   utterance: string;
   protectedText: readonly string[];
@@ -63,11 +72,12 @@ export async function findPodcastEpisode(input: {
   if (!musicNetworkAllows("web-radio")) return { ok: false, text: EN.episodeFailed };
   const query = outboundAudioQuery(input.utterance, input.protectedText);
   if (!query.ok) return { ok: false, text: query.reason === "protected" ? EN.failed : EN.episodeFailed };
-  const found = await input.session.search(query.query);
+  const searched = episodeSearchQuery(query.query);
+  const found = await input.session.search(searched);
   if (!found.ok) return { ok: false, text: searchFailureText(found.reason) };
   if (found.hits.length === 0) return { ok: false, text: EN.webSearchEmpty };
   const signal = input.signal ?? AbortSignal.timeout(STATION_DEADLINE_MS);
-  const words = showWords(query.query);
+  const words = showWords(searched);
   const ranked = found.hits
     .map((hit, index) => ({ hit, index, score: showScore(hit, words) }))
     .filter((item) => item.score > 0)

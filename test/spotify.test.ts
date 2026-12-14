@@ -17,7 +17,7 @@ import {
   type SpotifySpawn,
   type SpotifyTarget,
 } from "../src/spotify-app.ts";
-import { chooseSpotifyLink, musicPathForUrl, spokenAlbum, spotifyCatalog } from "../src/spotify-link.ts";
+import { chooseSpotifyLink, musicPathForUrl, readWinningSong, songLookupQuery, spokenAlbum, spotifyCatalog } from "../src/spotify-link.ts";
 import type { SearchHit } from "../src/web-search.ts";
 
 const config = resolveConfig("default");
@@ -227,6 +227,18 @@ test("a missing Spotify link does not play a stream that was also in the results
   assert.equal(urls.some((url) => url === STREAM), false);
 });
 
+test("the winner question searches for the contest, the year, and the winner", () => {
+  const when = new Date("2026-12-14T12:00:00Z");
+  assert.equal(
+    songLookupQuery("Who won the Eurovision Song Contest this year? Play the winning song.", when),
+    "Eurovision 2026 winner",
+  );
+  const snippet = 'The winner was Bulgaria with the song "Bangaranga", performed by Dara.';
+  assert.deepEqual(readWinningSong(snippet, 2026), { title: "Bangaranga", artist: "Dara" });
+  const older = "In 2023, Tattoo by Loreen won. The winner was Bulgaria with the song \"Bangaranga\", performed by Dara.";
+  assert.deepEqual(readWinningSong(older, 2026), { title: "Bangaranga", artist: "Dara" });
+});
+
 test("the Eurovision song stays on Spotify and does not fall back to web radio", async () => {
   const utterance = "Who won the Eurovision Song Contest this year? Play the winning song.";
   const quietUrls: string[] = [];
@@ -272,6 +284,108 @@ test("the Eurovision song stays on Spotify and does not fall back to web radio",
   assert.equal(heard.stationUrl, undefined);
   assert.deepEqual(played.map((item) => item.uri), [`spotify:track:${TRACK}`]);
   assert.equal(opened.some((url) => url === STREAM), false);
+});
+
+test("the winning song is named in the search snippet and played from the later Spotify search", async () => {
+  const utterance = "Who won the Eurovision Song Contest this year? Play the winning song.";
+  const article = "https://en.wikipedia.org/wiki/Eurovision_Song_Contest_2026";
+  const track = `https://open.spotify.com/track/${TRACK}`;
+  const queries: string[] = [];
+  const opened: string[] = [];
+  const heard = await replyTo(utterance, config, 0, searchEnv, async (url) => {
+    opened.push(url);
+    if (!url.includes("/search")) throw new Error(`opened ${url}`);
+    const query = new URL(url).searchParams.get("q") ?? "";
+    queries.push(query);
+    if (query === "Eurovision 2026 winner") {
+      return Response.json({
+        results: [
+          {
+            title: "Eurovision Song Contest 2026",
+            content: 'The winner was Bulgaria with the song "Bangaranga", performed by Dara.',
+            url: article,
+          },
+          {
+            title: "DARA wins the Eurovision Song Contest 2026",
+            content: "DARA wins the Eurovision Song Contest 2026 for Bulgaria.",
+            url: "https://eurovision.tv/story/dara-wins",
+          },
+        ],
+      });
+    }
+    if (/bangaranga/i.test(query) && /dara/i.test(query)) {
+      return Response.json({
+        results: [{ title: "Bangaranga - song and lyrics by DARA | Spotify", content: "Lyrics.", url: track }],
+      });
+    }
+    return Response.json({ results: [] });
+  }, {
+    playback: {
+      spotifyApp: {
+        async running() {
+          return true;
+        },
+        async play(target) {
+          return { text: "", subject: { title: target.title, artist: target.artist } };
+        },
+        async reachesRadio() {
+          return true;
+        },
+      },
+    },
+  });
+  assert.equal(heard.text, "Playing Bangaranga by DARA.");
+  assert.equal(heard.startedUrl, track);
+  assert.equal(heard.stationUrl, undefined);
+  assert.deepEqual(queries, ["Eurovision 2026 winner", "Bangaranga Dara song"]);
+  assert.equal(queries.some((query) => query.includes("?")), false);
+  assert.equal(opened.includes(article), false);
+});
+
+test("the radio says it found nothing only when the winner search has no hits", async () => {
+  const utterance = "Who won the Eurovision Song Contest this year? Play the winning song.";
+  const running = {
+    playback: {
+      spotifyApp: {
+        async running() {
+          return true;
+        },
+        async play() {
+          return { text: "", subject: { title: "Song", artist: "Artist" } };
+        },
+        async reachesRadio() {
+          return true;
+        },
+      },
+    },
+  };
+  const empty = await replyTo(utterance, config, 0, searchEnv, async (url) => {
+    assert.equal(new URL(url).searchParams.get("q"), "Eurovision 2026 winner");
+    return Response.json({ results: [], infoboxes: [] });
+  }, running);
+  assert.equal(empty.text, EN.webSearchEmpty);
+  assert.equal(empty.startedUrl, undefined);
+
+  const failed = await replyTo(utterance, config, 0, searchEnv, async () => new Response("no", { status: 503 }), running);
+  assert.equal(failed.text, EN.webSearchFailed);
+
+  const named = await replyTo(utterance, config, 0, searchEnv, async (url) => {
+    if (!url.includes("/search")) {
+      return new Response("<html><p>The final was held in Vienna.</p></html>", {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      });
+    }
+    const query = new URL(url).searchParams.get("q") ?? "";
+    if (query === "Eurovision 2026 winner") {
+      return Response.json({
+        results: [{ title: "Eurovision final", content: "The final was held in Vienna.", url: "https://news.example/final" }],
+      });
+    }
+    return Response.json({ results: [] });
+  }, { ...running, lookupHost: async () => ["203.0.113.10"] });
+  assert.equal(named.text, EN.spotifyNotFound);
+  assert.equal(named.startedUrl, undefined);
 });
 
 test("Spotify stays quiet when the app is not running", async () => {

@@ -131,22 +131,53 @@ export function bestAlbumRequest(utterance: string): AlbumRequest | null {
   return { artist, decade: decadeRange(utterance) };
 }
 
+const LOOKUP_SKIP = new Set([
+  "a",
+  "an",
+  "and",
+  "contest",
+  "contests",
+  "of",
+  "play",
+  "please",
+  "song",
+  "songs",
+  "the",
+  "this",
+  "track",
+  "tracks",
+  "what",
+  "which",
+  "who",
+  "winner",
+  "winning",
+  "wins",
+  "won",
+  "year",
+]);
+
+// A full question is a poor search. An engine that looks the text up as a page
+// title answers in milliseconds with no hits. The searches that name a winner
+// are a short name, the year, and "winner".
 export function songLookupQuery(utterance: string, now: Date): string | null {
   if (!/\b(?:songs?|tracks?)\b/i.test(utterance)) return null;
   if (!/\b(?:who|what|which|won|winning|winner)\b/i.test(utterance)) return null;
   const year = String(now.getFullYear());
-  const asked = utterance
+  const stripped = utterance
     .replace(/https?:\/\/\S+/gi, " ")
     .replace(/spotify:(?:album|artist|track):[A-Za-z0-9]{22}/gi, " ")
     .replace(/\bthis year\b/gi, year)
     .replace(/\b(?:please\s+)?play\s+the\s+winning\s+(?:song|track)\b[.?!]*/gi, " ")
-    .replace(/[.?!]+/g, " ")
-    .replace(/^\s*(?:who|what|which)\s+(?:won|is|was)\s+/i, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (asked.length === 0) return null;
-  const withWinner = /\b(?:won|winning|winner)\b/i.test(utterance) && !/\bwinner\b/i.test(asked) ? `${asked} winner` : asked;
-  const query = clip(`${withWinner} song`, 200);
+    .replace(/[.?!]+/g, " ");
+  const words = stripped.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const kept = words.filter((word) => {
+    if (LOOKUP_SKIP.has(word.toLowerCase())) return false;
+    return word.length >= 3 || /\d/.test(word);
+  });
+  if (kept.length === 0) return null;
+  const asked = kept.join(" ");
+  const withWinner = /\b(?:won|wins|winning|winner)\b/i.test(utterance) && !/\bwinner\b/i.test(asked) ? `${asked} winner` : asked;
+  const query = clip(withWinner, 200);
   return query.length === 0 ? null : query;
 }
 
@@ -526,6 +557,8 @@ function titleIn(sentence: string): string {
 }
 
 function artistIn(sentence: string): string {
+  const performed = /\bperformed by\s+([A-Z][\p{L}\p{N}'’.-]{1,40})\b/u.exec(sentence);
+  if (performed?.[1] !== undefined) return performed[1];
   const role = /\b(?:star|singer)\s+([A-Z][\p{L}\p{N}'’.-]{1,40})\s+(?:has\s+)?(?:won|wins)\b/u.exec(sentence);
   if (role?.[1] !== undefined) return role[1];
   const named = /\b([A-Z][\p{L}\p{N}'’.-]{1,40})\s+(?:has\s+)?(?:won|wins)\b/u.exec(sentence);

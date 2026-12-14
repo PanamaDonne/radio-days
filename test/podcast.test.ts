@@ -44,7 +44,7 @@ test("the latest Sommar episode plays and a live station does not", async () => 
   const heard = await replyTo(utterance, config, 0, searchEnv, async (url) => {
     urls.push(url);
     if (url.includes("/search")) {
-      assert.equal(new URL(url).searchParams.get("q"), "the latest episode of the Sommar i P1 podcast");
+      assert.equal(new URL(url).searchParams.get("q"), "Sommar i P1 podcast");
       return Response.json({
         results: [
           { title: "P1", content: "Live radio.", url: stationPage },
@@ -73,6 +73,43 @@ test("the latest Sommar episode plays and a live station does not", async () => 
   assert.equal(urls.includes(evil), false);
   assert.equal(urls.includes("https://rock.example/listen"), false);
   assert.equal(urls.includes(older), false);
+});
+
+test("the latest Sommar episode is found by the show name", async () => {
+  const utterance = "Play the latest episode of the Sommar i P1 podcast.";
+  const show = "https://news.example/sommar";
+  const latest = "https://cdn.example/sommar-latest.mp3";
+  const queries: string[] = [];
+  const heard = await replyTo(utterance, config, 0, searchEnv, async (url) => {
+    if (url.includes("/search")) {
+      const query = new URL(url).searchParams.get("q") ?? "";
+      queries.push(query);
+      if (query !== "Sommar i P1 podcast") return Response.json({ results: [] });
+      const summary = "The latest episode is Niklas Radstrom.";
+      return Response.json({
+        results: [],
+        infoboxes: [{ infobox: "Sommar i P1", content: summary, id: show }],
+      });
+    }
+    if (url === show) {
+      const json = JSON.stringify({
+        "@type": "PodcastEpisode",
+        name: "Niklas Radstrom",
+        datePublished: "2026-08-16",
+        associatedMedia: { contentUrl: latest },
+      });
+      return new Response(`<html><script type="application/ld+json">${json}</script></html>`, {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      });
+    }
+    if (url === latest) return episodeAudio();
+    return new Response("no", { status: 404 });
+  }, { lookupHost: publicLookup });
+  assert.deepEqual(queries, ["Sommar i P1 podcast"]);
+  assert.equal(heard.text, "Playing Niklas Radstrom.");
+  assert.equal(heard.stationUrl, latest);
+  assert.notEqual(heard.text, EN.webSearchEmpty);
 });
 
 test("the Sommar eval grades the episode and not a station", async () => {
