@@ -10,7 +10,7 @@ import {
   bestAlbumRequest,
   bestEverPage,
   chartSiteSearch,
-  chooseCatalogHit,
+  chooseNamedTrack,
   chooseSpotifyLink,
   linkedArtistChart,
   namedChartLink,
