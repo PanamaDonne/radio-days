@@ -285,8 +285,8 @@ test("no module means a brief refusal and no station", async () => {
   assert.deepEqual(await log.list(), []);
 });
 
-test("the default modules are Spotify and then web radio", () => {
-  assert.deepEqual(playbackModules().map((source) => source.id), ["spotify", "web-radio"]);
+test("the default modules are Spotify, then podcast, then web radio", () => {
+  assert.deepEqual(playbackModules().map((source) => source.id), ["spotify", "podcast", "web-radio"]);
 });
 
 test("a stop phrase stops web radio and Spotify and does not ask the model", async () => {

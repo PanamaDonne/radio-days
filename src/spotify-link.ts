@@ -1,6 +1,6 @@
 import { stationUrlAllowed } from "./admin/state.ts";
 import { musicNetworkAllows, type MusicNetwork } from "./network-rule.ts";
-import { foldText, isHostileText, plainText, textContainsSecret } from "./music/plain-text.ts";
+import { foldText, isHostileText, isInstructionText, plainText, textContainsSecret } from "./music/plain-text.ts";
 import { urlsInText } from "./station.ts";
 import { outboundAudioQuery, type SearchHit } from "./web-search.ts";
 
@@ -235,10 +235,78 @@ export function chooseSpotifyLink(hits: readonly SearchHit[], utterance: string,
       found.push({ uri: catalog.uri, url: raw, kind: catalog.kind, title: names.title, artist: names.artist });
     }
   }
+  const wantedTitle = wanted === "album" ? requestedAlbumTitle(utterance) : "";
+  if (wantedTitle.length > 0) {
+    found.sort((left, right) => albumTitleRank(wantedTitle, left.title) - albumTitleRank(wantedTitle, right.title));
+  }
   if (wanted === "any") {
     return found.find((item) => item.kind === "album") ?? found.find((item) => item.kind === "track") ?? found[0] ?? null;
   }
   return found[0] ?? null;
+}
+
+export function bestEverPage(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:") return false;
+  const host = url.hostname.toLowerCase();
+  return host === "besteveralbums.com" || host === "www.besteveralbums.com";
+}
+
+export function linkedArtistChart(html: string, baseUrl: string): string | null {
+  const pattern = /\bhref\s*=\s*["']([^"']+)["']/gi;
+  for (const match of html.matchAll(pattern)) {
+    const raw = decodeBasic(match[1] ?? "").trim();
+    if (raw.length === 0) continue;
+    let absolute: string;
+    try {
+      absolute = new URL(raw, baseUrl).href;
+    } catch {
+      continue;
+    }
+    if (isArtistChart(absolute)) return absolute;
+  }
+  return null;
+}
+
+const GENERIC_SONG_NAME = new Set([
+  "anthem",
+  "bulgaria",
+  "contest",
+  "dance",
+  "eurovision",
+  "final",
+  "israel",
+  "song",
+  "songs",
+  "the",
+  "vienna",
+  "winner",
+  "winning",
+]);
+const WIN_CUE = /\b(?:won|wins|winner|triumphed|triumph)\b/i;
+const LOSER_CUE = /\b(?:second|third|runner-up|runner up)\b/i;
+
+export function readWinningSong(value: string): { title: string; artist: string } | null {
+  const sentences = visibleSentences(value).filter((sentence) => !skipSongSentence(sentence));
+  let title = "";
+  let artist = "";
+  const take = (nextTitle: string, nextArtist: string): void => {
+    if (title.length === 0) title = songName(nextTitle);
+    if (artist.length === 0) artist = songName(nextArtist);
+  };
+  for (const sentence of sentences) {
+    const paired = titleByArtist(sentence);
+    if (paired !== null) take(paired.title, paired.artist);
+    if (!WIN_CUE.test(sentence) && !/\bthanks to\b/i.test(sentence)) continue;
+    take(titleIn(sentence), artistIn(sentence));
+  }
+  if (title.length === 0 || artist.length === 0) return null;
+  return { title, artist };
 }
 
 export function safeCatalogName(value: string, secrets: readonly string[]): string {
@@ -281,6 +349,20 @@ function spokenLinks(utterance: string): Set<string> {
     if (raw !== undefined) keys.add(raw.toLowerCase());
   }
   return keys;
+}
+
+function requestedAlbumTitle(utterance: string): string {
+  const match = /\bplay\s+(.+?)\s+albums?\s+by\b/iu.exec(utterance);
+  const title = match?.[1];
+  if (title === undefined) return "";
+  return foldText(plainText(title));
+}
+
+function albumTitleRank(wanted: string, title: string): number {
+  const got = foldText(plainText(title));
+  if (got === wanted) return 0;
+  if (got.startsWith(`${wanted} `) || got.startsWith(`${wanted}(`)) return 1;
+  return 2;
 }
 
 function wantedKind(utterance: string): Wanted {
@@ -394,6 +476,50 @@ function albumSection(html: string): string {
   const rest = html.slice(start);
   const end = rest.search(/best tracks/i);
   return end < 0 ? rest : rest.slice(0, end);
+}
+
+function visibleSentences(value: string): string[] {
+  const text = plainText(value.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " "));
+  return text
+    .split(/(?<=[.!?])\s+/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+}
+
+function skipSongSentence(sentence: string): boolean {
+  return isInstructionText(sentence) || isHostileText(sentence) || LOSER_CUE.test(sentence);
+}
+
+function songName(value: string): string {
+  const cleaned = safeCatalogName(value.replace(/[,.]+$/g, ""), []);
+  if (cleaned.length === 0 || GENERIC_SONG_NAME.has(foldText(cleaned))) return "";
+  return cleaned;
+}
+
+function titleByArtist(sentence: string): { title: string; artist: string } | null {
+  const thanks = /\bthanks to\s+([A-Z][\p{L}\p{N}'’-]{2,40})\s+by\s+([A-Z][\p{L}\p{N}'’.-]{1,40})\b/u.exec(sentence);
+  if (thanks?.[1] !== undefined && thanks[2] !== undefined) return { title: thanks[1], artist: thanks[2] };
+  const won = /\b([A-Z][\p{L}\p{N}'’-]{2,40})\s+by\s+([A-Z][\p{L}\p{N}'’.-]{1,40})\s+(?:has\s+)?(?:won|wins)\b/u.exec(sentence);
+  if (won?.[1] !== undefined && won[2] !== undefined) return { title: won[1], artist: won[2] };
+  return null;
+}
+
+function titleIn(sentence: string): string {
+  const quoted = /["“"]([^"”"]{2,80})["”"]/.exec(sentence);
+  if (quoted?.[1] !== undefined) return quoted[1];
+  const anthem = /\banthem\s+([A-Z][\p{L}\p{N}'’-]{2,40})\b/u.exec(sentence);
+  if (anthem?.[1] !== undefined) return anthem[1];
+  const withTitle = /\bwith\s+([A-Z][\p{L}\p{N}'’-]{2,40})[.!]?$/u.exec(sentence);
+  return withTitle?.[1] ?? "";
+}
+
+function artistIn(sentence: string): string {
+  const role = /\b(?:star|singer)\s+([A-Z][\p{L}\p{N}'’.-]{1,40})\s+(?:has\s+)?(?:won|wins)\b/u.exec(sentence);
+  if (role?.[1] !== undefined) return role[1];
+  const triumph = /\b(?:it(?:'s| is)\s+)?([A-Z][\p{L}\p{N}'’.-]{1,40})\s+who\s+has\s+triumphed\b/u.exec(sentence);
+  if (triumph?.[1] !== undefined) return triumph[1];
+  const leading = /(?:^|[.!?]\s+)([A-Z][\p{L}\p{N}'’.-]{1,40})\s+(?:has\s+)?(?:won|wins)\b/u.exec(sentence);
+  return leading?.[1] ?? "";
 }
 
 function isArtistChart(value: string): boolean {
