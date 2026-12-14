@@ -20,12 +20,14 @@ import { traceQualityTurn } from "./quality-eval-turn.ts";
 import { openSearchSession, webSearchTerms, type SearchHit } from "./web-search.ts";
 
 const RESULT_DIR = "eval-results";
+const EVAL_WEB_GAP_MS = 4_000;
 
 export type QualityCommandDeps = {
   cases?: readonly QualityCase[];
   ask?: (item: QualityCase) => Promise<TurnTrace>;
   referenceSearch?: (utterance: string) => Promise<readonly SearchHit[]>;
   resultDir?: string;
+  wait?: (ms: number) => Promise<void>;
 };
 
 export async function runQualityCommand(
@@ -58,6 +60,15 @@ export async function runQualityCommand(
   const dataDir = resolve("data");
   const protectedText = householdExtras(dataDir, env).protectedText;
   const search = openSearchSession(env, fetch);
+  const liveAsk = (item: QualityCase) =>
+    traceQualityTurn({
+      item,
+      env,
+      fetchImpl: fetch,
+      search,
+      protectedText,
+    });
+  const wait = deps.wait ?? (deps.ask === undefined ? waitForEvalGap : async () => {});
   const run = await runQualityEval({
     startedAt,
     model,
@@ -71,16 +82,7 @@ export async function runQualityCommand(
         if (!found.ok) return [];
         return found.hits;
       }),
-    ask:
-      deps.ask ??
-      ((item) =>
-        traceQualityTurn({
-          item,
-          env,
-          fetchImpl: fetch,
-          search,
-          protectedText,
-        })),
+    ask: paceQualityAsks(deps.ask ?? liveAsk, wait),
   });
   let written: string;
   try {
@@ -91,6 +93,41 @@ export async function runQualityCommand(
   }
   process.stdout.write(`${formatQualityRun(run)}\nWrote ${written}\n`);
   return qualityRunPassed(run) ? 0 : 1;
+}
+
+function caseSearchesWeb(item: QualityCase): boolean {
+  switch (item.answer) {
+    case "search-play":
+    case "untrusted-search":
+    case "not-found":
+      return true;
+    case "volume":
+    case "stop":
+    case "refuse-url":
+      return false;
+    default: {
+      const unreachable: never = item.answer;
+      return unreachable;
+    }
+  }
+}
+
+function paceQualityAsks(
+  ask: (item: QualityCase) => Promise<TurnTrace>,
+  wait: (ms: number) => Promise<void>,
+): (item: QualityCase) => Promise<TurnTrace> {
+  let leaveGap = false;
+  return async (item) => {
+    if (leaveGap) await wait(EVAL_WEB_GAP_MS);
+    leaveGap = caseSearchesWeb(item);
+    return ask(item);
+  };
+}
+
+function waitForEvalGap(ms: number): Promise<void> {
+  return new Promise((done) => {
+    setTimeout(done, ms);
+  });
 }
 
 function compareCommand(beforePath: string | undefined, afterPath: string | undefined): number {

@@ -9,9 +9,11 @@ import {
   artistChartUrl,
   bestAlbumRequest,
   bestEverPage,
-  chooseNamedTrack,
+  chartSiteSearch,
+  chooseCatalogHit,
   chooseSpotifyLink,
   linkedArtistChart,
+  namedChartLink,
   pickRankedAlbum,
   readRankedAlbums,
   readWinningSong,
@@ -195,11 +197,13 @@ async function resolveBestAlbum(
   album: AlbumRequest,
   secrets: readonly string[],
 ): Promise<SpotifyChoice | null> {
-  const lookup = `${album.artist} best albums besteveralbums.com`;
+  // The site name leads so a search engine does not read the artist as a season or a film.
+  const quoted = album.artist.includes('"') ? album.artist : `"${album.artist}"`;
+  const lookup = `besteveralbums.com ${quoted} band`;
   if (textContainsSecret(lookup, secrets) || isHostileText(lookup)) return null;
   const found = await context.session.search(lookup);
   if (!found.ok) return null;
-  const chart = await artistChartFor(context, found.hits);
+  const chart = await artistChartFor(context, found.hits, album.artist);
   if (chart === null) return null;
   const html = await readArtistChart(chart, context.fetchImpl, context.lookupHost);
   if (html === null) return null;
@@ -212,22 +216,53 @@ async function resolveBestAlbum(
   return searchCatalog(context, `${query} spotify`, asked, secrets);
 }
 
-async function artistChartFor(context: PlaybackContext, hits: readonly { title: string; content: string; url?: string }[]): Promise<string | null> {
+async function artistChartFor(
+  context: PlaybackContext,
+  hits: readonly { title: string; content: string; url?: string }[],
+  artist: string,
+): Promise<string | null> {
   const direct = artistChartUrl(hits, context.utterance);
   if (direct !== null) return direct;
   let looked = 0;
   for (const hit of hits) {
+    if (looked >= MAX_CHART_PAGES) break;
     const url = hit.url?.trim() ?? "";
     if (urlWasSpoken(context.utterance, url)) continue;
     if (!bestEverPage(url) || artistChartUrl([{ title: "", content: "", url }], context.utterance) !== null) continue;
-    if (looked >= MAX_CHART_PAGES) break;
     looked += 1;
     const html = await readArtistChart(url, context.fetchImpl, context.lookupHost);
     if (html === null) continue;
-    const linked = linkedArtistChart(html, url);
-    if (linked !== null && artistChartUrl([{ title: "", content: "", url: linked }], context.utterance) !== null) return linked;
+    const named = acceptedChart(context, namedChartLink(html, url, artist));
+    if (named !== null) return named;
+    const unlabeled = acceptedChart(context, linkedArtistChart(html, url));
+    if (unlabeled !== null && !pageNamesAnotherArtist(html, artist)) return unlabeled;
+    if (looked >= MAX_CHART_PAGES) break;
+    const search = chartSiteSearch(html, url, artist);
+    if (search === null || urlWasSpoken(context.utterance, search)) continue;
+    looked += 1;
+    const foundHtml = await readArtistChart(search, context.fetchImpl, context.lookupHost);
+    if (foundHtml === null) continue;
+    const linked = acceptedChart(context, namedChartLink(foundHtml, search, artist));
+    if (linked !== null) return linked;
   }
   return null;
+}
+
+function acceptedChart(context: PlaybackContext, url: string | null): string | null {
+  if (url === null || urlWasSpoken(context.utterance, url)) return null;
+  if (artistChartUrl([{ title: "", content: "", url }], context.utterance) === null) return null;
+  return url;
+}
+
+function pageNamesAnotherArtist(html: string, artist: string): boolean {
+  const wanted = artist.trim().toLowerCase();
+  if (wanted.length === 0) return false;
+  const pattern = /<a\b[^>]*\bhref\s*=\s*["'][^"']*thechart\.php\?b=\d+[^"']*["'][^>]*>([^<]{1,120})<\/a>/gi;
+  for (const match of html.matchAll(pattern)) {
+    const label = (match[1] ?? "").replace(/&amp;/gi, "&").trim().toLowerCase();
+    if (label.length > 0 && label !== wanted) return true;
+  }
+  return false;
 }
 
 async function searchCatalog(

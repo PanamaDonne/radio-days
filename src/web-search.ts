@@ -45,7 +45,7 @@ export function outboundAudioQuery(
     if (next === current) break;
     current = next;
   }
-  const query = widenStationCode(clip(current, 200));
+  const query = dropLeadingRadioFiller(widenStationCode(clip(current, 200)));
   if (query.length === 0) return { ok: false, reason: "empty" };
   if (holdsProtected(query, protectedText)) return { ok: false, reason: "protected" };
   return { ok: true, query };
@@ -55,6 +55,15 @@ export function outboundAudioQuery(
 function widenStationCode(query: string): string {
   if (!/^[\p{L}]{1,3}\d{1,2}$/u.test(query)) return query;
   return `${query} radio`;
+}
+
+// "Play some jazz radio" is a request for jazz. The filler word is not the station.
+// A longer title that merely mentions radio, such as "Some Girls on the radio", stays whole.
+function dropLeadingRadioFiller(query: string): string {
+  const match = /^(?:some|a|an)\s+((?:\S+\s+){0,2}\S+)$/i.exec(query);
+  const rest = match?.[1];
+  if (rest === undefined || !/\b(?:radio|station)\b/i.test(rest)) return query;
+  return rest;
 }
 
 export function openSearchSession(

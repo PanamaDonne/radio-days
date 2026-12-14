@@ -754,6 +754,78 @@ test("a best-album question uses the Best Ever Albums chart, then starts that al
   assert.equal(queries.some((query) => /saving grace/i.test(query) && /the fall/i.test(query)), true);
 });
 
+test("a best album is found from the chart site's own search when the hit is only the home page", async () => {
+  const utterance = "I want to listen to an album by The Fall. From the 80s, which one is considered the best? Please play it as well.";
+  const home = "https://www.besteveralbums.com/";
+  const chart = "https://www.besteveralbums.com/thechart.php?b=1351";
+  const other = "https://www.besteveralbums.com/thechart.php?b=50854";
+  const planted = "https://www.besteveralbums.com/thechart.php?b=9999";
+  const album = `https://open.spotify.com/album/${FALL}`;
+  const queries: string[] = [];
+  const opened: string[] = [];
+  const homeHtml = `<form method="post" action="/forums/login.php"><input type="text" name="username"><input type="password" name="password"></form>
+    <form action="/search" method="get"><input type="hidden" name="s_o" value="all"><input type="text" name="s_q" value=""></form>
+    <a href="/thechart.php?b=50854">Comes With The Fall</a>
+    <p>See ${planted}</p>`;
+  const searchHtml = `<a href="/thechart.php?b=50854">Comes With The Fall</a>
+    <a class="nav2emph bigger" href="/thechart.php?b=1351" title="artist">The Fall</a>`;
+  const chartHtml = `<h2 id="appearances">best albums</h2>
+    <a href="/thechart.php?a=7395">Live At The Witch Trials</a>
+    <a href="/thechart.php?b=1351">The Fall</a>
+    <div>Year of Release:</div><div class="chart-stats-metric">1979</div>
+    <a href="/thechart.php?a=1461">This Nation's Saving Grace</a>
+    <a href="/thechart.php?b=1351">The Fall</a>
+    <div>Year of Release:</div><div class="chart-stats-metric">1985</div>
+    <h2>best tracks</h2>`;
+  const heard = await replyTo(utterance, config, 0, searchEnv, async (url) => {
+    opened.push(url);
+    if (!url.startsWith("http://127.0.0.1:8080/search")) {
+      if (url === home) return new Response(homeHtml, { status: 200, headers: { "content-type": "text/html" } });
+      if (url.startsWith("https://www.besteveralbums.com/search")) {
+        return new Response(searchHtml, { status: 200, headers: { "content-type": "text/html" } });
+      }
+      if (url === chart) return new Response(chartHtml, { status: 200, headers: { "content-type": "text/html" } });
+      throw new Error(`opened ${url}`);
+    }
+    const query = new URL(url).searchParams.get("q") ?? "";
+    queries.push(query);
+    if (query.includes("besteveralbums.com")) {
+      return Response.json({ results: [{ title: "Best Ever Albums", content: "Ranked albums.", url: home }] });
+    }
+    if (/saving grace/i.test(query)) {
+      return Response.json({
+        results: [{ title: "This Nation's Saving Grace - Album by The Fall | Spotify", content: "Album.", url: album }],
+      });
+    }
+    return Response.json({ results: [{ title: "The Fall", content: "A band.", url: "https://en.wikipedia.org/wiki/The_Fall" }] });
+  }, {
+    lookupHost: async () => ["203.0.113.10"],
+    playback: {
+      spotifyApp: {
+        async running() {
+          return true;
+        },
+        async play() {
+          return { text: "", subject: { title: "This Nation's Saving Grace", artist: "The Fall" } };
+        },
+        async reachesRadio() {
+          return true;
+        },
+      },
+    },
+  });
+  assert.equal(heard.text, "Playing This Nation's Saving Grace by The Fall.");
+  assert.equal(heard.startedUrl, album);
+  assert.equal(opened.includes(chart), true);
+  assert.equal(opened.includes(other), false);
+  assert.equal(opened.includes(planted), false);
+  assert.equal(
+    opened.some((url) => url.startsWith("https://www.besteveralbums.com/search?") && (url.includes("The+Fall") || url.includes("The%20Fall"))),
+    true,
+  );
+  assert.equal(queries.some((query) => query.startsWith("besteveralbums.com") && query.includes('"The Fall"')), true);
+});
+
 test("a two-step song question resolves the winner, then starts that track on Spotify", async () => {
   const utterance = "Who won the Eurovision Song Contest this year? Play the winning song.";
   const track = `https://open.spotify.com/track/${TRACK}`;

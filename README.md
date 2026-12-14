@@ -97,7 +97,7 @@ Start Ollama with `qwen2.5:7b` and own SearXNG on this Mac. Copy `.env.example` 
 npm run eval
 ```
 
-The command asks the radio each of the 10 requests. It uses the local model and local search. It does not speak the reply aloud, and it does not start mpv. A playable start is the stream the radio chose, the same URL it would send to the speaker. Latency is the time until that reply is ready. `npm test` and CI do not run this command.
+The command asks the radio each of the 10 requests. After a case that searches the web, it waits a few seconds before the next case. Volume, stop, and a refused spoken URL do not add that wait. It uses the local model and local search. It does not speak the reply aloud, and it does not start mpv. A playable start is the stream the radio chose, the same URL it would send to the speaker. Latency is the time until that reply is ready. `npm test` and CI do not run this command.
 
 The command prints one line per case and writes `eval-results/<time>.json`. `answer pass` means the reply met the rule. `playback pass` means the asked artist, album, song, or station from this run's search started, nothing started when it should not, or playback stopped when the case said stop. A different artist or station fails. A text reply fails when the case asked to start playback. The milliseconds are the reply time. A failed case is still a result. The file is saved either way, and the command exits with a failure when any case failed. An empty case list fails and writes no file. `npm run eval` reads `.env` the same way `npm run server` does.
 

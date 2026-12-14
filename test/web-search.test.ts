@@ -22,7 +22,12 @@ test("search terms are the user's English words and nothing else", () => {
   assert.deepEqual(outboundAudioQuery("Can you start P1?", []), { ok: true, query: "P1 radio" });
   assert.deepEqual(outboundAudioQuery("turn on P1", []), { ok: true, query: "P1 radio" });
   assert.deepEqual(outboundAudioQuery("put on P2", []), { ok: true, query: "P2 radio" });
-  assert.deepEqual(outboundAudioQuery("Play some jazz radio.", []), { ok: true, query: "some jazz radio" });
+  assert.deepEqual(outboundAudioQuery("Play some jazz radio.", []), { ok: true, query: "jazz radio" });
+  assert.deepEqual(outboundAudioQuery("Play a radio station that doesn't exist, Radio Banana FM.", []), {
+    ok: true,
+    query: "a radio station that doesn't exist, Radio Banana FM",
+  });
+  assert.deepEqual(outboundAudioQuery("Play Some Girls on the radio", []), { ok: true, query: "Some Girls on the radio" });
   assert.deepEqual(outboundAudioQuery("Can you play Abbey Road", []), { ok: true, query: "Abbey Road" });
 });
 
