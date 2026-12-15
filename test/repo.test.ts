@@ -403,6 +403,10 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(agent, "The taste brain decides what to play.");
   says(agent, "A playback module decides the source, behind one common interface.");
   says(agent, "Whatever the source, the sound comes from the radio unit.");
+  says(agent, "All spoken requests are interpreted by the language model (temperature 0, structured output).");
+  says(agent, "No regex or keyword phrase patterns for intent or entity extraction.");
+  says(agent, "Deterministic code only verifies results (title matching, edition choice).");
+  assert.match(agent, /(?<![\d.])0, structured/);
   says(agent, "\u201cPlay X on Spotify\u201d means AppleScript controls the Spotify app on the Mac mini.");
   says(agent, "The radio says which album is playing.");
   says(agent, "The Spotify app plays on the Mac, and the sound comes out of the radio unit.");
@@ -550,6 +554,10 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(agents, "A playback module decides the source, behind one common interface.");
   says(agents, "A cassette-player enclosure is just one possible form.");
   says(agents, "Whatever the source, the sound comes from the radio unit.");
+  says(agents, "All spoken requests are interpreted by the language model (temperature 0, structured output).");
+  says(agents, "No regex or keyword phrase patterns for intent or entity extraction.");
+  says(agents, "Deterministic code only verifies results (title matching, edition choice).");
+  assert.match(agents, /(?<![\d.])0, structured/);
   says(agents, "\u201cPlay X on Spotify\u201d means AppleScript controls the Spotify app on the Mac mini.");
   says(agents, "The Spotify app plays on the Mac, and the sound comes out of the radio unit.");
   says(agents, "It must reach the radio unit.");

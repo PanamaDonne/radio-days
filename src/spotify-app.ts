@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 
 import { foldText, plainText, textContainsSecret } from "./music/plain-text.ts";
+import { catalogTitlesMatch } from "./spotify-link.ts";
 import { envForLocalModels, secretValues } from "./worker-env.ts";
 
 export type SpotifyPlay = {
@@ -240,18 +241,8 @@ function sameItem(target: SpotifyTarget, now: { track: string; album: string; ar
   return false;
 }
 
-const EDITION_WORD = new Set(["anniversary", "deluxe", "edition", "expanded", "live", "mono", "reissue", "remaster", "remastered", "stereo", "super", "version"]);
-
 function sameAlbum(playing: string, requested: string): boolean {
-  const left = foldText(plainText(playing));
-  const right = foldText(plainText(requested));
-  if (left.length === 0 || right.length === 0) return false;
-  if (left === right) return true;
-  if (left.length < 4 || !right.startsWith(left)) return false;
-  const rest = right.slice(left.length);
-  if (!/^[\s([:.-]/.test(rest)) return false;
-  const words = rest.match(/[\p{L}\p{N}]+/gu) ?? [];
-  return words.length > 0 && words.every((word) => EDITION_WORD.has(word));
+  return catalogTitlesMatch(playing, requested);
 }
 
 function sameId(playingId: string, uri: string): boolean {

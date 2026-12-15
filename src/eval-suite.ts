@@ -1,4 +1,5 @@
 import { resolveConfig } from "./config.ts";
+import { emptyHeard } from "./heard.ts";
 import { speechHop, speechLeavesHouse, type SpeechHop } from "./privacy-gate.ts";
 import { completeChat, type ChatInput, type ChatResult } from "./provider.ts";
 import { replyTo } from "./reply.ts";
@@ -98,6 +99,7 @@ async function stationQueries(utterance: string, protectedText: readonly string[
   }, {
     speech: { kind: "local-worker" },
     protectedText,
+    hear: () => ({ ...emptyHeard("station"), name: "jazz radio", query: "jazz radio" }),
     search: {
       async search(query) {
         queries.push(query);

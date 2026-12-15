@@ -23,6 +23,9 @@ export type ChatInput = {
   usedTokens: number;
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response>;
   lookupHost?: (hostname: string) => Promise<readonly string[]>;
+  systemPrompt?: string;
+  temperature?: number;
+  jsonObject?: boolean;
 };
 
 async function defaultLookup(hostname: string): Promise<readonly string[]> {
@@ -55,7 +58,7 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
   }
 
   const messages: { role: string; content: string }[] = [
-    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: input.systemPrompt ?? SYSTEM_PROMPT },
     { role: "user", content: input.userText },
   ];
   const secrets = [input.apiKey, input.userText];
@@ -108,6 +111,8 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
         model: input.model,
         messages,
         max_tokens: reserve,
+        ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
+        ...(input.jsonObject === true ? { response_format: { type: "json_object" } } : {}),
       }),
       redirect: "manual",
       signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),

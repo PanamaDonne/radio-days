@@ -23,7 +23,9 @@ import {
   type MusicEvent,
 } from "../src/music/log.ts";
 import { openMusicLog } from "../src/music/open.ts";
-import { houseCompleter, replyTo } from "../src/reply.ts";
+import { houseCompleter } from "../src/reply.ts";
+import { scriptedHear } from "./heard-script.ts";
+import { replyTo } from "./spoken.ts";
 
 const KEY = Buffer.alloc(32, 9);
 const LOCAL_URL = "postgres://radio:secret-db@127.0.0.1:5432/radio_days";
@@ -674,7 +676,7 @@ test("a station that starts is not marked liked", async () => {
 test("the house completer writes a requested station into the same log", async () => {
   const log = createMusicLog({ now: () => WHEN });
   const dir = mkdtempSync(join(tmpdir(), "radio-days-music-"));
-  const complete = houseCompleter(config, searchEnv, dir, stationFetch("P1", "Sveriges Radio"), publicLookup, log);
+  const complete = houseCompleter(config, searchEnv, dir, stationFetch("P1", "Sveriges Radio"), publicLookup, log, null, scriptedHear);
   const heard = await complete(`play P1 ${PHRASE}`, 0);
   assert.equal(heard.stationUrl, STREAM);
   const events = await log.list();

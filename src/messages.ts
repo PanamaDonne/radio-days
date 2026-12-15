@@ -33,6 +33,8 @@ export const EN = {
   spotifyNotFound: "I could not find that on Spotify.",
   spotifyNotHeard: "That did not play on the radio.",
   spotifyFailed: "I could not play that on Spotify.",
+  volumeDown: "The volume is down.",
+  volumeUp: "The volume is up.",
 } as const;
 
 export function patternQuestion(subject: string): string {

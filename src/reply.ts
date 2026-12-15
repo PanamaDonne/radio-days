@@ -1,7 +1,8 @@
 import type { RadioConfig } from "./config.ts";
+import { hearWithModel, type Heard, type HeardResult } from "./heard.ts";
 import { householdExtras } from "./household.ts";
 import { EN } from "./messages.ts";
-import { isMusicRequest, isStopRequest } from "./music-request.ts";
+import { textContainsSecret } from "./music/plain-text.ts";
 import type { MusicLog } from "./music/log.ts";
 import type { TasteProfile } from "./music/taste.ts";
 import { playRequest, stopMusicPlayback, type PlaybackSetup } from "./playback.ts";
@@ -11,6 +12,8 @@ import { speechForTurn } from "./speech.ts";
 import type { StationLookup } from "./station.ts";
 import { openSearchSession, type SearchSession } from "./web-search.ts";
 
+export type Hear = (utterance: string) => Promise<Heard | HeardResult> | Heard | HeardResult;
+
 export type ReplyGate = {
   speech?: SpeechHop;
   search?: SearchSession;
@@ -19,6 +22,7 @@ export type ReplyGate = {
   musicLog?: MusicLog | null;
   taste?: TasteProfile | null;
   playback?: PlaybackSetup;
+  hear?: Hear;
 };
 
 type Spoken = {
@@ -43,25 +47,85 @@ export async function replyTo(
   const speech = speechForTurn(env, gate.speech);
   if (!speech.ok) return { text: speech.text, calledModel: false, usedTokens };
   if (speechLeavesHouse(speech.hop)) return { text: EN.speechRemote, calledModel: false, usedTokens };
-  if (isStopRequest(command)) {
-    await stopMusicPlayback({ env, spotifyApp: gate.playback?.spotifyApp });
-    return { text: EN.playbackStopped, calledModel: false, usedTokens, stopped: true };
+  const protectedText = gate.protectedText ?? [];
+  if (textContainsSecret(command, protectedText)) return { text: EN.failed, calledModel: false, usedTokens };
+  const interpretation = await interpret(command, config, usedTokens, env, fetchImpl, gate);
+  if (!interpretation.calledModel && interpretation.text.length > 0 && interpretation.heard.action === "refuse") {
+    return { text: interpretation.text, calledModel: false, usedTokens: interpretation.usedTokens };
   }
-  if (isMusicRequest(command)) {
-    return playRequest({
-      utterance: command,
-      protectedText: gate.protectedText ?? [],
-      session: gate.search ?? openSearchSession(env, fetchImpl),
-      usedTokens,
-      fetchImpl,
-      lookupHost: gate.lookupHost,
-      musicLog: gate.musicLog,
-      taste: gate.taste,
-      env,
-      setup: gate.playback,
-    });
+  return dispatch(command, interpretation.heard, interpretation.calledModel, interpretation.usedTokens, config, env, fetchImpl, gate);
+}
+
+async function interpret(
+  command: string,
+  config: RadioConfig,
+  usedTokens: number,
+  env: NodeJS.ProcessEnv,
+  fetchImpl: (url: string, init?: RequestInit) => Promise<Response>,
+  gate: ReplyGate,
+): Promise<HeardResult> {
+  if (gate.hear === undefined) return hearWithModel({ utterance: command, config, usedTokens, env, fetchImpl, lookupHost: gate.lookupHost });
+  const heard = await gate.hear(command);
+  if ("heard" in heard && "calledModel" in heard) return heard;
+  return { heard, calledModel: false, usedTokens, text: "" };
+}
+
+async function dispatch(
+  command: string,
+  heard: Heard,
+  calledModel: boolean,
+  usedTokens: number,
+  config: RadioConfig,
+  env: NodeJS.ProcessEnv,
+  fetchImpl: (url: string, init?: RequestInit) => Promise<Response>,
+  gate: ReplyGate,
+): Promise<Spoken> {
+  switch (heard.action) {
+    case "stop":
+      await stopMusicPlayback({ env, spotifyApp: gate.playback?.spotifyApp });
+      return { text: EN.playbackStopped, calledModel, usedTokens, stopped: true };
+    case "volume":
+      return { text: heard.direction === "up" ? EN.volumeUp : EN.volumeDown, calledModel, usedTokens };
+    case "chat":
+      return complete(command, config, usedTokens, env, fetchImpl);
+    case "refuse":
+      return { text: EN.failed, calledModel, usedTokens };
+    case "album":
+    case "track":
+    case "podcast":
+    case "station":
+    case "search":
+    case "hold":
+      return play(command, heard, calledModel, usedTokens, env, fetchImpl, gate);
+    default: {
+      const unreachable: never = heard.action;
+      return unreachable;
+    }
   }
-  return complete(command, config, usedTokens, env, fetchImpl);
+}
+
+function play(
+  command: string,
+  heard: Heard,
+  calledModel: boolean,
+  usedTokens: number,
+  env: NodeJS.ProcessEnv,
+  fetchImpl: (url: string, init?: RequestInit) => Promise<Response>,
+  gate: ReplyGate,
+): Promise<Spoken> {
+  return playRequest({
+    utterance: command,
+    protectedText: gate.protectedText ?? [],
+    session: gate.search ?? openSearchSession(env, fetchImpl),
+    usedTokens,
+    fetchImpl,
+    lookupHost: gate.lookupHost,
+    musicLog: gate.musicLog,
+    taste: gate.taste,
+    env,
+    setup: gate.playback,
+    heard,
+  }).then((played) => ({ ...played, calledModel }));
 }
 
 export function serverComplete(
@@ -72,6 +136,7 @@ export function serverComplete(
   lookupHost?: StationLookup,
   musicLog: MusicLog | null = null,
   taste: TasteProfile | null = null,
+  hear?: Hear,
 ): (command: string, usedTokens: number) => Promise<Spoken> {
   const search = openSearchSession(env, fetchImpl);
   return (command, usedTokens) => {
@@ -82,6 +147,7 @@ export function serverComplete(
       lookupHost,
       musicLog,
       taste,
+      hear,
     });
   };
 }
@@ -94,8 +160,9 @@ export function houseCompleter(
   lookupHost?: StationLookup,
   musicLog: MusicLog | null = null,
   taste: TasteProfile | null = null,
+  hear?: Hear,
 ): (command: string, usedTokens: number) => Promise<Spoken> {
-  return serverComplete(config, env, fetchImpl, () => householdExtras(dataDir, env), lookupHost, musicLog, taste);
+  return serverComplete(config, env, fetchImpl, () => householdExtras(dataDir, env), lookupHost, musicLog, taste, hear);
 }
 
 async function complete(

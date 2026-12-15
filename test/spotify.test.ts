@@ -9,8 +9,7 @@ import { EN } from "../src/messages.ts";
 import { createMusicLog } from "../src/music/log.ts";
 import { MUSIC_NETWORK, musicNetworkAllows } from "../src/network-rule.ts";
 import { gradeQualityCase, qualityCase } from "../src/quality-eval.ts";
-import { traceQualityTurn } from "../src/quality-eval-turn.ts";
-import { replyTo } from "../src/reply.ts";
+import { replyTo, traceQualityTurn } from "./spoken.ts";
 import { startStationPlayer } from "../src/station.ts";
 import {
   defaultOutputDevice,

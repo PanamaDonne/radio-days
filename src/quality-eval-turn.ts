@@ -1,7 +1,7 @@
 import { resolveConfig } from "./config.ts";
 import { EN } from "./messages.ts";
 import type { PlaybackSetup } from "./playback.ts";
-import { replyTo } from "./reply.ts";
+import { replyTo, type Hear } from "./reply.ts";
 import type { StationLookup } from "./station.ts";
 import type { SearchHit, SearchSession } from "./web-search.ts";
 import type { QualityCase, TurnTrace } from "./quality-eval.ts";
@@ -17,6 +17,7 @@ export async function traceQualityTurn(input: {
   lookupHost?: StationLookup;
   playback?: PlaybackSetup;
   now?: () => number;
+  hear?: Hear;
 }): Promise<TurnTrace> {
   const clock = input.now ?? Date.now;
   const searchLog: { queries: string[]; hits: SearchHit[] } = { queries: [], hits: [] };
@@ -36,6 +37,7 @@ export async function traceQualityTurn(input: {
         protectedText: input.protectedText ?? [],
         lookupHost: input.lookupHost,
         playback: input.playback,
+        hear: input.hear,
       },
     );
   } catch {

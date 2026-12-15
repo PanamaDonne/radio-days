@@ -5,7 +5,7 @@ import { resolveConfig } from "../src/config.ts";
 import { EN } from "../src/messages.ts";
 import { createMusicLog, notePlayedToEnd, recordPlay, recordTip, type MusicLog } from "../src/music/log.ts";
 import { createTasteProfile, type TasteDimension, type TasteProfile } from "../src/music/taste.ts";
-import { replyTo } from "../src/reply.ts";
+import { replyTo } from "./spoken.ts";
 import type { SearchFailure, SearchHit, SearchSession } from "../src/web-search.ts";
 
 const config = resolveConfig("default");
