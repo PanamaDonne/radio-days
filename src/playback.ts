@@ -18,6 +18,7 @@ import {
   readRankedAlbums,
   readWinningSong,
   songLookupQuery,
+  spotifyIdQuery,
   safeCatalogName,
   spokenAlbum,
   type AlbumRequest,
@@ -174,12 +175,28 @@ async function playSpotify(context: PlaybackContext): Promise<PlaybackOutcome> {
     if (choice === null) return { ok: false, text: found.hits.length === 0 ? EN.webSearchEmpty : EN.spotifyNotFound };
     return startSpotify(app, choice, secrets);
   }
-  const found = await context.session.search(query.query);
+  if (bestAlbumRequest(context.utterance) !== null) {
+    const choice = await resolveSpotifyChoice(context, secrets);
+    if (choice === null) return { ok: false, text: EN.spotifyNotFound };
+    return startSpotify(app, choice, secrets);
+  }
+  const found = await context.session.search(spotifyIdQuery(catalogKind(context.utterance), catalogSearchName(query.query), ""));
   if (!found.ok) return { ok: false, text: searchFailureText(found.reason) };
   let choice = chooseSpotifyLink(found.hits, context.utterance);
   if (choice === null) choice = await resolveSpotifyChoice(context, secrets);
   if (choice === null) return { ok: false, text: found.hits.length === 0 ? EN.webSearchEmpty : EN.spotifyNotFound };
   return startSpotify(app, choice, secrets);
+}
+
+function catalogKind(utterance: string): "album" | "track" | "artist" | "any" {
+  if (/\balbums?\b/i.test(utterance)) return "album";
+  if (/\b(?:songs?|tracks?)\b/i.test(utterance)) return "track";
+  if (/\bartists?\b/i.test(utterance)) return "artist";
+  return "any";
+}
+
+function catalogSearchName(query: string): string {
+  return query.replace(/\s+on spotify$/i, "").trim();
 }
 
 const CHART_BYTES = 131_072;
@@ -210,10 +227,7 @@ async function resolveBestAlbum(
   const picked = pickRankedAlbum(readRankedAlbums(html), album.artist, album.decade, secrets);
   if (picked === null) return null;
   const asked = `Play ${picked.title} album by ${picked.artist}`;
-  const query = `${picked.title} ${picked.artist} album`;
-  const choice = await searchCatalog(context, query, asked, secrets);
-  if (choice !== null) return choice;
-  return searchCatalog(context, `${query} spotify`, asked, secrets);
+  return searchCatalog(context, spotifyIdQuery("album", picked.title, picked.artist), asked, secrets);
 }
 
 async function artistChartFor(
@@ -288,7 +302,7 @@ async function resolveSong(
   if (direct !== null) return direct;
   const winner = await winningSong(context, hits, contestYear(query));
   if (winner === null) return null;
-  const follow = `${winner.title} ${winner.artist} song`;
+  const follow = spotifyIdQuery("track", winner.title, winner.artist);
   return searchCatalog(context, follow, `Play ${winner.title} song by ${winner.artist}`, secrets);
 }
 

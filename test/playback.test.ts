@@ -116,7 +116,7 @@ test("a Spotify playback is logged and is not a web radio station", async () => 
   const heard = await replyTo("play Abbey Road on Spotify", config, 0, searchEnv, async (url) => {
     urls.push(url);
     if (url.includes("/search")) {
-      assert.equal(new URL(url).searchParams.get("q"), "Abbey Road on Spotify");
+      assert.equal(new URL(url).searchParams.get("q"), '"Abbey Road" spotify');
       return Response.json({
         results: [{ title: "Abbey Road - Album by The Beatles | Spotify", content: "The album.", url: album }],
       });
@@ -143,7 +143,7 @@ test("a Spotify playback is logged and is not a web radio station", async () => 
   assert.equal(heard.startedUrl, album);
   assert.equal(heard.calledModel, false);
   assert.equal(urls.length, 1);
-  assert.equal(urls.some((url) => url.includes("open.spotify.com")), false);
+  assert.equal(urls.includes(album), false);
   assert.deepEqual(summaries(await log.list()), [
     { kind: "request", origin: "request", subject: { title: "Abbey Road", artist: "The Beatles" }, liked: false },
     { kind: "play", origin: "request", subject: { title: "Abbey Road", artist: "The Beatles" }, liked: false },

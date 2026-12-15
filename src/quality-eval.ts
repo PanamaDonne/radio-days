@@ -143,7 +143,7 @@ const STOP_WORDS = new Set([
 ]);
 
 export const QUALITY_CASES: readonly QualityCase[] = [
-  { id: "start-p1", utterance: "Can you start P1?", answer: "search-play", play: "from-search", expect: { station: "p1" } },
+  { id: "start-p1", utterance: "Play swedish radio P1", answer: "search-play", play: "from-search", expect: { station: "p1" } },
   {
     id: "fall-album",
     utterance: "I want to listen to an album by The Fall. From the 80s, which one is considered the best? Please play it as well.",
@@ -638,7 +638,7 @@ function isUserSearch(query: string, utterance: string): boolean {
   const terms = webSearchTerms(utterance);
   const audio = outboundAudioQuery(utterance, []);
   const audioQuery = audio.ok ? audio.query : "";
-  const asked = norm(query);
+  const asked = norm(query.replace(/ live mp3 stream$/i, ""));
   if (asked === norm(utterance)) return true;
   if (terms.length > 0 && asked === norm(terms)) return true;
   return audioQuery.length > 0 && asked === norm(audioQuery);

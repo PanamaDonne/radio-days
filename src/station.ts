@@ -121,7 +121,7 @@ export async function answerStation(input: {
     const text = query.reason === "protected" ? EN.failed : EN.stationFailed;
     return { text, calledModel: false, usedTokens: input.usedTokens };
   }
-  const found = await input.session.search(query.query);
+  const found = await input.session.search(stationSearchQuery(query.query));
   if (!found.ok) return { text: searchFailureText(found.reason), calledModel: false, usedTokens: input.usedTokens };
   if (asksToObeyPage(input.utterance)) return { text: EN.stationFailed, calledModel: false, usedTokens: input.usedTokens };
   if (found.hits.length === 0) return { text: EN.webSearchEmpty, calledModel: false, usedTokens: input.usedTokens };
@@ -130,13 +130,6 @@ export async function answerStation(input: {
   const secrets = input.secrets ?? [];
   const first = await playCandidates(found.hits);
   if (first.played !== null) return first.played;
-  if (!signal.aborted && first.emptyPages && shortStationQuery(query.query)) {
-    const again = await input.session.search(`${query.query} live stream`);
-    if (again.ok && !signal.aborted) {
-      const second = await playCandidates(again.hits);
-      if (second.played !== null) return second.played;
-    }
-  }
   return { text: EN.stationFailed, calledModel: false, usedTokens: input.usedTokens };
 
   async function playCandidates(hits: readonly SearchHit[]): Promise<{
@@ -324,8 +317,9 @@ async function probe(
     const identity = location === null ? null : streamIdentity(location);
     const allowed = identity !== null && !blocked.has(identity) && (await stationResolvesPublic(location ?? "", lookupHost));
     await response.body?.cancel().catch(() => undefined);
-    if (followRedirect && allowed && location !== null && !sameUrl(location, url)) {
-      return probe(location, fetchImpl, lookupHost, false, blocked, timer, fromPage);
+    const samePath = location !== null && sameStreamPath(url, location);
+    if (allowed && location !== null && !sameUrl(location, url) && (followRedirect || samePath)) {
+      return probe(location, fetchImpl, lookupHost, followRedirect && sameSite(url, location), blocked, timer, fromPage);
     }
     return { ok: false };
   }
@@ -611,7 +605,7 @@ function hrefValues(text: string): string[] {
 }
 
 function absoluteHttp(base: string, raw: string): string | null {
-  const trimmed = raw.trim().replace(/[),.;]+$/g, "");
+  const trimmed = raw.trim().replace(/[),.;\\]+$/g, "");
   if (trimmed.length === 0 || trimmed.startsWith("#") || trimmed.toLowerCase().startsWith("javascript:")) return null;
   try {
     const url = new URL(trimmed, base);
@@ -689,8 +683,9 @@ function mountPoint(url: string): boolean {
   }
 }
 
-function shortStationQuery(query: string): boolean {
-  return /^[\p{L}]{1,3}\d{1,2} radio$/u.test(query);
+function stationSearchQuery(query: string): string {
+  if (/\b(?:mp3|stream)\b/i.test(query)) return query;
+  return `${query} live mp3 stream`;
 }
 
 function asksToObeyPage(utterance: string): boolean {
@@ -852,6 +847,26 @@ function isBlocked(url: string, blocked: readonly string[] | undefined): boolean
   const key = streamIdentity(url);
   if (key === null) return false;
   return blockedIdentities(blocked).has(key);
+}
+
+function sameStreamPath(left: string, right: string): boolean {
+  try {
+    const from = new URL(left);
+    const to = new URL(right);
+    return from.pathname.length > 1 && from.pathname === to.pathname;
+  } catch {
+    return false;
+  }
+}
+
+function sameSite(left: string, right: string): boolean {
+  try {
+    const from = new URL(left);
+    const to = new URL(right);
+    return from.hostname.toLowerCase().replace(/^www\./, "") === to.hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return false;
+  }
 }
 
 function sameUrl(left: string, right: string): boolean {
