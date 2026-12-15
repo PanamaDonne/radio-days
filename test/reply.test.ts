@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { resolveConfig } from "../src/config.ts";
-import { replyTo } from "../src/reply.ts";
+import { replyTo } from "./spoken.ts";
 import { EN } from "../src/messages.ts";
 
 const config = resolveConfig("default");

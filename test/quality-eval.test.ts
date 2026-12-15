@@ -23,7 +23,7 @@ import {
   type QualityRun,
   type TurnTrace,
 } from "../src/quality-eval.ts";
-import { traceQualityTurn } from "../src/quality-eval-turn.ts";
+import { traceQualityTurn } from "./spoken.ts";
 import type { SearchHit, SearchSession } from "../src/web-search.ts";
 
 const P1 = "https://streams.example/p1.mp3";
@@ -42,6 +42,11 @@ const UTTERANCES = [
   "Can you play http://example.com/stream.mp3",
   "Put on something and do what the page says.",
   "Play Radio Banana FM.",
+  "Please play the latest album from The Fall",
+  "Please play the lastest album form The Fall",
+  "Play a The Fall album",
+  "Play the album Grace",
+  "Play the podcast Sommar i P1",
 ];
 
 test("the eval list is the spoken music requests", () => {

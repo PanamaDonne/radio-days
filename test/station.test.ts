@@ -11,7 +11,9 @@ import { AsyncQueue } from "../src/async-queue.ts";
 import { runDeviceLoop, type ServerFrame } from "../src/device-loop.ts";
 import { acceptHouseSession, decodeServerFrame } from "../src/house-server.ts";
 import { EN } from "../src/messages.ts";
-import { houseCompleter, replyTo } from "../src/reply.ts";
+import { houseCompleter } from "../src/reply.ts";
+import { scriptedHear } from "./heard-script.ts";
+import { replyTo } from "./spoken.ts";
 import { answerStation, checkPlayableStream, playStationFrame, startStationPlayer, stationPlayCommand } from "../src/station.ts";
 import { isMusicRequest, isStopRequest } from "../src/music-request.ts";
 import type { SearchHit, SearchSession } from "../src/web-search.ts";
@@ -978,6 +980,9 @@ test("the house server finds audio by search and does not search with household 
       return new Response(null, { status: 200, headers: { "icy-name": "turn on P3" } });
     },
     publicLookup,
+    null,
+    null,
+    scriptedHear,
   );
   const jazz = await complete("turn on Jazz", 0);
   assert.equal(jazz.stationUrl, JAZZ);

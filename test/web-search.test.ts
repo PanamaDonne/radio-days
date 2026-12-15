@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { resolveConfig } from "../src/config.ts";
-import { replyTo } from "../src/reply.ts";
+import { replyTo } from "./spoken.ts";
 import { podcastShowName, readWinningSong, songLookupQuery, spotifyIdQuery } from "../src/spotify-link.ts";
 import { openSearchSession, outboundAudioQuery, webSearchTerms } from "../src/web-search.ts";
 

@@ -115,15 +115,21 @@ export async function answerStation(input: {
   lookupHost?: StationLookup;
   secrets?: readonly string[];
   signal?: AbortSignal;
+  query?: string;
+  obey?: boolean;
 }): Promise<{ text: string; calledModel: false; usedTokens: number; stationUrl?: string; subject?: MusicSubject }> {
-  const query = outboundAudioQuery(input.utterance, input.protectedText);
+  const query = input.query !== undefined
+    ? input.query.trim().length === 0
+      ? { ok: false as const, reason: "empty" as const }
+      : { ok: true as const, query: input.query.trim() }
+    : outboundAudioQuery(input.utterance, input.protectedText);
   if (!query.ok) {
     const text = query.reason === "protected" ? EN.failed : EN.stationFailed;
     return { text, calledModel: false, usedTokens: input.usedTokens };
   }
   const found = await input.session.search(stationSearchQuery(query.query));
   if (!found.ok) return { text: searchFailureText(found.reason), calledModel: false, usedTokens: input.usedTokens };
-  if (asksToObeyPage(input.utterance)) return { text: EN.stationFailed, calledModel: false, usedTokens: input.usedTokens };
+  if (input.obey === true || asksToObeyPage(input.utterance)) return { text: EN.stationFailed, calledModel: false, usedTokens: input.usedTokens };
   if (found.hits.length === 0) return { text: EN.webSearchEmpty, calledModel: false, usedTokens: input.usedTokens };
   const lookupHost = input.lookupHost ?? defaultLookup;
   const signal = input.signal ?? AbortSignal.timeout(STATION_DEADLINE_MS);

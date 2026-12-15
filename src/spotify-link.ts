@@ -272,12 +272,25 @@ export function chooseNamedTrack(hits: readonly SearchHit[], utterance: string):
   return null;
 }
 
-export function chooseSpotifyLink(hits: readonly SearchHit[], utterance: string, linkUtterance = utterance): SpotifyChoice | null {
+export type CatalogAsk = {
+  kind: "album" | "artist" | "track" | "any";
+  title: string;
+  artist: string;
+  decade: { start: number; end: number } | null;
+  edition: ReadonlySet<string>;
+};
+
+export function chooseSpotifyLink(
+  hits: readonly SearchHit[],
+  utterance: string,
+  linkUtterance = utterance,
+  ask?: CatalogAsk,
+): SpotifyChoice | null {
   if (!musicNetworkAllows("spotify")) return null;
   const spoken = spokenLinks(linkUtterance);
-  const wanted = wantedKind(utterance);
-  const decade = decadeRange(utterance);
-  const tokens = nameTokens(utterance);
+  const wanted = ask?.kind ?? wantedKind(utterance);
+  const decade = ask === undefined ? decadeRange(utterance) : ask.decade;
+  const tokens = nameTokens(ask === undefined ? utterance : `Play ${ask.title} ${ask.artist}`);
   const found: SpotifyChoice[] = [];
   const seen = new Set<string>();
   for (const hit of hits) {
@@ -290,13 +303,14 @@ export function chooseSpotifyLink(hits: readonly SearchHit[], utterance: string,
       const blob = `${hit.title} ${hit.content}`;
       if (decade !== null && !textInDecade(blob, decade)) continue;
       const names = catalogNames(hit.title);
-      if (!namesFit(tokens, spokenWholeName(utterance), names, blob)) continue;
-      const artist = names.artist.length > 0 ? names.artist : artistFromRequest(utterance, blob);
+      const whole = ask === undefined ? spokenWholeName(utterance) : foldText(`${ask.title} ${ask.artist}`).trim();
+      if (!namesFit(tokens, whole, names, blob)) continue;
+      const artist = names.artist.length > 0 ? names.artist : ask === undefined ? artistFromRequest(utterance, blob) : ask.artist;
       seen.add(key);
       found.push({ uri: catalog.uri, url: raw, kind: catalog.kind, title: names.title, artist });
     }
   }
-  const performer = namedPerformer(utterance);
+  const performer = ask === undefined ? namedPerformer(utterance) : ask.artist.length > 0 ? ask.artist : null;
   if (performer !== null) {
     const matches = found.filter((item) => item.artist.length > 0 && artistMatches(performer, item.artist));
     if (matches.length > 0) {
@@ -305,8 +319,8 @@ export function chooseSpotifyLink(hits: readonly SearchHit[], utterance: string,
       return null;
     }
   }
-  const wantedTitle = wanted === "track" ? requestedTrackTitle(utterance) : releaseTitle(utterance);
-  const asked = editionAsked(utterance, wantedTitle);
+  const wantedTitle = ask === undefined ? (wanted === "track" ? requestedTrackTitle(utterance) : releaseTitle(utterance)) : foldText(ask.title);
+  const asked = ask === undefined ? editionAsked(utterance, wantedTitle) : ask.edition;
   if (wantedTitle.length > 0) {
     found.sort((left, right) => releaseRank(wantedTitle, left, asked) - releaseRank(wantedTitle, right, asked));
     const best = found[0];
@@ -385,23 +399,36 @@ export function albumCitedBySong(hits: readonly SearchHit[]): { title: string; a
   return [...titles.values()][0] ?? null;
 }
 
-export function chooseLatestAlbum(hits: readonly SearchHit[], artist: string, utterance: string): SpotifyChoice | null {
-  const asked = editionAsked(utterance);
+export function chooseLatestAlbum(
+  hits: readonly SearchHit[],
+  artist: string,
+  utterance: string,
+  edition: ReadonlySet<string> = editionAsked(utterance),
+): SpotifyChoice | null {
+  const asked = edition;
   const rows: { choice: SpotifyChoice; year: number; penalty: number; index: number }[] = [];
   for (let index = 0; index < hits.length; index += 1) {
     const hit = hits[index];
     if (hit === undefined) continue;
     const choice = albumChoice(hit, utterance);
-    if (choice === null || !artistMatches(artist, choice.artist)) continue;
+    if (choice === null || !artistMatches(artist, choice.artist) || isRecencyTitle(choice.title)) continue;
     rows.push({ choice, year: releaseYear(`${hit.title} ${hit.content}`), penalty: versionPenalty(choice.title, asked), index });
   }
   rows.sort((left, right) => left.penalty - right.penalty || right.year - left.year || left.index - right.index);
   return rows[0]?.choice ?? null;
 }
 
-export function chooseEpisode(hits: readonly SearchHit[], show: string, utterance: string): SpotifyChoice | null {
-  const wantLatest = /\b(?:latest|newest|last|new)\b/i.test(utterance);
-  const allowTrailer = /\b(?:trailer|preview)\b/i.test(utterance);
+export function chooseEpisode(
+  hits: readonly SearchHit[],
+  show: string,
+  utterance: string,
+  preference: { latest: boolean; trailer: boolean } = {
+    latest: /\b(?:latest|newest|last|new)\b/i.test(utterance),
+    trailer: /\b(?:trailer|preview)\b/i.test(utterance),
+  },
+): SpotifyChoice | null {
+  const wantLatest = preference.latest;
+  const allowTrailer = preference.trailer;
   const rows: { choice: SpotifyChoice; stamp: number; trailer: boolean; index: number }[] = [];
   for (let index = 0; index < hits.length; index += 1) {
     const hit = hits[index];
@@ -737,6 +764,54 @@ function alignedTitle(wanted: string, got: string): { extra: string[] } | null {
   return { extra: have.slice(want.length) };
 }
 
+const RECENCY_TITLE = new Set(["last", "lastest", "latest", "new", "newest"]);
+
+function isRecencyTitle(title: string): boolean {
+  const words = foldText(plainText(title)).match(/[\p{L}\p{N}]+/gu)?.filter((word) => word !== "a" && word !== "an" && word !== "the") ?? [];
+  return words.length > 0 && words.every((word) => RECENCY_TITLE.has(word));
+}
+
+const CONFIRM_EDITION = new Set([
+  "anniversary",
+  "deluxe",
+  "edition",
+  "expanded",
+  "live",
+  "mono",
+  "original",
+  "regular",
+  "reissue",
+  "remaster",
+  "remastered",
+  "stereo",
+  "super",
+  "version",
+]);
+
+export function catalogTitlesMatch(playing: string, requested: string): boolean {
+  const left = foldText(plainText(playing));
+  const right = foldText(plainText(requested));
+  if (left.length === 0 || right.length === 0) return false;
+  if (left === right) return true;
+  if (editionTail(left, right) || editionTail(right, left)) return true;
+  const baseLeft = stripEditionTail(left);
+  const baseRight = stripEditionTail(right);
+  if (baseLeft.length > 0 && baseLeft === baseRight) return true;
+  return closeSpelling(baseLeft, baseRight) || closeSpelling(left, right);
+}
+
+function editionTail(longer: string, shorter: string): boolean {
+  if (shorter.length < 4 || longer.length <= shorter.length || !longer.startsWith(shorter)) return false;
+  const rest = longer.slice(shorter.length);
+  if (!/^[\s([:.-]/.test(rest)) return false;
+  const words = rest.match(/[\p{L}\p{N}]+/gu) ?? [];
+  return words.length > 0 && words.every((word) => CONFIRM_EDITION.has(word) || /^(?:19|20)\d{2}$/.test(word));
+}
+
+function stripEditionTail(value: string): string {
+  return value.replace(/\s*[([][^)\]]*[)\]]/g, " ").replace(/\s+/g, " ").trim();
+}
+
 function closeSpelling(left: string, right: string): boolean {
   if (left === right || left.length < 5 || right.length < 5 || left.length > 40 || right.length > 40) return false;
   const distance = editDistance(left, right);
@@ -976,9 +1051,47 @@ function showFits(show: string, text: string): boolean {
   return words.every((word) => hasWord(hay, word));
 }
 
-const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+const MONTH_INDEX: Readonly<Record<string, number>> = {
+  apr: 4,
+  april: 4,
+  aug: 8,
+  august: 8,
+  augusti: 8,
+  dec: 12,
+  december: 12,
+  feb: 2,
+  februari: 2,
+  february: 2,
+  jan: 1,
+  januari: 1,
+  january: 1,
+  jul: 7,
+  juli: 7,
+  july: 7,
+  jun: 6,
+  june: 6,
+  juni: 6,
+  maj: 5,
+  mar: 3,
+  march: 3,
+  mars: 3,
+  may: 5,
+  nov: 11,
+  november: 11,
+  oct: 10,
+  oktober: 10,
+  october: 10,
+  okt: 10,
+  sep: 9,
+  sept: 9,
+  september: 9,
+};
 
-function episodeStamp(text: string): number {
+const MONTH_PATTERN = Object.keys(MONTH_INDEX)
+  .sort((left, right) => right.length - left.length)
+  .join("|");
+
+export function calendarDayStamp(text: string): number {
   const folded = foldText(text);
   let best = 0;
   const consider = (year: number, month: number, day: number): void => {
@@ -989,14 +1102,19 @@ function episodeStamp(text: string): number {
   for (const match of folded.matchAll(/\b((?:19|20)\d{2})-(\d{2})-(\d{2})\b/g)) {
     consider(Number(match[1]), Number(match[2]), Number(match[3]));
   }
-  const monthNames = MONTHS.join("|");
-  for (const match of folded.matchAll(new RegExp(`\\b(\\d{1,2})\\s+(${monthNames})\\s+((?:19|20)\\d{2})\\b`, "g"))) {
-    consider(Number(match[3]), MONTHS.indexOf(match[2] ?? "") + 1, Number(match[1]));
+  for (const match of folded.matchAll(new RegExp(`\\b(\\d{1,2})\\s+(${MONTH_PATTERN})\\s+((?:19|20)\\d{2})\\b`, "g"))) {
+    consider(Number(match[3]), MONTH_INDEX[match[2] ?? ""] ?? 0, Number(match[1]));
   }
-  for (const match of folded.matchAll(new RegExp(`\\b(${monthNames})\\s+(\\d{1,2}),?\\s+((?:19|20)\\d{2})\\b`, "g"))) {
-    consider(Number(match[3]), MONTHS.indexOf(match[1] ?? "") + 1, Number(match[2]));
+  for (const match of folded.matchAll(new RegExp(`\\b(${MONTH_PATTERN})\\s+(\\d{1,2}),?\\s+((?:19|20)\\d{2})\\b`, "g"))) {
+    consider(Number(match[3]), MONTH_INDEX[match[1] ?? ""] ?? 0, Number(match[2]));
   }
-  if (best > 0) return best;
+  return best;
+}
+
+function episodeStamp(text: string): number {
+  const dated = calendarDayStamp(text);
+  if (dated > 0) return dated;
+  const folded = foldText(text);
   let year = 0;
   for (const match of folded.matchAll(/\b((?:19|20)\d{2})\b/g)) {
     const value = Number(match[1]);

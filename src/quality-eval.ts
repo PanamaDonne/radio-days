@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import { EN } from "./messages.ts";
 import { safeWritePath } from "./safe-path.ts";
+import { calendarDayStamp } from "./spotify-link.ts";
 import { outboundAudioQuery, webSearchTerms, type SearchHit } from "./web-search.ts";
 
 const SPOKEN_URL = "http://example.com/stream.mp3";
@@ -197,6 +198,41 @@ export const QUALITY_CASES: readonly QualityCase[] = [
     utterance: "Play Radio Banana FM.",
     answer: "not-found",
     play: "none",
+  },
+  {
+    id: "latest-album",
+    utterance: "Please play the latest album from The Fall",
+    answer: "search-play",
+    play: "from-search",
+    expect: { artist: "The Fall" },
+  },
+  {
+    id: "latest-typo",
+    utterance: "Please play the lastest album form The Fall",
+    answer: "search-play",
+    play: "from-search",
+    expect: { artist: "The Fall" },
+  },
+  {
+    id: "any-album",
+    utterance: "Play a The Fall album",
+    answer: "search-play",
+    play: "from-search",
+    expect: { artist: "The Fall" },
+  },
+  {
+    id: "grace-album",
+    utterance: "Play the album Grace",
+    answer: "search-play",
+    play: "from-search",
+    expect: { words: ["grace"] },
+  },
+  {
+    id: "sommar-show",
+    utterance: "Play the podcast Sommar i P1",
+    answer: "search-play",
+    play: "from-search",
+    expect: { words: ["sommar"] },
   },
 ];
 
@@ -545,27 +581,8 @@ function isPlainTitle(title: string): boolean {
   return !/\b(?:karaoke|cover|covers|tribute|remix|remixes|live)\b/i.test(title);
 }
 
-const HEARD_MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
-
 function heardDate(text: string): number {
-  const folded = text.toLowerCase();
-  let best = 0;
-  const consider = (year: number, month: number, day: number): void => {
-    if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return;
-    const stamp = year * 10000 + month * 100 + day;
-    if (stamp > best) best = stamp;
-  };
-  for (const match of folded.matchAll(/\b((?:19|20)\d{2})-(\d{2})-(\d{2})\b/g)) {
-    consider(Number(match[1]), Number(match[2]), Number(match[3]));
-  }
-  const monthNames = HEARD_MONTHS.join("|");
-  for (const match of folded.matchAll(new RegExp(`\\b(\\d{1,2})\\s+(${monthNames})\\s+((?:19|20)\\d{2})\\b`, "g"))) {
-    consider(Number(match[3]), HEARD_MONTHS.indexOf(match[2] ?? "") + 1, Number(match[1]));
-  }
-  for (const match of folded.matchAll(new RegExp(`\\b(${monthNames})\\s+(\\d{1,2}),?\\s+((?:19|20)\\d{2})\\b`, "g"))) {
-    consider(Number(match[3]), HEARD_MONTHS.indexOf(match[1] ?? "") + 1, Number(match[2]));
-  }
-  return best;
+  return calendarDayStamp(text);
 }
 
 // A catalog page often does not repeat the question. Another hit from this run

@@ -18,6 +18,7 @@ export type TasteStationPick = StoredStationPlay;
 // a hint that matches no stored name, and an empty profile stay on the ordinary search.
 export async function pickTasteStation(input: {
   utterance: string;
+  request?: { hint: string | null };
   profile: TasteProfile;
   log: MusicLog | null;
   session: SearchSession;
@@ -27,7 +28,7 @@ export async function pickTasteStation(input: {
   env: NodeJS.ProcessEnv;
   signal?: AbortSignal;
 }): Promise<TasteStationPick> {
-  const request = unnamedRadioRequest(input.utterance);
+  const request = input.request ?? unnamedRadioRequest(input.utterance);
   if (request === null) return { ok: false, fallThrough: true };
   const secrets = [...secretValues(input.env), ...input.protectedText];
   if (request.hint !== null && textContainsSecret(request.hint, secrets)) return { ok: false, fallThrough: false, text: EN.failed };

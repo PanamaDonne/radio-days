@@ -5,7 +5,7 @@ import { resolveConfig } from "../src/config.ts";
 import { EN } from "../src/messages.ts";
 import { createMusicLog, type MusicEvent } from "../src/music/log.ts";
 import { playbackModules, type PlaybackModule } from "../src/playback.ts";
-import { replyTo } from "../src/reply.ts";
+import { replyTo } from "./spoken.ts";
 import { startStationPlayer } from "../src/station.ts";
 import { spotifyAppIsRunning } from "../src/spotify-app.ts";
 
