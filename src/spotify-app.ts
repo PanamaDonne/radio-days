@@ -32,7 +32,7 @@ export type SpotifySpawn = (
   env: NodeJS.ProcessEnv,
 ) => Promise<SpotifyCommandResult>;
 
-const URI = /^spotify:(?:album|artist|track):[A-Za-z0-9]{22}$/;
+const URI = /^spotify:(?:album|artist|track|episode|show):[A-Za-z0-9]{22}$/;
 
 function spotifyRunningCommand(): { command: string; args: string[] } {
   return { command: "osascript", args: ["-e", 'application "Spotify" is running'] };
@@ -114,21 +114,45 @@ export async function spotifyPlay(
   const secrets = secretValues(env);
   try {
     const started = await spawnImpl(launch.command, launch.args, childEnv);
-    if (started.code !== 0 || textContainsSecret(started.stdout, secrets)) {
-      if (started.code === 0) await pausePlayed(env, spawnImpl);
+    if (textContainsSecret(started.stdout, secrets)) {
+      if (started.code === 0 || started.code === null) await pausePlayed(env, spawnImpl);
       return null;
     }
-    const statusLaunch = spotifyStatusCommand();
-    const status = await spawnImpl(statusLaunch.command, statusLaunch.args, childEnv);
-    const names = confirmedSubject(target, status, secrets);
+    const names = await confirmedAfterPlay(target, childEnv, spawnImpl, secrets);
     if (names === null) {
-      await pausePlayed(env, spawnImpl);
+      if (started.code === 0 || started.code === null) await pausePlayed(env, spawnImpl);
       return null;
     }
     return { text: "", subject: names };
   } catch {
     return null;
   }
+}
+
+// Spotify can accept the album before AppleScript returns, and the player state can lag behind that.
+const CONFIRM_TRIES = 4;
+const CONFIRM_GAP_MS = 250;
+
+async function confirmedAfterPlay(
+  target: SpotifyTarget,
+  env: NodeJS.ProcessEnv,
+  spawnImpl: SpotifySpawn,
+  secrets: readonly string[],
+): Promise<{ title: string; artist: string } | null> {
+  const statusLaunch = spotifyStatusCommand();
+  for (let attempt = 0; attempt < CONFIRM_TRIES; attempt += 1) {
+    const status = await spawnImpl(statusLaunch.command, statusLaunch.args, env);
+    const names = confirmedSubject(target, status, secrets);
+    if (names !== null) return names;
+    if (attempt + 1 < CONFIRM_TRIES) await delay(CONFIRM_GAP_MS);
+  }
+  return null;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 export async function spotifyReachesRadio(
@@ -202,16 +226,32 @@ function confirmedSubject(
   };
   if (!sameItem(target, now)) return null;
   const kind = target.uri.split(":")[1];
-  const title = kind === "track" ? now.track : kind === "artist" ? now.artist : now.album;
+  const title = kind === "track" || kind === "episode" ? now.track : kind === "artist" || kind === "show" ? now.artist || now.album : now.album;
   if (title.length === 0) return null;
   return { title, artist: now.artist };
 }
 
 function sameItem(target: SpotifyTarget, now: { track: string; album: string; artist: string; id: string }): boolean {
   const kind = target.uri.split(":")[1];
-  if (kind === "track") return sameId(now.id, target.uri) || sameName(now.track, target.title);
+  if (kind === "track" || kind === "episode") return sameId(now.id, target.uri) || sameName(now.track, target.title);
   if (kind === "artist") return sameName(now.artist, target.artist) || sameName(now.artist, target.title);
-  return sameName(now.album, target.title);
+  if (kind === "show") return sameName(now.artist, target.title) || sameName(now.album, target.title) || sameName(now.artist, target.artist);
+  if (kind === "album") return sameAlbum(now.album, target.title);
+  return false;
+}
+
+const EDITION_WORD = new Set(["anniversary", "deluxe", "edition", "expanded", "live", "mono", "reissue", "remaster", "remastered", "stereo", "super", "version"]);
+
+function sameAlbum(playing: string, requested: string): boolean {
+  const left = foldText(plainText(playing));
+  const right = foldText(plainText(requested));
+  if (left.length === 0 || right.length === 0) return false;
+  if (left === right) return true;
+  if (left.length < 4 || !right.startsWith(left)) return false;
+  const rest = right.slice(left.length);
+  if (!/^[\s([:.-]/.test(rest)) return false;
+  const words = rest.match(/[\p{L}\p{N}]+/gu) ?? [];
+  return words.length > 0 && words.every((word) => EDITION_WORD.has(word));
 }
 
 function sameId(playingId: string, uri: string): boolean {
@@ -230,6 +270,12 @@ function sameName(playing: string, requested: string): boolean {
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function commandTimeout(command: string, args: readonly string[]): number {
+  if (command === "system_profiler") return 8_000;
+  if (args.some((part) => part.includes("play track"))) return 8_000;
+  return 3_000;
 }
 
 function stdoutCap(command: string): number {
@@ -257,7 +303,7 @@ function spawnSpotifyCommand(
     const child = spawn(command, [...args], {
       stdio: ["ignore", "pipe", "pipe"],
       env: childEnv,
-      timeout: command === "system_profiler" ? 8_000 : 3_000,
+      timeout: commandTimeout(command, args),
     });
     child.stdout?.on("data", (chunk: Buffer) => {
       size += chunk.length;

@@ -135,7 +135,7 @@ test("a free sentence with no stored name is not searched", async () => {
       return [hit("NTS", "Live.", NTS)];
     }),
   });
-  assert.deepEqual(queries, ["radio"]);
+  assert.deepEqual(queries, ["radio live mp3 stream"]);
   for (const extra of ["Kraftwerk", "Anna", "jazz", "7am", "Beethoven", "studying", "web radio"]) {
     assert.equal(queries.some((query) => query.toLowerCase().includes(extra.toLowerCase())), false, extra);
   }
@@ -202,7 +202,7 @@ test("a named station, an unmatched hint, and an empty profile stay on the stati
     }),
   });
   assert.equal(empty.stationUrl, NTS);
-  assert.equal(queries.at(-1), "radio");
+  assert.equal(queries.at(-1), "radio live mp3 stream");
 });
 
 test("no fitting station is a brief line and nothing plays", async () => {

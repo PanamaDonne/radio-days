@@ -14,6 +14,7 @@ import { musicNetworkAllows } from "./network-rule.ts";
 import { scrubError } from "./secrets.ts";
 
 export const SEARCH_TIMEOUT_MS = 15_000;
+export const SEARCH_RETRY_MS = 5_000;
 const KEPT_HITS = 8;
 
 export type SearchHit = { title: string; content: string; url?: string };
@@ -26,6 +27,8 @@ export type SearchSession = {
 
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 type LookupHost = (hostname: string) => Promise<readonly string[]>;
+type Wait = (ms: number) => Promise<void>;
+type LocalSearch = { ok: true; hits: readonly SearchHit[]; enginesDown: boolean } | { ok: false; reason: SearchFailure };
 
 export function webSearchTerms(utterance: string): string {
   const bare = utterance.trim().replace(/[.!?]+$/g, "").replace(/\s+/g, " ").trim();
@@ -69,12 +72,14 @@ function dropLeadingRadioFiller(query: string): string {
 export function openSearchSession(
   env: NodeJS.ProcessEnv,
   fetchImpl: FetchImpl,
-  options: { lookupHost?: LookupHost } = {},
+  options: { lookupHost?: LookupHost; wait?: Wait } = {},
 ): SearchSession {
   const baseUrl = (env.RADIO_DAYS_SEARCH_URL ?? "").trim();
   const token = env.RADIO_DAYS_SEARCH_TOKEN ?? "";
+  const lookupHost = options.lookupHost ?? defaultLookup;
+  const wait = options.wait ?? waitForSearchRetry;
   return {
-    search: (query) => searchLocal(baseUrl, token, query, fetchImpl, options.lookupHost ?? defaultLookup),
+    search: (query) => searchWithRetry(baseUrl, token, query, fetchImpl, lookupHost, wait),
   };
 }
 
@@ -143,13 +148,41 @@ async function prepareSearch(baseUrl: string, token: string, lookupHost: LookupH
   return { ok: true, endpoint };
 }
 
+async function searchWithRetry(
+  baseUrl: string,
+  token: string,
+  query: string,
+  fetchImpl: FetchImpl,
+  lookupHost: LookupHost,
+  wait: Wait,
+): Promise<{ ok: true; hits: readonly SearchHit[] } | { ok: false; reason: SearchFailure }> {
+  const first = await searchLocal(baseUrl, token, query, fetchImpl, lookupHost);
+  if (!first.ok || !first.enginesDown) return published(first);
+  await wait(SEARCH_RETRY_MS);
+  const second = await searchLocal(baseUrl, token, query, fetchImpl, lookupHost);
+  if (!second.ok) return second;
+  if (second.enginesDown) return { ok: false, reason: "failed" };
+  return { ok: true, hits: second.hits };
+}
+
+function published(found: LocalSearch): { ok: true; hits: readonly SearchHit[] } | { ok: false; reason: SearchFailure } {
+  if (!found.ok) return found;
+  return { ok: true, hits: found.hits };
+}
+
+function waitForSearchRetry(ms: number): Promise<void> {
+  return new Promise((done) => {
+    setTimeout(done, ms);
+  });
+}
+
 async function searchLocal(
   baseUrl: string,
   token: string,
   query: string,
   fetchImpl: FetchImpl,
   lookupHost: LookupHost,
-): Promise<{ ok: true; hits: readonly SearchHit[] } | { ok: false; reason: SearchFailure }> {
+): Promise<LocalSearch> {
   if (!musicNetworkAllows("web-search")) return { ok: false, reason: "failed" };
   if (baseUrl.trim().length === 0) return { ok: false, reason: "failed" };
   const prepared = await prepareSearch(baseUrl, token, lookupHost);
@@ -191,7 +224,13 @@ async function searchLocal(
     void scrubError(error, [secret], EN.webSearchFailed);
     return { ok: false, reason: "failed" };
   }
-  return { ok: true, hits: readHits(payload) };
+  const hits = readHits(payload);
+  return { ok: true, hits, enginesDown: hits.length === 0 && unresponsiveEngines(payload) };
+}
+
+function unresponsiveEngines(payload: unknown): boolean {
+  const listed = record(payload)?.unresponsive_engines;
+  return Array.isArray(listed) && listed.length > 0;
 }
 
 function readHits(payload: unknown): SearchHit[] {

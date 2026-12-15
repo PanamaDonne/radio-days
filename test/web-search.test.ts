@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { resolveConfig } from "../src/config.ts";
-import { episodeSearchQuery } from "../src/podcast.ts";
 import { replyTo } from "../src/reply.ts";
-import { readWinningSong, songLookupQuery } from "../src/spotify-link.ts";
+import { podcastShowName, readWinningSong, songLookupQuery, spotifyIdQuery } from "../src/spotify-link.ts";
 import { openSearchSession, outboundAudioQuery, webSearchTerms } from "../src/web-search.ts";
 
 const config = resolveConfig("default");
@@ -169,12 +168,72 @@ test("an empty SearXNG answer has no hits", async () => {
   if (found.ok) assert.deepEqual(found.hits, []);
 });
 
+test("an empty result from unresponsive engines is tried once more", async () => {
+  const waits: number[] = [];
+  let calls = 0;
+  const down = { results: [], unresponsive_engines: [["bing", "HTTP connection error"], ["brave", "Suspended: too many requests"]] };
+  const session = openSearchSession(
+    { RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080" },
+    async () => {
+      calls += 1;
+      if (calls === 1) return Response.json(down);
+      return Response.json({
+        results: [{ title: "P1", content: "Live.", url: "https://edge1.sr.se/p1-aac-320" }],
+        unresponsive_engines: [["brave", "Suspended: too many requests"]],
+      });
+    },
+    {
+      wait: async (ms) => {
+        waits.push(ms);
+      },
+    },
+  );
+  const found = await session.search("P1 radio");
+  assert.deepEqual(waits, [5_000]);
+  assert.equal(calls, 2);
+  assert.equal(found.ok, true);
+  if (found.ok) assert.deepEqual(found.hits, [{ title: "P1", content: "Live.", url: "https://edge1.sr.se/p1-aac-320" }]);
+
+  let failedCalls = 0;
+  const stillDown = openSearchSession(
+    { RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080" },
+    async () => {
+      failedCalls += 1;
+      return Response.json(down);
+    },
+    { wait: async () => {} },
+  );
+  const failed = await stillDown.search("P1 radio");
+  assert.equal(failedCalls, 2);
+  assert.equal(failed.ok, false);
+  if (!failed.ok) assert.equal(failed.reason, "failed");
+
+  let honestCalls = 0;
+  const answered = openSearchSession(
+    { RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080" },
+    async () => {
+      honestCalls += 1;
+      if (honestCalls === 1) return Response.json(down);
+      return Response.json({ results: [], unresponsive_engines: [] });
+    },
+    { wait: async () => {} },
+  );
+  const empty = await answered.search("Radio Banana FM");
+  assert.equal(honestCalls, 2);
+  assert.equal(empty.ok, true);
+  if (empty.ok) assert.deepEqual(empty.hits, []);
+});
+
 test("a winner question and a podcast title are short search queries", () => {
   assert.equal(
     songLookupQuery("Who won the Eurovision Song Contest this year? Play the winning song.", new Date("2026-12-14T12:00:00Z")),
     "Eurovision 2026 winner",
   );
-  assert.equal(episodeSearchQuery("the latest episode of the Sommar i P1 podcast"), "Sommar i P1 podcast");
+  assert.equal(songLookupQuery("Play the song that won Eurovision 2026.", new Date("2026-12-14T12:00:00Z")), "Eurovision 2026 winner");
+  assert.equal(podcastShowName("Play the latest episode of the Sommar i P1 podcast."), "Sommar i P1");
+  assert.equal(podcastShowName("Play the latest Sommar i P1 episode."), "Sommar i P1");
+  assert.equal(podcastShowName("Play the latest MFF-podden episode"), "MFF-podden");
+  assert.equal(spotifyIdQuery("episode", "Sommar i P1", ""), '"Sommar i P1" episode spotify');
   assert.deepEqual(
     readWinningSong('The winner was Bulgaria with the song "Bangaranga", performed by Dara.', 2026),
     { title: "Bangaranga", artist: "Dara" },
