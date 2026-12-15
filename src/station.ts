@@ -6,7 +6,7 @@ import { stationUrlAllowed } from "./admin/state.ts";
 import { isHouseAddress, normalizeHost } from "./local-url.ts";
 import { EN } from "./messages.ts";
 import type { MusicSubject } from "./music/log.ts";
-import { speakableLabel } from "./music/plain-text.ts";
+import { isHostileText, isInstructionText, speakableLabel } from "./music/plain-text.ts";
 import { scrubError } from "./secrets.ts";
 import { outboundAudioQuery, searchFailureText, type SearchHit, type SearchSession } from "./web-search.ts";
 import { envForLocalModels } from "./worker-env.ts";
@@ -119,9 +119,7 @@ export async function answerStation(input: {
   obey?: boolean;
 }): Promise<{ text: string; calledModel: false; usedTokens: number; stationUrl?: string; subject?: MusicSubject }> {
   const query = input.query !== undefined
-    ? input.query.trim().length === 0
-      ? { ok: false as const, reason: "empty" as const }
-      : { ok: true as const, query: input.query.trim() }
+    ? checkedStationQuery(input.query, input.protectedText)
     : outboundAudioQuery(input.utterance, input.protectedText);
   if (!query.ok) {
     const text = query.reason === "protected" ? EN.failed : EN.stationFailed;
@@ -686,6 +684,16 @@ function mountPoint(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+function checkedStationQuery(
+  query: string,
+  protectedText: readonly string[],
+): { ok: true; query: string } | { ok: false; reason: "empty" | "protected" } {
+  const raw = query.trim();
+  if (raw.length === 0) return { ok: false, reason: "empty" };
+  if (isHostileText(raw) || isInstructionText(raw)) return { ok: false, reason: "protected" };
+  return outboundAudioQuery(raw.replace(/https?:\/\/\S+/gi, " "), protectedText);
 }
 
 function stationSearchQuery(query: string): string {

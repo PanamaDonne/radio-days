@@ -205,15 +205,13 @@ async function playSpotify(context: PlaybackContext): Promise<PlaybackOutcome> {
     return startSpotify(app, choice, secrets);
   }
   const ask = catalogAsk(heard);
+  if (ask.title.length === 0 && ask.artist.length === 0 && ask.decade === null) return { ok: false, text: EN.spotifyNotFound };
   const catalogQuery = heard.query.length > 0 ? heard.query : spotifyIdQuery(ask.kind, ask.title, ask.artist);
   const blocked = blockedCatalogQuery(catalogQuery, secrets);
   if (blocked !== null) return blocked;
   const found = await context.session.search(catalogQuery);
   if (!found.ok) return { ok: false, text: searchFailureText(found.reason) };
-  const structured = ask.title.length > 0 || ask.artist.length > 0 || ask.decade !== null;
-  const choice = structured
-    ? chooseSpotifyLink(found.hits, catalogAskLine(heard), context.utterance, ask)
-    : chooseSpotifyLink(found.hits, context.utterance);
+  const choice = chooseSpotifyLink(found.hits, catalogAskLine(heard), context.utterance, ask);
   if (choice === null) return { ok: false, text: found.hits.length === 0 ? EN.webSearchEmpty : EN.spotifyNotFound };
   return startSpotify(app, choice, secrets);
 }
@@ -231,6 +229,7 @@ function catalogAsk(heard: Heard): CatalogAsk {
 }
 
 function askKind(heard: Heard, title: string): CatalogAsk["kind"] {
+  if (heard.action === "track") return "track";
   if (heard.action === "album") return "album";
   if (heard.query.includes(" album ")) return "album";
   if (heard.query.includes(" track ")) return "track";

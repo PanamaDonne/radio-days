@@ -25,6 +25,7 @@ export type ChatInput = {
   lookupHost?: (hostname: string) => Promise<readonly string[]>;
   systemPrompt?: string;
   temperature?: number;
+  jsonObject?: boolean;
 };
 
 async function defaultLookup(hostname: string): Promise<readonly string[]> {
@@ -111,6 +112,7 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
         messages,
         max_tokens: reserve,
         ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
+        ...(input.jsonObject === true ? { response_format: { type: "json_object" } } : {}),
       }),
       redirect: "manual",
       signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),

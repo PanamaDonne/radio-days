@@ -361,6 +361,29 @@ export function catalogPlayQuery(utterance: string): string | null {
   return spotifyIdQuery("any", pair.title, pair.artist);
 }
 
+export function catalogSpeech(utterance: string): {
+  action: "album" | "track";
+  title: string;
+  artist: string;
+  decade: string;
+  query: string;
+} | null {
+  const kind = wantedKind(utterance);
+  const decade = decadeRange(utterance);
+  const decadeLabel = decade === null ? "" : `${decade.start}s`;
+  const shaped = catalogPlayQuery(utterance);
+  if (shaped !== null) {
+    const title = kind === "track" ? requestedTrackTitle(utterance) : kind === "album" ? releaseTitle(utterance) : (titleAndArtist(utterance)?.title ?? "");
+    const artist = kind === "album" || kind === "track" ? (namedPerformer(utterance) ?? "") : (titleAndArtist(utterance)?.artist ?? "");
+    const action = kind === "track" || (kind === "any" && title.length > 0) ? "track" : "album";
+    return { action, title, artist, decade: decadeLabel, query: shaped };
+  }
+  const audio = outboundAudioQuery(utterance, []);
+  const fallback = audio.ok ? audio.query.replace(/\s+on spotify$/i, "").trim() : "";
+  if (fallback.length === 0 || isHostileText(fallback) || isInstructionText(fallback)) return null;
+  return { action: "album", title: fallback, artist: "", decade: decadeLabel, query: spotifyIdQuery("any", fallback, "") };
+}
+
 export function latestAlbumArtist(utterance: string): string | null {
   if (!/\b(?:latest|newest|new|last)\b/i.test(utterance) || !/\balbums?\b/i.test(utterance)) return null;
   const match = /\b(?:latest|newest|new|last)\s+albums?\s+(?:by|from)\s+(.+?)(?:[.?!]|$)/iu.exec(utterance);
@@ -776,7 +799,6 @@ const CONFIRM_EDITION = new Set([
   "deluxe",
   "edition",
   "expanded",
-  "live",
   "mono",
   "original",
   "regular",
@@ -797,7 +819,7 @@ export function catalogTitlesMatch(playing: string, requested: string): boolean 
   const baseLeft = stripEditionTail(left);
   const baseRight = stripEditionTail(right);
   if (baseLeft.length > 0 && baseLeft === baseRight) return true;
-  return closeSpelling(baseLeft, baseRight) || closeSpelling(left, right);
+  return confirmSpelling(baseLeft, baseRight) || confirmSpelling(left, right);
 }
 
 function editionTail(longer: string, shorter: string): boolean {
@@ -809,7 +831,18 @@ function editionTail(longer: string, shorter: string): boolean {
 }
 
 function stripEditionTail(value: string): string {
-  return value.replace(/\s*[([][^)\]]*[)\]]/g, " ").replace(/\s+/g, " ").trim();
+  const stripped = value.replace(/\s*[([]([^)\]]*)[)\]]/g, (match, inner: string) => (editionWordsOnly(inner) ? " " : match));
+  return stripped.replace(/\s+/g, " ").trim();
+}
+
+function editionWordsOnly(value: string): boolean {
+  const words = value.match(/[\p{L}\p{N}]+/gu) ?? [];
+  return words.length > 0 && words.every((word) => CONFIRM_EDITION.has(word) || /^(?:19|20)\d{2}$/.test(word));
+}
+
+function confirmSpelling(left: string, right: string): boolean {
+  if (left.length < 8 || right.length < 8) return false;
+  return closeSpelling(left, right);
 }
 
 function closeSpelling(left: string, right: string): boolean {

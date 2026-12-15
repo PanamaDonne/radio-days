@@ -4,11 +4,10 @@ import { unnamedRadioRequest } from "../src/music/station-choice.ts";
 import {
   albumForSongRequest,
   bestAlbumRequest,
-  catalogPlayQuery,
+  catalogSpeech,
   latestAlbumArtist,
   podcastShowName,
   songLookupQuery,
-  spotifyIdQuery,
 } from "../src/spotify-link.ts";
 import { outboundAudioQuery } from "../src/web-search.ts";
 
@@ -28,6 +27,7 @@ const FIXTURES = new Map<string, Heard>([
   ["Play an album by Radiohead", heard({ action: "album", artist: "Radiohead", when: "any" })],
   ["Play a The Fall album", heard({ action: "album", artist: "The Fall", when: "any" })],
   ["Play the album Abbey Road", heard({ action: "album", title: "Abbey Road" })],
+  ["What is the best Queen song? Play it on Spotify.", heard({ action: "track", artist: "Queen", query: '"Queen" track spotify' })],
 ]);
 
 export function scriptedHear(utterance: string): Heard {
@@ -72,12 +72,16 @@ function legacyHear(utterance: string): Heard {
 }
 
 function catalogHeard(utterance: string): Heard {
-  const album = /\balbums?\b/i.test(utterance);
-  const shaped = catalogPlayQuery(utterance);
-  const audio = outboundAudioQuery(utterance, []);
-  const fallback = audio.ok ? audio.query.replace(/\s+on spotify$/i, "").trim() : "";
-  const query = shaped ?? (fallback.length > 0 ? spotifyIdQuery(album ? "album" : "any", fallback, "") : "");
-  return heard({ action: album ? "album" : "track", query });
+  const fields = catalogSpeech(utterance);
+  if (fields === null) return heard({ action: "album" });
+  return heard({
+    action: fields.action,
+    title: fields.title,
+    artist: fields.artist,
+    decade: fields.decade,
+    query: fields.query,
+    edition: editionWord(utterance),
+  });
 }
 
 function stationHeard(utterance: string): Heard {

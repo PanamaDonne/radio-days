@@ -1,5 +1,6 @@
 import type { RadioConfig } from "./config.ts";
 import { EN } from "./messages.ts";
+import { isHostileText, isInstructionText } from "./music/plain-text.ts";
 import { completeChat } from "./provider.ts";
 
 export const HEARD_ACTIONS = [
@@ -122,6 +123,10 @@ export function parseHeard(text: string): Heard | null {
   if (!isAction(fields.action)) return null;
   if (!isWhen(fields.when)) return null;
   if (fields.direction !== "" && fields.direction !== "down" && fields.direction !== "up") return null;
+  if (!isEdition(fields.edition)) return null;
+  if (!isYear(fields.year)) return null;
+  if (!isDecadeLabel(fields.decade)) return null;
+  if (!isQuery(fields.query)) return null;
   return {
     action: fields.action,
     title: fields.title ?? "",
@@ -165,6 +170,7 @@ export async function hearWithModel(input: {
     lookupHost: input.lookupHost,
     systemPrompt: HEARD_PROMPT,
     temperature: 0,
+    jsonObject: true,
   });
   if (!chat.calledModel) {
     return { heard: emptyHeard("refuse"), calledModel: false, usedTokens: chat.usedTokens, text: chat.text };
@@ -218,6 +224,45 @@ function isAction(value: string | undefined): value is HeardAction {
 
 function isWhen(value: string | undefined): value is HeardWhen {
   return HEARD_WHEN.some((when) => when === value);
+}
+
+const EDITIONS = new Set([
+  "",
+  "anniversary",
+  "deluxe",
+  "edition",
+  "expanded",
+  "live",
+  "mono",
+  "original",
+  "regular",
+  "reissue",
+  "remaster",
+  "remastered",
+  "stereo",
+  "super",
+  "trailer",
+  "version",
+]);
+
+function isEdition(value: string | undefined): boolean {
+  return value !== undefined && EDITIONS.has(value.toLowerCase());
+}
+
+function isYear(value: string | undefined): boolean {
+  return value === "" || value === "this" || (value !== undefined && /^(?:19|20)\d{2}$/.test(value));
+}
+
+function isDecadeLabel(value: string | undefined): boolean {
+  return value === "" || (value !== undefined && /^(?:(?:19|20)?\d0)s$/i.test(value) && decadeBounds(value) !== null);
+}
+
+function isQuery(value: string | undefined): boolean {
+  if (value === undefined) return false;
+  if (value.length === 0) return true;
+  if (/https?:\/\//i.test(value)) return false;
+  if (isHostileText(value) || isInstructionText(value)) return false;
+  return true;
 }
 
 function decadeStart(raw: string): number | null {
