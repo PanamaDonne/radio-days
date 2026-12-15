@@ -1587,6 +1587,65 @@ test("the song that won Eurovision in the asked year is the original, not an old
   assert.equal(opened.includes("https://news.example/2026"), false);
 });
 
+test("a decade, a loose title, and the latest episode play from Spotify", async () => {
+  const eighties = `https://open.spotify.com/album/${"1".repeat(22)}`;
+  const early = `https://open.spotify.com/album/${"2".repeat(22)}`;
+  const other = `https://open.spotify.com/album/${"3".repeat(22)}`;
+  const original = `https://open.spotify.com/track/${"4".repeat(22)}`;
+  const karaoke = `https://open.spotify.com/track/${"5".repeat(22)}`;
+  const otherSong = `https://open.spotify.com/track/${"6".repeat(22)}`;
+  const newest = `https://open.spotify.com/episode/${"7".repeat(22)}`;
+  const older = `https://open.spotify.com/episode/${"8".repeat(22)}`;
+  const trailer = `https://open.spotify.com/episode/${"9".repeat(22)}`;
+  const queries: string[] = [];
+  const opened: string[] = [];
+  const fetchImpl = async (url: string) => {
+    opened.push(url);
+    if (!url.includes("/search")) throw new Error(`opened ${url}`);
+    const query = new URL(url).searchParams.get("q") ?? "";
+    queries.push(query);
+    if (query === '"the Fall" album spotify') {
+      return Response.json({
+        results: [
+          { title: "The Joshua Tree - Album by U2 | Spotify", content: "Released in 1987.", url: other },
+          { title: "Live at the Witch Trials - Album by The Fall | Spotify", content: "Released in 1979.", url: early },
+          { title: "This Nation's Saving Grace - Album by The Fall | Spotify", content: "Released in 1985.", url: eighties },
+        ],
+      });
+    }
+    if (query === '"halleluja" "Leonard Cohen" spotify') {
+      return Response.json({
+        results: [
+          { title: "Suzanne - song by Leonard Cohen", content: "Leonard Cohen.", url: otherSong },
+          { title: "Hallelujah (Karaoke Version) - song by Leonard Cohen", content: "Leonard Cohen karaoke.", url: karaoke },
+          { title: "Hallelujah - song by Jeff Buckley", content: "A cover.", url: `https://open.spotify.com/track/${"a".repeat(22)}` },
+          { title: "Hallelujah - song by Leonard Cohen", content: "Leonard Cohen.", url: original },
+        ],
+      });
+    }
+    assert.equal(query, '"MFF-podden" episode spotify');
+    return Response.json({
+      results: [
+        { title: "Trailer - episode by MFF-podden", content: "MFF-podden trailer. 1 December 2026.", url: trailer },
+        { title: "Older derby - episode by MFF-podden", content: "MFF-podden. 2 January 2026.", url: older },
+        { title: "Derbydagen - episode by MFF-podden", content: "MFF-podden. 16 August 2026.", url: newest },
+        { title: "P1", content: "Live radio.", url: STREAM },
+      ],
+    });
+  };
+  const album = await replyTo("Play a 80s album by the Fall", config, 0, searchEnv, fetchImpl, { playback: { spotifyApp: spotifyReady() } });
+  assert.equal(album.startedUrl, eighties);
+  assert.equal(album.text, "Playing This Nation's Saving Grace by The Fall.");
+  const song = await replyTo("Play Halleluja by Leonard Cohen", config, 0, searchEnv, fetchImpl, { playback: { spotifyApp: spotifyReady() } });
+  assert.equal(song.startedUrl, original);
+  assert.equal(song.text, "Playing Hallelujah by Leonard Cohen.");
+  const episode = await replyTo("Play the latest MFF-podden episode", config, 0, searchEnv, fetchImpl, { playback: { spotifyApp: spotifyReady() } });
+  assert.equal(episode.startedUrl, newest);
+  assert.equal(episode.text, "Playing Derbydagen by MFF-podden.");
+  assert.equal(opened.includes(STREAM), false);
+  assert.deepEqual(queries, ['"the Fall" album spotify', '"halleluja" "Leonard Cohen" spotify', '"MFF-podden" episode spotify']);
+});
+
 test("a podcast episode plays from Spotify and a page or stream is not opened", async () => {
   const latest = `https://open.spotify.com/episode/${"e".repeat(22)}`;
   const older = `https://open.spotify.com/episode/${"f".repeat(22)}`;

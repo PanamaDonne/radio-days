@@ -231,6 +231,8 @@ test("a winner question and a podcast title are short search queries", () => {
   );
   assert.equal(songLookupQuery("Play the song that won Eurovision 2026.", new Date("2026-12-14T12:00:00Z")), "Eurovision 2026 winner");
   assert.equal(podcastShowName("Play the latest episode of the Sommar i P1 podcast."), "Sommar i P1");
+  assert.equal(podcastShowName("Play the latest Sommar i P1 episode."), "Sommar i P1");
+  assert.equal(podcastShowName("Play the latest MFF-podden episode"), "MFF-podden");
   assert.equal(spotifyIdQuery("episode", "Sommar i P1", ""), '"Sommar i P1" episode spotify');
   assert.deepEqual(
     readWinningSong('The winner was Bulgaria with the song "Bangaranga", performed by Dara.', 2026),

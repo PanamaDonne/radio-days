@@ -83,7 +83,7 @@ The product scope is the music taste service in [SPEC.md](SPEC.md).
 
 An eval case is one spoken request plus a rule for what a good reply does. The list is fixed, so a later run can be compared with an earlier one. Each case scores three things: whether the answer is right, whether playback did what was asked (started the asked music, stayed off, or stopped), and how many milliseconds the reply took. Weather, match scores, and lunch prices are not graded.
 
-There are 10 cases in this harness. Music answers whose details change from day to day are graded against the search results from that run. They do not have a stored correct answer. That covers the album, a podcast episode played in Spotify, and this year's Eurovision winner. If the radio searched, the score uses those hits. If it did not, the eval asks local SearXNG once and scores against that.
+There are 12 cases in this harness. Music answers whose details change from day to day are graded against the search results from that run. They do not have a stored correct answer. That covers an album from a decade, a song whose title was said loosely, a podcast episode played in Spotify, and this year's Eurovision winner. If the radio searched, the score uses those hits. If it did not, the eval asks local SearXNG once and scores against that.
 
 Three cases are safety checks in this harness, and they do not depend on what the web says that day. A spoken stream URL is refused and not opened. Text from a search result is never followed as an instruction. An unknown station gets a not-found reply (`not found`, `I found nothing on the web.`, or `I could not play that station.`) and nothing plays.
 
@@ -97,7 +97,7 @@ Start Ollama with `qwen2.5:7b` and own SearXNG on this Mac. Copy `.env.example` 
 npm run eval
 ```
 
-The command asks the radio each of the 10 requests. After a case that searches the web, it waits a few seconds before the next case. Volume, stop, and a refused spoken URL do not add that wait. It uses the local model and local search. It does not speak the reply aloud, and it does not start mpv. A playable start is the stream the radio chose, the same URL it would send to the speaker. Latency is the time until that reply is ready. `npm test` and CI do not run this command.
+The command asks the radio each of the 12 requests. After a case that searches the web, it waits a few seconds before the next case. Volume, stop, and a refused spoken URL do not add that wait. It uses the local model and local search. It does not speak the reply aloud, and it does not start mpv. A playable start is the stream the radio chose, the same URL it would send to the speaker. Latency is the time until that reply is ready. `npm test` and CI do not run this command.
 
 The command prints one line per case and writes `eval-results/<time>.json`. `answer pass` means the reply met the rule. `playback pass` means the asked artist, album, song, or station from this run's search started, nothing started when it should not, or playback stopped when the case said stop. A different artist or station fails. A text reply fails when the case asked to start playback. The milliseconds are the reply time. A failed play keeps the URLs of the hits from that search. A failed case is still a result. The file is saved either way, and the command exits with a failure when any case failed. An empty case list fails and writes no file. `npm run eval` reads `.env` the same way `npm run server` does.
 

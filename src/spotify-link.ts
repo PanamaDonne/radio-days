@@ -364,8 +364,9 @@ export function albumForSongRequest(utterance: string): { song: string; artist: 
 export function podcastShowName(utterance: string): string | null {
   if (!/\b(?:podcasts?|episodes?)\b/i.test(utterance)) return null;
   const ofShow = /\bepisodes?\s+of\s+(?:the\s+)?(.+?)(?:\s+podcasts?)?(?:[.?!]|$)/iu.exec(utterance);
+  const latestShow = /\b(?:latest|newest|new|last)\s+(?:the\s+)?(.+?)\s+episodes?\b/iu.exec(utterance);
   const named = /\b(?:the\s+)?(.+?)\s+podcasts?\b/iu.exec(utterance);
-  const raw = ofShow?.[1] ?? named?.[1];
+  const raw = ofShow?.[1] ?? latestShow?.[1] ?? named?.[1];
   return catalogPerson(raw?.replace(/^(?:play|please|the|latest|newest|new|last|a|an)\s+/i, ""));
 }
 
@@ -649,9 +650,7 @@ const SPECIAL_EDITION = new Set([
 function requestedAlbumTitle(utterance: string): string {
   const match = /\bplay\s+(.+?)\s+albums?\s+by\b/iu.exec(utterance);
   if (match?.[1] === undefined) return "";
-  const title = foldTitle(match[1].replace(/^(?:the|a|an)\s+/i, ""));
-  if (title.length < 3) return "";
-  return title;
+  return meaningfulTitle(match[1]);
 }
 
 function requestedTrackTitle(utterance: string): string {
@@ -673,15 +672,26 @@ function releaseTitle(utterance: string): string {
 function titledAlbum(utterance: string): string {
   const match = /\bplay\s+(?:the\s+|an?\s+)?(.+?)\s+albums?\b/iu.exec(utterance);
   if (match?.[1] === undefined) return "";
-  const title = foldTitle(match[1]);
-  if (title.length < 3 || /\bbest\b/.test(title)) return "";
+  const title = meaningfulTitle(match[1]);
+  if (title.length === 0 || /\bbest\b/.test(title)) return "";
   return title;
 }
 
 function titleBeforeBy(utterance: string): string {
   const match = /\bplay\s+(?:the\s+)?(.+?)\s+by\s+/iu.exec(utterance);
   if (match?.[1] === undefined) return "";
-  return foldTitle(match[1].replace(/^(?:albums?|songs?|tracks?)\s+/i, ""));
+  return meaningfulTitle(match[1].replace(/^(?:albums?|songs?|tracks?)\s+/i, ""));
+}
+
+// "Play a 80s album" names a decade, not an album title.
+function meaningfulTitle(value: string): string {
+  const title = foldTitle(value).replace(/^(?:the|a|an)\s+/, "");
+  if (title.length < 3 || isDecadeLabel(title)) return "";
+  return title;
+}
+
+function isDecadeLabel(title: string): boolean {
+  return /^(?:19|20)?\d0s$/.test(title);
 }
 
 function foldTitle(value: string): string {
@@ -706,13 +716,54 @@ function releaseRank(wanted: string, choice: SpotifyChoice, asked: ReadonlySet<s
 function albumTitleRank(wanted: string, title: string, asked: ReadonlySet<string>): number {
   const got = foldText(plainText(title));
   if (got === wanted) return 0;
-  const prefixed = got.startsWith(`${wanted} `) || got.startsWith(`${wanted}(`);
-  if (!prefixed) return 4;
-  const extra = got.slice(wanted.length).match(/[\p{L}\p{N}]+/gu) ?? [];
-  const special = extra.filter((word) => SPECIAL_EDITION.has(word));
+  const aligned = alignedTitle(wanted, got);
+  if (aligned === null) return 4;
+  const special = aligned.extra.filter((word) => SPECIAL_EDITION.has(word));
   if (special.length === 0) return 1;
   if (special.some((word) => asked.has(word))) return 0;
   return 3;
+}
+
+function alignedTitle(wanted: string, got: string): { extra: string[] } | null {
+  const want = wanted.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const have = got.match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (want.length === 0 || want.length > have.length) return null;
+  for (let i = 0; i < want.length; i += 1) {
+    const word = want[i] ?? "";
+    const other = have[i] ?? "";
+    if (word === other || closeSpelling(word, other)) continue;
+    return null;
+  }
+  return { extra: have.slice(want.length) };
+}
+
+function closeSpelling(left: string, right: string): boolean {
+  if (left === right || left.length < 5 || right.length < 5 || left.length > 40 || right.length > 40) return false;
+  const distance = editDistance(left, right);
+  if (distance === null || distance === 0) return false;
+  return distance <= 2 && distance / Math.max(left.length, right.length) <= 0.25;
+}
+
+function editDistance(left: string, right: string): number | null {
+  const a = [...left];
+  const b = [...right];
+  if (Math.abs(a.length - b.length) > 2) return null;
+  let prev = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    const next = [i];
+    let rowBest = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const value = Math.min((prev[j] ?? 0) + 1, (next[j - 1] ?? 0) + 1, (prev[j - 1] ?? 0) + cost);
+      next.push(value);
+      if (value < rowBest) rowBest = value;
+    }
+    if (rowBest > 2) return null;
+    prev = next;
+  }
+  const distance = prev[b.length];
+  if (distance === undefined || distance > 2) return null;
+  return distance;
 }
 
 function askedEditionBoost(title: string, asked: ReadonlySet<string>): number {
@@ -795,11 +846,30 @@ function namesFit(
   names: { title: string; artist: string },
   blob: string,
 ): boolean {
-  if (tokens.length > 0) return tokens.every((token) => hasWord(foldText(blob), token));
+  const folded = foldText(blob);
+  if (tokens.length > 0) {
+    if (tokens.every((token) => hasWord(folded, token))) return true;
+    return looseTitleFits(tokens, names, folded);
+  }
   if (whole.length === 0) return false;
   const title = foldText(names.title);
   const artist = foldText(names.artist);
   return title === whole || artist === whole;
+}
+
+// A missing token may be a loose spelling of a catalog title word. Artist words still have to match.
+function looseTitleFits(tokens: readonly string[], names: { title: string; artist: string }, foldedBlob: string): boolean {
+  const titleWords = foldText(plainText(names.title)).match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (titleWords.length === 0) return false;
+  const missing = tokens.filter((token) => !hasWord(foldedBlob, token));
+  if (missing.length === 0 || missing.length > titleWords.length) return false;
+  const used = new Set<number>();
+  for (const token of missing) {
+    const at = titleWords.findIndex((word, index) => !used.has(index) && closeSpelling(token, word));
+    if (at < 0) return false;
+    used.add(at);
+  }
+  return true;
 }
 
 function hasWord(foldedHaystack: string, token: string): boolean {

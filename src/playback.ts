@@ -157,7 +157,9 @@ function asksForSpotify(utterance: string): boolean {
   if (SPOTIFY_WORD.test(utterance)) return true;
   if (PODCAST_REQUEST.test(utterance)) return true;
   if (RADIO_REQUEST.test(utterance)) return false;
-  return CATALOG_REQUEST.test(utterance);
+  if (CATALOG_REQUEST.test(utterance)) return true;
+  // "Play Halleluja by Leonard Cohen" names a title and an artist, with no station.
+  return /\bplay\b/i.test(utterance) && /\bby\b/i.test(utterance);
 }
 
 async function playSpotify(context: PlaybackContext): Promise<PlaybackOutcome> {
