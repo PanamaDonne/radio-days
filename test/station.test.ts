@@ -125,10 +125,10 @@ test("turn on P1 plays a stream from the search results and does not follow stre
 
 test("a stream address only in the snippet is not played", async () => {
   const urls: string[] = [];
-  const heard = await replyTo("play the jazz podcast", config, 0, searchEnv, async (url) => {
+  const heard = await replyTo("play the jazz station", config, 0, searchEnv, async (url) => {
     urls.push(url);
     if (url.includes("/search")) {
-      assert.equal(new URL(url).searchParams.get("q"), "the jazz podcast live mp3 stream");
+      assert.equal(new URL(url).searchParams.get("q"), "the jazz station live mp3 stream");
       return Response.json({
         results: [{ title: "Jazz", content: `Listen at ${JAZZ}`, url: ARTICLE }],
       });

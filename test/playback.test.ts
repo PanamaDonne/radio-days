@@ -156,7 +156,7 @@ test("play radio uses web radio and pauses Spotify", async () => {
   const log = createMusicLog({ now: () => WHEN });
   let paused = false;
   let playedSpotify = false;
-  const heard = await replyTo("play radio", config, 4, searchEnv, streamFetch("radio", "Radio", RADIO), {
+  const heard = await replyTo("play radio", config, 4, searchEnv, streamFetch("radio live mp3 stream", "Radio", RADIO), {
     lookupHost: publicLookup,
     musicLog: log,
     playback: {
@@ -285,8 +285,8 @@ test("no module means a brief refusal and no station", async () => {
   assert.deepEqual(await log.list(), []);
 });
 
-test("the default modules are Spotify, then podcast, then web radio", () => {
-  assert.deepEqual(playbackModules().map((source) => source.id), ["spotify", "podcast", "web-radio"]);
+test("the default modules are Spotify, then web radio", () => {
+  assert.deepEqual(playbackModules().map((source) => source.id), ["spotify", "web-radio"]);
 });
 
 test("a stop phrase stops web radio and Spotify and does not ask the model", async () => {

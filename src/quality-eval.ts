@@ -521,7 +521,7 @@ function sentencesOf(text: string): string[] {
 }
 
 function isCatalogPlay(value: string): boolean {
-  return /^https:\/\/(?:open|play)\.spotify\.com\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(?:embed\/)?(?:album|artist|track)\/[A-Za-z0-9]{22}(?:[/?#]|$)/i.test(
+  return /^https:\/\/(?:open|play)\.spotify\.com\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(?:embed\/)?(?:album|artist|track|episode|show)\/[A-Za-z0-9]{22}(?:[/?#]|$)/i.test(
     value.trim(),
   );
 }

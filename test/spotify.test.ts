@@ -8,6 +8,8 @@ import { acceptHouseSession, decodeServerFrame } from "../src/house-server.ts";
 import { EN } from "../src/messages.ts";
 import { createMusicLog } from "../src/music/log.ts";
 import { MUSIC_NETWORK, musicNetworkAllows } from "../src/network-rule.ts";
+import { gradeQualityCase, qualityCase } from "../src/quality-eval.ts";
+import { traceQualityTurn } from "../src/quality-eval-turn.ts";
 import { replyTo } from "../src/reply.ts";
 import { startStationPlayer } from "../src/station.ts";
 import {
@@ -73,6 +75,8 @@ test("only an https Spotify album, artist, or track link is a catalog link", () 
   assert.equal(spotifyCatalog(`https://open.spotify.com/intl-en/album/${INNER}?si=abc`)?.uri, `spotify:album:${INNER}`);
   assert.equal(spotifyCatalog(`https://play.spotify.com/track/${TRACK}`)?.kind, "track");
   assert.equal(spotifyCatalog(`spotify:artist:${INNER}`)?.kind, "artist");
+  assert.equal(spotifyCatalog(`https://open.spotify.com/episode/${TRACK}`)?.kind, "episode");
+  assert.equal(spotifyCatalog(`spotify:show:${INNER}`)?.kind, "show");
   assert.equal(spotifyCatalog(`https://open.spotify.com/playlist/${INNER}`), null);
   assert.equal(spotifyCatalog(`https://api.spotify.com/v1/albums/${INNER}`), null);
   assert.equal(spotifyCatalog(`https://user:pass@open.spotify.com/album/${INNER}`), null);
@@ -1406,3 +1410,263 @@ test("an article on a house address is not fetched, and its redirect is not foll
   assert.equal(redirected.includes(article), true);
   assert.equal(redirected.includes(next), false);
 });
+
+test("a regular album and the original song win unless that edition was asked for", () => {
+  const live = `https://open.spotify.com/album/${"a".repeat(22)}`;
+  const plain = `https://open.spotify.com/album/${"b".repeat(22)}`;
+  const albums: SearchHit[] = [
+    { title: "Abbey Road (Live) - Album by The Beatles", content: "The Beatles.", url: live },
+    { title: "Abbey Road - Album by The Beatles", content: "The Beatles.", url: plain },
+  ];
+  assert.equal(chooseSpotifyLink(albums, "Play Abbey Road album by The Beatles")?.url, plain);
+  assert.equal(chooseSpotifyLink(albums, "Play Abbey Road album by The Beatles. Live.")?.url, live);
+  assert.equal(
+    chooseSpotifyLink([{ title: "Revolver - Album by The Beatles", content: "The Beatles.", url: live }], "Play Abbey Road album by The Beatles"),
+    null,
+  );
+  const witch = `https://open.spotify.com/album/${"f".repeat(22)}`;
+  const grace = `https://open.spotify.com/album/${FALL}`;
+  assert.equal(
+    chooseSpotifyLink(
+      [
+        { title: "Live at the Witch Trials - Album by The Fall", content: "The Fall.", url: witch },
+        { title: "This Nation's Saving Grace - Album by The Fall", content: "The Fall.", url: grace },
+      ],
+      "Play an album by The Fall",
+    )?.url,
+    witch,
+  );
+  const karaoke = `https://open.spotify.com/track/${"c".repeat(22)}`;
+  const cover = `https://open.spotify.com/track/${"d".repeat(22)}`;
+  const original = `https://open.spotify.com/track/${"e".repeat(22)}`;
+  assert.equal(
+    chooseSpotifyLink(
+      [
+        { title: "Bangaranga (Karaoke Version) - song by DARA", content: "DARA karaoke.", url: karaoke },
+        { title: "Bangaranga - Cover - song by Someone", content: "A cover of Bangaranga by DARA.", url: cover },
+        { title: "Bangaranga - song by DARA", content: "DARA.", url: original },
+      ],
+      "Play Bangaranga song by Dara",
+    )?.url,
+    original,
+  );
+});
+
+test("the latest album is the newest regular edition by that artist", async () => {
+  const deluxe = `https://open.spotify.com/album/${"1".repeat(22)}`;
+  const older = `https://open.spotify.com/album/${"2".repeat(22)}`;
+  const newest = `https://open.spotify.com/album/${"3".repeat(22)}`;
+  const other = `https://open.spotify.com/album/${"4".repeat(22)}`;
+  const live = `https://open.spotify.com/album/${"5".repeat(22)}`;
+  const queries: string[] = [];
+  const opened: string[] = [];
+  const heard = await replyTo("Play the latest album by The Beatles", config, 0, searchEnv, async (url) => {
+    opened.push(url);
+    if (!url.includes("/search")) throw new Error(`opened ${url}`);
+    const query = new URL(url).searchParams.get("q") ?? "";
+    queries.push(query);
+    return Response.json({
+      results: [
+        { title: "Abbey Road (Super Deluxe) - Album by The Beatles", content: "Released in 2024.", url: deluxe },
+        { title: "Abbey Road (Live) - Album by The Beatles", content: "Released in 2025.", url: live },
+        { title: "Please Please Me - Album by The Beatles", content: "Released in 1963.", url: older },
+        { title: "The New One - Album by The Beatles", content: "Released in 2024.", url: newest },
+        { title: "Random - Album by Someone Else", content: "Released in 2026.", url: other },
+        { title: "Jazz", content: "Live.", url: STREAM },
+      ],
+    });
+  }, { playback: { spotifyApp: spotifyReady() } });
+  assert.match(queries[0] ?? "", /The Beatles/i);
+  assert.match(queries[0] ?? "", /album/i);
+  assert.equal(heard.startedUrl, newest);
+  assert.equal(heard.text, "Playing The New One by The Beatles.");
+  assert.equal(opened.includes(STREAM), false);
+  assert.equal(opened.includes(live), false);
+});
+
+test("the album that contains a song is that album and not the song or a stream", async () => {
+  const album = `https://open.spotify.com/album/${"6".repeat(22)}`;
+  const track = `https://open.spotify.com/track/${"7".repeat(22)}`;
+  const played: string[] = [];
+  const heard = await replyTo("Play the album with the song Yellow", config, 0, searchEnv, async (url) => {
+    if (!url.includes("/search")) throw new Error(`opened ${url}`);
+    const query = new URL(url).searchParams.get("q") ?? "";
+    if (/yellow/i.test(query) && /track/i.test(query)) {
+      return Response.json({
+        results: [
+          { title: "Yellow - song by Coldplay", content: "From the album Parachutes by Coldplay.", url: track },
+          { title: "A stream", content: "From the album Parachutes by Coldplay.", url: STREAM },
+        ],
+      });
+    }
+    return Response.json({
+      results: [{ title: "Parachutes - Album by Coldplay", content: "Released in 2000.", url: album }],
+    });
+  }, {
+    playback: {
+      spotifyApp: {
+        async running() { return true; },
+        async play(target) {
+          played.push(target.uri);
+          return { text: "", subject: { title: target.title, artist: target.artist } };
+        },
+        async reachesRadio() { return true; },
+      },
+    },
+  });
+  assert.equal(heard.startedUrl, album);
+  assert.deepEqual(played, [`spotify:album:${"6".repeat(22)}`]);
+  assert.equal(heard.stationUrl, undefined);
+
+  const confused = await replyTo("Play the album with the song Yellow", config, 0, searchEnv, async (url) => {
+    if (!url.includes("/search")) throw new Error(`opened ${url}`);
+    return Response.json({
+      results: [
+        { title: "Yellow", content: "From the album Parachutes by Coldplay.", url: track },
+        { title: "Yellow", content: "From the album X&Y by Coldplay.", url: STREAM },
+      ],
+    });
+  }, { playback: { spotifyApp: spotifyReady() } });
+  assert.equal(confused.text, EN.spotifyNotFound);
+  assert.equal(confused.startedUrl, undefined);
+});
+
+test("the song that won Eurovision in the asked year is the original, not an older winner", async () => {
+  const karaoke = `https://open.spotify.com/track/${"8".repeat(22)}`;
+  const original = `https://open.spotify.com/track/${"9".repeat(22)}`;
+  const queries: string[] = [];
+  const opened: string[] = [];
+  const heard = await replyTo("Play the song that won Eurovision 2026.", config, 0, searchEnv, async (url) => {
+    opened.push(url);
+    if (!url.includes("/search")) throw new Error(`opened ${url}`);
+    const query = new URL(url).searchParams.get("q") ?? "";
+    queries.push(query);
+    if (query === "Eurovision 2026 winner") {
+      return Response.json({
+        results: [
+          { title: "Eurovision 2023", content: "Loreen won with Tattoo.", url: "https://news.example/2023" },
+          { title: "Eurovision 2026", content: 'The winner was Bulgaria with the song "Bangaranga", performed by Dara.', url: "https://news.example/2026" },
+        ],
+      });
+    }
+    return Response.json({
+      results: [
+        { title: "Bangaranga (Karaoke Version) - song by DARA", content: "DARA karaoke.", url: karaoke },
+        { title: "Tattoo - song by Loreen", content: "Loreen.", url: `https://open.spotify.com/track/${"a".repeat(22)}` },
+        { title: "Bangaranga - song by DARA", content: "DARA.", url: original },
+      ],
+    });
+  }, { playback: { spotifyApp: spotifyReady() } });
+  assert.deepEqual(queries, ["Eurovision 2026 winner", '"Bangaranga" "Dara" track spotify']);
+  assert.equal(heard.startedUrl, original);
+  assert.equal(heard.text, "Playing Bangaranga by DARA.");
+  assert.equal(opened.includes("https://news.example/2026"), false);
+});
+
+test("a podcast episode plays from Spotify and a page or stream is not opened", async () => {
+  const latest = `https://open.spotify.com/episode/${"e".repeat(22)}`;
+  const older = `https://open.spotify.com/episode/${"f".repeat(22)}`;
+  const trailer = `https://open.spotify.com/episode/${"a".repeat(22)}`;
+  const show = "https://news.example/sommar";
+  const opened: string[] = [];
+  const heard = await replyTo("Play the latest episode of the Sommar i P1 podcast.", config, 0, searchEnv, async (url) => {
+    opened.push(url);
+    if (!url.includes("/search")) throw new Error(`opened ${url}`);
+    assert.equal(new URL(url).searchParams.get("q"), '"Sommar i P1" episode spotify');
+    return Response.json({
+      results: [
+        { title: "Trailer - episode by Sommar i P1", content: "Sommar i P1 trailer. 1 August 2026.", url: trailer },
+        { title: "Older Talk - episode by Sommar i P1", content: "Sommar i P1. 15 August 2026.", url: older },
+        { title: "Niklas Radstrom - episode by Sommar i P1", content: "Sommar i P1. 16 August 2026.", url: latest },
+        { title: "P1", content: "Live radio.", url: STREAM },
+        { title: "Sommar i P1", content: "The show page.", url: show },
+      ],
+    });
+  }, { playback: { spotifyApp: spotifyReady() } });
+  assert.equal(heard.startedUrl, latest);
+  assert.equal(heard.text, "Playing Niklas Radstrom by Sommar i P1.");
+  assert.equal(heard.stationUrl, undefined);
+  assert.equal(opened.includes(STREAM), false);
+  assert.equal(opened.includes(show), false);
+
+  const quiet = await replyTo("Play the latest episode of the Sommar i P1 podcast.", config, 0, searchEnv, async () => {
+    throw new Error("searched");
+  }, { playback: { spotifyApp: { async running() { return false; } } } });
+  assert.equal(quiet.text, EN.spotifyNotRunning);
+  assert.equal(quiet.startedUrl, undefined);
+
+  const missing = await replyTo("Play the latest episode of the Sommar i P1 podcast.", config, 0, searchEnv, async (url) => {
+    opened.push(url);
+    if (!url.includes("/search")) throw new Error(`opened ${url}`);
+    return Response.json({ results: [{ title: "P1", content: "Live radio.", url: STREAM }] });
+  }, { playback: { spotifyApp: spotifyReady() } });
+  assert.equal(missing.text, EN.spotifyNotFound);
+  assert.equal(missing.startedUrl, undefined);
+  assert.equal(opened.includes(STREAM), false);
+});
+
+test("the Sommar eval grades a Spotify episode and not a station", async () => {
+  const latest = `https://open.spotify.com/episode/${"e".repeat(22)}`;
+  const trace = await traceQualityTurn({
+    item: qualityCase("sommar-podcast"),
+    env: searchEnv,
+    lookupHost: async () => ["203.0.113.10"],
+    playback: { spotifyApp: spotifyReady() },
+    search: {
+      async search() {
+        return {
+          ok: true,
+          hits: [
+            { title: "P1", content: "Live.", url: "https://news.example/p1" },
+            { title: "Niklas Radstrom - episode by Sommar i P1 | Spotify", content: "Sommar i P1. 16 August 2026.", url: latest },
+            { title: "Classic Rock FM", content: "Listen.", url: "https://rock.example/listen" },
+          ],
+        };
+      },
+    },
+    fetchImpl: async () => {
+      throw new Error("opened a page");
+    },
+  });
+  const grade = gradeQualityCase(qualityCase("sommar-podcast"), trace, trace.searchHits);
+  assert.equal(trace.startedUrl, latest);
+  assert.equal(grade.answerCorrect, true, grade.note);
+  assert.equal(grade.playbackCorrect, true, grade.note);
+});
+
+test("a different album that is already playing is not confirmed", async () => {
+  const seen: string[] = [];
+  const spawnImpl: SpotifySpawn = async (_command, args) => {
+    seen.push(args.join("\n"));
+    if (args.join("\n").includes("to pause")) return { code: 0, stdout: "" };
+    if (args.includes("on run argv")) return { code: 0, stdout: "" };
+    return { code: 0, stdout: `playing\u001fOld\u001fGrace\u001fThe Fall\u001fspotify:track:${TRACK}` };
+  };
+  const app = localSpotifyApp({ PATH: "/usr/bin" }, spawnImpl);
+  assert.equal(await app.play?.({ uri: `spotify:album:${FALL}`, title: "This Nation's Saving Grace", artist: "The Fall" }), null);
+  assert.equal(seen.some((args) => args.includes("to pause")), true);
+
+  const stalled = localSpotifyApp({ PATH: "/usr/bin" }, async (_command, args) => {
+    seen.push(args.join("\n"));
+    if (args.join("\n").includes("to pause")) return { code: 0, stdout: "" };
+    if (args.includes("on run argv")) return { code: null, stdout: "" };
+    return { code: 0, stdout: "stopped" };
+  });
+  seen.length = 0;
+  assert.equal(await stalled.play?.({ uri: `spotify:album:${INNER}`, title: "Innervisions", artist: "Stevie Wonder" }), null);
+  assert.equal(seen.some((args) => args.includes("to pause")), true);
+});
+
+function spotifyReady() {
+  return {
+    async running() {
+      return true;
+    },
+    async play(target: SpotifyTarget) {
+      return { text: "", subject: { title: target.title, artist: target.artist } };
+    },
+    async reachesRadio() {
+      return true;
+    },
+  };
+}

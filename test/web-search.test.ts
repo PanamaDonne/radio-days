@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { resolveConfig } from "../src/config.ts";
-import { episodeSearchQuery } from "../src/podcast.ts";
 import { replyTo } from "../src/reply.ts";
-import { readWinningSong, songLookupQuery } from "../src/spotify-link.ts";
+import { podcastShowName, readWinningSong, songLookupQuery, spotifyIdQuery } from "../src/spotify-link.ts";
 import { openSearchSession, outboundAudioQuery, webSearchTerms } from "../src/web-search.ts";
 
 const config = resolveConfig("default");
@@ -230,7 +229,9 @@ test("a winner question and a podcast title are short search queries", () => {
     songLookupQuery("Who won the Eurovision Song Contest this year? Play the winning song.", new Date("2026-12-14T12:00:00Z")),
     "Eurovision 2026 winner",
   );
-  assert.equal(episodeSearchQuery("the latest episode of the Sommar i P1 podcast"), "Sommar i P1 podcast");
+  assert.equal(songLookupQuery("Play the song that won Eurovision 2026.", new Date("2026-12-14T12:00:00Z")), "Eurovision 2026 winner");
+  assert.equal(podcastShowName("Play the latest episode of the Sommar i P1 podcast."), "Sommar i P1");
+  assert.equal(spotifyIdQuery("episode", "Sommar i P1", ""), '"Sommar i P1" episode spotify');
   assert.deepEqual(
     readWinningSong('The winner was Bulgaria with the song "Bangaranga", performed by Dara.', 2026),
     { title: "Bangaranga", artist: "Dara" },
