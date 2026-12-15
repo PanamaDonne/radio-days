@@ -1420,6 +1420,30 @@ test("a regular album and the original song win unless that edition was asked fo
   ];
   assert.equal(chooseSpotifyLink(albums, "Play Abbey Road album by The Beatles")?.url, plain);
   assert.equal(chooseSpotifyLink(albums, "Play Abbey Road album by The Beatles. Live.")?.url, live);
+  const witchLive = `https://open.spotify.com/album/${"1".repeat(22)}`;
+  const witchStudio = `https://open.spotify.com/album/${"2".repeat(22)}`;
+  assert.equal(
+    chooseSpotifyLink(
+      [
+        { title: "Live at the Witch Trials (Live) - Album by The Fall", content: "The Fall.", url: witchLive },
+        { title: "Live at the Witch Trials - Album by The Fall", content: "The Fall.", url: witchStudio },
+      ],
+      "Play the Live at the Witch Trials album by The Fall",
+    )?.url,
+    witchStudio,
+  );
+  const dieLive = `https://open.spotify.com/track/${"3".repeat(22)}`;
+  const dieStudio = `https://open.spotify.com/track/${"4".repeat(22)}`;
+  assert.equal(
+    chooseSpotifyLink(
+      [
+        { title: "Live and Let Die - Live - song by Paul McCartney", content: "Paul McCartney.", url: dieLive },
+        { title: "Live and Let Die - song by Paul McCartney", content: "Paul McCartney.", url: dieStudio },
+      ],
+      "Play the Live and Let Die song by Paul McCartney",
+    )?.url,
+    dieStudio,
+  );
   assert.equal(
     chooseSpotifyLink([{ title: "Revolver - Album by The Beatles", content: "The Beatles.", url: live }], "Play Abbey Road album by The Beatles"),
     null,
@@ -1634,6 +1658,20 @@ test("the Sommar eval grades a Spotify episode and not a station", async () => {
   assert.equal(grade.playbackCorrect, true, grade.note);
 });
 
+test("Play the Grace album does not play a longer album that contains that name", () => {
+  const saving = `https://open.spotify.com/album/${"5".repeat(22)}`;
+  const grace = `https://open.spotify.com/album/${"6".repeat(22)}`;
+  const chosen = chooseSpotifyLink(
+    [
+      { title: "This Nation's Saving Grace - Album by The Fall", content: "The Fall.", url: saving },
+      { title: "Grace - Album by Jeff Buckley", content: "Jeff Buckley.", url: grace },
+    ],
+    "Play the Grace album",
+  );
+  assert.equal(chosen?.url, grace);
+  assert.equal(chosen?.title, "Grace");
+});
+
 test("a different album that is already playing is not confirmed", async () => {
   const seen: string[] = [];
   const spawnImpl: SpotifySpawn = async (_command, args) => {
@@ -1645,6 +1683,15 @@ test("a different album that is already playing is not confirmed", async () => {
   const app = localSpotifyApp({ PATH: "/usr/bin" }, spawnImpl);
   assert.equal(await app.play?.({ uri: `spotify:album:${FALL}`, title: "This Nation's Saving Grace", artist: "The Fall" }), null);
   assert.equal(seen.some((args) => args.includes("to pause")), true);
+  seen.length = 0;
+  const reverse = localSpotifyApp({ PATH: "/usr/bin" }, async (_command, args) => {
+    seen.push(args.join("\n"));
+    if (args.join("\n").includes("to pause")) return { code: 0, stdout: "" };
+    if (args.includes("on run argv")) return { code: 0, stdout: "" };
+    return { code: 0, stdout: `playing\u001fOld\u001fThis Nation's Saving Grace\u001fThe Fall\u001fspotify:track:${TRACK}` };
+  });
+  assert.equal(await reverse.play?.({ uri: `spotify:album:${"6".repeat(22)}`, title: "Grace", artist: "Jeff Buckley" }), null);
+  assert.equal(seen.some((args) => args.includes("to pause")), true);
 
   const stalled = localSpotifyApp({ PATH: "/usr/bin" }, async (_command, args) => {
     seen.push(args.join("\n"));
@@ -1655,6 +1702,21 @@ test("a different album that is already playing is not confirmed", async () => {
   seen.length = 0;
   assert.equal(await stalled.play?.({ uri: `spotify:album:${INNER}`, title: "Innervisions", artist: "Stevie Wonder" }), null);
   assert.equal(seen.some((args) => args.includes("to pause")), true);
+});
+
+test("Play Abbey Road album by The Beatles on Spotify plays that album", async () => {
+  const album = `https://open.spotify.com/album/${"b".repeat(22)}`;
+  const queries: string[] = [];
+  const heard = await replyTo("Play Abbey Road album by The Beatles on Spotify", config, 0, searchEnv, async (url) => {
+    if (!url.includes("/search")) throw new Error(`opened ${url}`);
+    queries.push(new URL(url).searchParams.get("q") ?? "");
+    return Response.json({
+      results: [{ title: "Abbey Road - Album by The Beatles | Spotify", content: "The Beatles.", url: album }],
+    });
+  }, { playback: { spotifyApp: spotifyReady() } });
+  assert.equal(heard.startedUrl, album);
+  assert.equal(heard.text, "Playing Abbey Road by The Beatles.");
+  assert.equal(queries.some((query) => /on spotify/i.test(query)), false);
 });
 
 function spotifyReady() {

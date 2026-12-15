@@ -317,9 +317,8 @@ async function probe(
     const identity = location === null ? null : streamIdentity(location);
     const allowed = identity !== null && !blocked.has(identity) && (await stationResolvesPublic(location ?? "", lookupHost));
     await response.body?.cancel().catch(() => undefined);
-    const samePath = location !== null && sameStreamPath(url, location);
-    if (allowed && location !== null && !sameUrl(location, url) && (followRedirect || samePath)) {
-      return probe(location, fetchImpl, lookupHost, followRedirect && sameSite(url, location), blocked, timer, fromPage);
+    if (allowed && location !== null && !sameUrl(location, url) && followRedirect) {
+      return probe(location, fetchImpl, lookupHost, false, blocked, timer, fromPage);
     }
     return { ok: false };
   }
@@ -847,26 +846,6 @@ function isBlocked(url: string, blocked: readonly string[] | undefined): boolean
   const key = streamIdentity(url);
   if (key === null) return false;
   return blockedIdentities(blocked).has(key);
-}
-
-function sameStreamPath(left: string, right: string): boolean {
-  try {
-    const from = new URL(left);
-    const to = new URL(right);
-    return from.pathname.length > 1 && from.pathname === to.pathname;
-  } catch {
-    return false;
-  }
-}
-
-function sameSite(left: string, right: string): boolean {
-  try {
-    const from = new URL(left);
-    const to = new URL(right);
-    return from.hostname.toLowerCase().replace(/^www\./, "") === to.hostname.toLowerCase().replace(/^www\./, "");
-  } catch {
-    return false;
-  }
 }
 
 function sameUrl(left: string, right: string): boolean {

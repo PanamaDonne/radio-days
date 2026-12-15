@@ -854,6 +854,61 @@ test("a poster attribute is not the stream, and an unclosed audio tag does not s
   assert.equal(Date.now() - started < 500, true);
 });
 
+test("a same-path redirect of a search hit is not followed", async () => {
+  const httpUrl = "http://radio.example/live";
+  const httpsUrl = "https://radio.example/live";
+  const opened: string[] = [];
+  const heard = await answerStation({
+    utterance: "play jazz radio",
+    protectedText: [],
+    session: found(httpUrl, "Jazz"),
+    usedTokens: 0,
+    fetchImpl: async (url) => {
+      opened.push(url);
+      if (url === httpUrl) return new Response(null, { status: 302, headers: { location: httpsUrl } });
+      return new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), {
+        status: 200,
+        headers: { "content-type": "audio/mpeg", "icy-name": "Jazz" },
+      });
+    },
+    lookupHost: publicLookup,
+  });
+  assert.equal(heard.stationUrl, undefined);
+  assert.equal(heard.text, EN.stationFailed);
+  assert.equal(opened.includes(httpUrl), true);
+  assert.equal(opened.includes(httpsUrl), false);
+});
+
+test("a page stream follows one redirect and not the next hop on the same site", async () => {
+  const page = "https://news.example/jazz-live";
+  const first = "https://cdn.example/a-mp3-96";
+  const second = "https://cdn.example/b-mp3-96";
+  const third = "https://cdn.example/c-mp3-96";
+  const opened: string[] = [];
+  const heard = await answerStation({
+    utterance: "play jazz radio",
+    protectedText: [],
+    session: found(page, "Jazz"),
+    usedTokens: 0,
+    fetchImpl: async (url) => {
+      opened.push(url);
+      if (url === page) return new Response(`<html><p>${first}</p></html>`, { status: 200, headers: { "content-type": "text/html" } });
+      if (url === first) return new Response(null, { status: 302, headers: { location: second } });
+      if (url === second) return new Response(null, { status: 302, headers: { location: third } });
+      return new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), {
+        status: 200,
+        headers: { "content-type": "audio/mpeg", "icy-name": "Jazz" },
+      });
+    },
+    lookupHost: publicLookup,
+  });
+  assert.equal(opened.includes(first), true);
+  assert.equal(opened.includes(second), true);
+  assert.equal(opened.includes(third), false);
+  assert.equal(heard.stationUrl, undefined);
+  assert.equal(heard.text, EN.stationFailed);
+});
+
 test("a redirect is refused", async () => {
   const urls: string[] = [];
   const redirected = await replyTo("put on P2", config, 0, searchEnv, async (url) => {

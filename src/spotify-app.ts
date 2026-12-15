@@ -243,12 +243,13 @@ function sameItem(target: SpotifyTarget, now: { track: string; album: string; ar
 const EDITION_WORD = new Set(["anniversary", "deluxe", "edition", "expanded", "live", "mono", "reissue", "remaster", "remastered", "stereo", "super", "version"]);
 
 function sameAlbum(playing: string, requested: string): boolean {
-  if (sameName(playing, requested)) return true;
-  const left = foldText(plainText(requested));
-  const right = foldText(plainText(playing));
-  if (right.length < 4 || !left.startsWith(right)) return false;
-  const rest = left.slice(right.length);
-  if (rest.length > 0 && !/^[\s([:.-]/.test(rest)) return false;
+  const left = foldText(plainText(playing));
+  const right = foldText(plainText(requested));
+  if (left.length === 0 || right.length === 0) return false;
+  if (left === right) return true;
+  if (left.length < 4 || !right.startsWith(left)) return false;
+  const rest = right.slice(left.length);
+  if (!/^[\s([:.-]/.test(rest)) return false;
   const words = rest.match(/[\p{L}\p{N}]+/gu) ?? [];
   return words.length > 0 && words.every((word) => EDITION_WORD.has(word));
 }

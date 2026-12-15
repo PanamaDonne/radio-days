@@ -305,8 +305,8 @@ export function chooseSpotifyLink(hits: readonly SearchHit[], utterance: string,
       return null;
     }
   }
-  const asked = editionAsked(utterance);
   const wantedTitle = wanted === "track" ? requestedTrackTitle(utterance) : releaseTitle(utterance);
+  const asked = editionAsked(utterance, wantedTitle);
   if (wantedTitle.length > 0) {
     found.sort((left, right) => releaseRank(wantedTitle, left, asked) - releaseRank(wantedTitle, right, asked));
     const best = found[0];
@@ -665,8 +665,16 @@ function requestedTrackTitle(utterance: string): string {
 function releaseTitle(utterance: string): string {
   const album = requestedAlbumTitle(utterance);
   if (album.length > 0) return album;
-  const title = titleBeforeBy(utterance);
-  if (title.length < 3) return "";
+  const byTitle = titleBeforeBy(utterance);
+  if (byTitle.length >= 3) return byTitle;
+  return titledAlbum(utterance);
+}
+
+function titledAlbum(utterance: string): string {
+  const match = /\bplay\s+(?:the\s+|an?\s+)?(.+?)\s+albums?\b/iu.exec(utterance);
+  if (match?.[1] === undefined) return "";
+  const title = foldTitle(match[1]);
+  if (title.length < 3 || /\bbest\b/.test(title)) return "";
   return title;
 }
 
@@ -680,11 +688,12 @@ function foldTitle(value: string): string {
   return foldText(plainText(value.replace(/\s+(?:albums?|songs?|tracks?)$/i, "")));
 }
 
-function editionAsked(utterance: string): Set<string> {
+function editionAsked(utterance: string, title = ""): Set<string> {
   const words = new Set(foldText(utterance).match(/[\p{L}\p{N}]+/gu) ?? []);
+  const inTitle = new Set(foldText(title).match(/[\p{L}\p{N}]+/gu) ?? []);
   const asked = new Set<string>();
   for (const word of SPECIAL_EDITION) {
-    if (words.has(word)) asked.add(word);
+    if (words.has(word) && !inTitle.has(word)) asked.add(word);
   }
   return asked;
 }
@@ -942,7 +951,7 @@ function albumArtist(utterance: string): string | null {
   const before = /\bbest\s+(.+?)\s+albums?\b/iu.exec(utterance);
   const raw = by?.[1] ?? before?.[1];
   if (raw === undefined) return null;
-  const artist = plainText(raw);
+  const artist = plainText(raw).replace(/\s+on\s+spotify$/i, "").trim();
   if (artist.length === 0 || [...artist].length > NAME_LIMIT || isHostileText(artist)) return null;
   return artist;
 }
