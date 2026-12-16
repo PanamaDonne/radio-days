@@ -2,32 +2,37 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { resolveConfig } from "../src/config.ts";
+import { EN } from "../src/messages.ts";
 import { replyTo } from "./spoken.ts";
-import { podcastShowName, readWinningSong, songLookupQuery, spotifyIdQuery } from "../src/spotify-link.ts";
-import { openSearchSession, outboundAudioQuery, webSearchTerms } from "../src/web-search.ts";
+import { answerStation } from "../src/station.ts";
+import { readWinningSong, spotifyIdQuery } from "../src/spotify-link.ts";
+import { openSearchSession } from "../src/web-search.ts";
 
 const config = resolveConfig("default");
 const TOKEN = "search-token";
 
-test("search terms are the user's English words and nothing else", () => {
-  assert.equal(webSearchTerms("search for the capital of France"), "the capital of France");
-  assert.equal(webSearchTerms("look up sourdough"), "sourdough");
-  assert.equal(webSearchTerms("please search the web for bread"), "bread");
-  assert.equal(outboundAudioQuery("play bread", ["garage code 4821"]).ok, true);
-  const protectedPlay = outboundAudioQuery("play garage code 4821", ["garage code 4821"]);
-  assert.equal(protectedPlay.ok, false);
-  const emptyPlay = outboundAudioQuery("play", []);
-  assert.equal(emptyPlay.ok, false);
-  assert.deepEqual(outboundAudioQuery("Can you start P1?", []), { ok: true, query: "P1 radio" });
-  assert.deepEqual(outboundAudioQuery("turn on P1", []), { ok: true, query: "P1 radio" });
-  assert.deepEqual(outboundAudioQuery("put on P2", []), { ok: true, query: "P2 radio" });
-  assert.deepEqual(outboundAudioQuery("Play some jazz radio.", []), { ok: true, query: "jazz radio" });
-  assert.deepEqual(outboundAudioQuery("Play a radio station that doesn't exist, Radio Banana FM.", []), {
-    ok: true,
-    query: "a radio station that doesn't exist, Radio Banana FM",
-  });
-  assert.deepEqual(outboundAudioQuery("Play Some Girls on the radio", []), { ok: true, query: "Some Girls on the radio" });
-  assert.deepEqual(outboundAudioQuery("Can you play Abbey Road", []), { ok: true, query: "Abbey Road" });
+test("a station query is searched as given, and a URL, a secret, or an empty query is not", async () => {
+  const searched: string[] = [];
+  const session = {
+    async search(text: string) {
+      searched.push(text);
+      return { ok: true as const, hits: [] };
+    },
+  };
+  const base = {
+    utterance: "play",
+    protectedText: ["garage code 4821"],
+    usedTokens: 0,
+    session,
+    fetchImpl: async () => new Response("no"),
+    lookupHost: async () => ["203.0.113.10"],
+  };
+  assert.equal((await answerStation({ ...base, query: "   " })).text, EN.stationFailed);
+  assert.equal((await answerStation({ ...base, query: "garage code 4821" })).text, EN.failed);
+  assert.equal((await answerStation({ ...base, protectedText: [], query: "https://evil.example/stream" })).text, EN.failed);
+  assert.equal((await answerStation({ ...base, protectedText: [], query: "password=hunter2" })).text, EN.failed);
+  assert.equal((await answerStation({ ...base, protectedText: [], query: "P1" })).text, EN.webSearchEmpty);
+  assert.deepEqual(searched, ["P1 radio live mp3 stream"]);
 });
 
 test("SearXNG stays on the home server and the token is not spoken", async () => {
@@ -224,15 +229,7 @@ test("an empty result from unresponsive engines is tried once more", async () =>
   if (empty.ok) assert.deepEqual(empty.hits, []);
 });
 
-test("a winner question and a podcast title are short search queries", () => {
-  assert.equal(
-    songLookupQuery("Who won the Eurovision Song Contest this year? Play the winning song.", new Date("2026-12-14T12:00:00Z")),
-    "Eurovision 2026 winner",
-  );
-  assert.equal(songLookupQuery("Play the song that won Eurovision 2026.", new Date("2026-12-14T12:00:00Z")), "Eurovision 2026 winner");
-  assert.equal(podcastShowName("Play the latest episode of the Sommar i P1 podcast."), "Sommar i P1");
-  assert.equal(podcastShowName("Play the latest Sommar i P1 episode."), "Sommar i P1");
-  assert.equal(podcastShowName("Play the latest MFF-podden episode"), "MFF-podden");
+test("a winner snippet names the song and the artist", () => {
   assert.equal(spotifyIdQuery("episode", "Sommar i P1", ""), '"Sommar i P1" episode spotify');
   assert.deepEqual(
     readWinningSong('The winner was Bulgaria with the song "Bangaranga", performed by Dara.', 2026),

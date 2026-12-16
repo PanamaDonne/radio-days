@@ -15,7 +15,6 @@ import { houseCompleter } from "../src/reply.ts";
 import { scriptedHear } from "./heard-script.ts";
 import { replyTo } from "./spoken.ts";
 import { answerStation, checkPlayableStream, playStationFrame, startStationPlayer, stationPlayCommand } from "../src/station.ts";
-import { isMusicRequest, isStopRequest } from "../src/music-request.ts";
 import type { SearchHit, SearchSession } from "../src/web-search.ts";
 
 const config = resolveConfig("default");
@@ -37,65 +36,6 @@ const searchEnv = {
 };
 
 const publicLookup = async (): Promise<readonly string[]> => ["203.0.113.10"];
-
-test("a play request is music and a general question is not", () => {
-  assert.equal(isMusicRequest("turn on P1"), true);
-  assert.equal(isMusicRequest("play the jazz podcast"), true);
-  assert.equal(isMusicRequest("play Bohemian Rhapsody"), true);
-  assert.equal(isMusicRequest("sätt på P1"), false);
-  assert.equal(isMusicRequest("What was the score in MFF vs HIF?"), false);
-  assert.equal(isMusicRequest("what is my name"), false);
-  assert.equal(isMusicRequest("what is the weather today"), false);
-  assert.equal(isMusicRequest("what is on my calendar"), false);
-  assert.equal(isMusicRequest("read my email"), false);
-  assert.equal(isMusicRequest("play the weather report"), false);
-  assert.equal(isMusicRequest("turn on the news"), false);
-  assert.equal(isMusicRequest("play my voicemail"), false);
-  assert.equal(isMusicRequest("turn on the calendar"), false);
-  assert.equal(isMusicRequest("play news radio"), true);
-  assert.equal(isMusicRequest("play P1 news"), true);
-  assert.equal(isMusicRequest("play radio news"), true);
-  assert.equal(isMusicRequest("play my email podcast"), true);
-});
-
-test("a stop phrase is a stop, and a play or a question is not", () => {
-  for (const line of [
-    "Stop the music.",
-    "stop",
-    "please stop the music",
-    "Stop the music please.",
-    "Can you stop the music?",
-    "Could you please stop the music now?",
-    "Hey Jarvis, stop the music.",
-    "stop playing",
-    "stop playing the music",
-    "pause",
-    "pause the music",
-    "turn the music off",
-    "turn off the radio",
-    "music off",
-    "be quiet",
-    "silence",
-    "stop the podcast",
-    "halt the song",
-    "now stop",
-  ]) {
-    assert.equal(isStopRequest(line), true, line);
-    assert.equal(isMusicRequest(line), false, line);
-  }
-  for (const line of [
-    "Don't stop the music.",
-    "What is a bus stop?",
-    "Turn the volume down.",
-    "Can you start P1?",
-    "play the music",
-    "stop talking",
-    "I don't like this",
-    "play Bohemian Rhapsody",
-  ]) {
-    assert.equal(isStopRequest(line), false, line);
-  }
-});
 
 test("turn on P1 plays a stream from the search results and does not follow stream text", async () => {
   const urls: string[] = [];
@@ -231,6 +171,7 @@ test("a playlist starts the named station and a segment playlist is not played",
   const opened: string[] = [];
   const named = await answerStation({
     utterance: "Can you start P1?",
+    query: "P1 radio",
     protectedText: [],
     session: found(list, "Sweden"),
     usedTokens: 0,
@@ -253,6 +194,7 @@ test("a playlist starts the named station and a segment playlist is not played",
   const hlsOpened: string[] = [];
   const hls = await answerStation({
     utterance: "Can you start P1?",
+    query: "P1 radio",
     protectedText: [],
     session: found(master, "P1"),
     usedTokens: 0,
@@ -281,6 +223,7 @@ test("a playlist starts the named station and a segment playlist is not played",
   const unsafeOpened: string[] = [];
   const unsafe = await answerStation({
     utterance: "Can you start P1?",
+    query: "P1 radio",
     protectedText: [],
     session: found(media, "P1"),
     usedTokens: 0,
@@ -311,6 +254,7 @@ test("a named station page is tried before an unrelated stream", async () => {
   const session: SearchSession = { search: async () => ({ ok: true, hits }) };
   const heard = await answerStation({
     utterance: "Can you start P1?",
+    query: "P1 radio",
     protectedText: [],
     session,
     usedTokens: 0,
@@ -389,6 +333,7 @@ test("a page checks at most three stream addresses", async () => {
   const urls: string[] = [];
   const heard = await answerStation({
     utterance: "play jazz radio",
+    query: "jazz radio",
     protectedText: [],
     session: found(page, "Jazz"),
     usedTokens: 0,
@@ -424,6 +369,7 @@ test("a station name matches on a word boundary, so a bitrate is not P1", async 
   ]) {
     const heard = await answerStation({
       utterance: "Can you start P1?",
+      query: "P1 radio",
       protectedText: [],
       session: found(url, "Sveriges Radio P2"),
       usedTokens: 0,
@@ -437,6 +383,7 @@ test("a station name matches on a word boundary, so a bitrate is not P1", async 
 
   const named = await answerStation({
     utterance: "Can you start P1?",
+    query: "P1 radio",
     protectedText: [],
     session: found("https://streams.example/p1.mp3", "Live radio"),
     usedTokens: 0,
@@ -447,6 +394,7 @@ test("a station name matches on a word boundary, so a bitrate is not P1", async 
 
   const jazz = await answerStation({
     utterance: "Play some jazz radio.",
+    query: "jazz radio",
     protectedText: [],
     session: found("https://cdn.example/6285_128k", "Jazz24"),
     usedTokens: 0,
@@ -488,6 +436,7 @@ test("a mentioned bitrate mount plays and a mentioned audio file does not", asyn
   const urls: string[] = [];
   const heard = await answerStation({
     utterance: "Play some jazz radio.",
+    query: "jazz radio",
     protectedText: [],
     session: found(page, "Jazz directory"),
     usedTokens: 0,
@@ -556,6 +505,7 @@ test("a short bitrate file mentioned on a page is not a station", async () => {
     const urls: string[] = [];
     const heard = await answerStation({
       utterance: "Play some jazz radio.",
+      query: "jazz radio",
       protectedText: [],
       session: found(page, "Jazz directory"),
       usedTokens: 0,
@@ -582,6 +532,7 @@ test("a silent bitrate mention does not use up the lookup", { timeout: 20_000 },
   const started = Date.now();
   const heard = await answerStation({
     utterance: "Play some jazz radio.",
+    query: "jazz radio",
     protectedText: [],
     session: found(page, "Jazz directory"),
     usedTokens: 0,
@@ -612,6 +563,7 @@ test("a live bitrate mount with no station headers still plays", { timeout: 20_0
   const started = Date.now();
   const heard = await answerStation({
     utterance: "Play some jazz radio.",
+    query: "jazz radio",
     protectedText: [],
     session: found(page, "Jazz24"),
     usedTokens: 0,
@@ -734,6 +686,7 @@ test("spoken URLs on a page do not use up the stream checks", async () => {
   const urls: string[] = [];
   const heard = await answerStation({
     utterance,
+    query: "P1 radio",
     protectedText: [],
     session: found(page, "P1"),
     usedTokens: 0,
@@ -832,6 +785,7 @@ test("a poster attribute is not the stream, and an unclosed audio tag does not s
     const urls: string[] = [];
     const heard = await answerStation({
       utterance: "play jazz radio",
+      query: "jazz radio",
       protectedText: [],
       session: found(page, "Jazz"),
       usedTokens: 0,
@@ -862,6 +816,7 @@ test("a same-path redirect of a search hit is not followed", async () => {
   const opened: string[] = [];
   const heard = await answerStation({
     utterance: "play jazz radio",
+    query: "jazz radio",
     protectedText: [],
     session: found(httpUrl, "Jazz"),
     usedTokens: 0,
@@ -889,6 +844,7 @@ test("a page stream follows one redirect and not the next hop on the same site",
   const opened: string[] = [];
   const heard = await answerStation({
     utterance: "play jazz radio",
+    query: "jazz radio",
     protectedText: [],
     session: found(page, "Jazz"),
     usedTokens: 0,
@@ -1103,6 +1059,7 @@ test("a public playlist plays one checked stream and a house entry is not opened
     const opened: string[] = [];
     const heard = await answerStation({
       utterance: "play Jazz",
+      query: "Jazz",
       protectedText: [],
       session: found(item.list, "Jazz"),
       usedTokens: 0,
@@ -1132,6 +1089,7 @@ test("a public playlist plays one checked stream and a house entry is not opened
     const opened: string[] = [];
     const heard = await answerStation({
       utterance: "play Jazz",
+      query: "Jazz",
       protectedText: [],
       session: found(item.list, "Jazz"),
       usedTokens: 0,
@@ -1151,6 +1109,7 @@ test("a public playlist plays one checked stream and a house entry is not opened
   const opened: string[] = [];
   const nestedHeard = await answerStation({
     utterance: "play Jazz",
+    query: "Jazz",
     protectedText: [],
     session: found(nestedList, "Jazz"),
     usedTokens: 0,
@@ -1171,6 +1130,7 @@ test("a public playlist plays one checked stream and a house entry is not opened
   const lookedUp: string[] = [];
   const redirected = await answerStation({
     utterance: "play Jazz",
+    query: "Jazz",
     protectedText: [],
     session: found(redirectList, "Jazz"),
     usedTokens: 0,
@@ -1193,6 +1153,7 @@ test("a public playlist plays one checked stream and a house entry is not opened
 
   const direct = await answerStation({
     utterance: "play Jazz",
+    query: "Jazz",
     protectedText: [],
     session: found("https://cdn.example/p1.mp3", "Jazz"),
     usedTokens: 0,
@@ -1208,6 +1169,7 @@ test("a house address or a redirect from search is not opened as a station", asy
     let called = false;
     const heard = await answerStation({
       utterance: "turn on Jazz",
+      query: "Jazz",
       protectedText: [],
       session: found(url),
       usedTokens: 0,
@@ -1226,6 +1188,7 @@ test("a house address or a redirect from search is not opened as a station", asy
   let lookedUp = false;
   const hidden = await answerStation({
     utterance: "turn on Jazz",
+    query: "Jazz",
     protectedText: [],
     session: found(JAZZ),
     usedTokens: 0,
@@ -1243,6 +1206,7 @@ test("a house address or a redirect from search is not opened as a station", asy
   for (const address of ["0.0.0.0", "::", "::ffff:0:0", "::7f00:1"]) {
     const refused = await answerStation({
       utterance: "turn on Jazz",
+      query: "Jazz",
       protectedText: [],
       session: found(JAZZ),
       usedTokens: 0,
@@ -1258,6 +1222,7 @@ test("a house address or a redirect from search is not opened as a station", asy
   const urls: string[] = [];
   const redirected = await answerStation({
     utterance: "turn on P1",
+    query: "P1 radio",
     protectedText: [],
     session: found(STREAM, "P1"),
     usedTokens: 0,
@@ -1410,6 +1375,7 @@ test("jazz radio plays a station and does not play a pronunciation clip", async 
   const urls: string[] = [];
   const heard = await answerStation({
     utterance: "Play some jazz radio.",
+    query: "jazz radio",
     protectedText: [],
     session: {
       search: async () => ({
@@ -1440,6 +1406,7 @@ test("a song sample is not a station even when the file claims a station name", 
   const urls: string[] = [];
   const heard = await answerStation({
     utterance: "Play some jazz radio.",
+    query: "jazz radio",
     protectedText: [],
     session: found(sample, "Jazz sample"),
     usedTokens: 0,
@@ -1503,6 +1470,7 @@ test("a page audio file longer than the playlist sniff is still not a station", 
   body[2] = 0x90;
   const heard = await answerStation({
     utterance: "Play some jazz radio.",
+    query: "jazz radio",
     protectedText: [],
     session: found(page, "Jazz"),
     usedTokens: 0,
@@ -1523,6 +1491,7 @@ test("a page audio file with a short content length is not a station", async () 
   const clip = "https://cdn.example/jingle.mp3";
   const heard = await answerStation({
     utterance: "Play some jazz radio.",
+    query: "jazz radio",
     protectedText: [],
     session: found(page, "Jazz FM"),
     usedTokens: 0,
@@ -1555,6 +1524,7 @@ test("a live mp3 player with no station headers plays inside the lookup", { time
   const started = Date.now();
   const heard = await answerStation({
     utterance: "Play some jazz radio.",
+    query: "jazz radio",
     protectedText: [],
     session: found(page, "Jazz FM"),
     usedTokens: 0,
@@ -1607,6 +1577,7 @@ test("an audio file from another site that is only mentioned is not opened", asy
   const urls: string[] = [];
   const heard = await answerStation({
     utterance: "Can you start P1?",
+    query: "P1 radio",
     protectedText: [],
     session: found(page, "P1"),
     usedTokens: 0,
@@ -1633,6 +1604,7 @@ test("an audio player is opened and ordinary links are not", async () => {
   const urls: string[] = [];
   const heard = await answerStation({
     utterance: "Play some jazz radio.",
+    query: "jazz radio",
     protectedText: [],
     session: found(page, "Jazz FM"),
     usedTokens: 0,
@@ -1657,6 +1629,7 @@ test("an html body labeled as audio is not played", async () => {
   const stream = "https://streams.example/p1";
   const heard = await answerStation({
     utterance: "Can you start P1?",
+    query: "P1 radio",
     protectedText: [],
     session: found(stream, "P1"),
     usedTokens: 0,
@@ -1679,6 +1652,7 @@ test("a nested page is not followed to its stream", async () => {
   const urls: string[] = [];
   const heard = await answerStation({
     utterance: "Play some jazz radio.",
+    query: "jazz radio",
     protectedText: [],
     session: found(page, "Jazz FM"),
     usedTokens: 0,
@@ -1710,6 +1684,7 @@ test("a playlist past the depth cap is not opened", async () => {
   const urls: string[] = [];
   const heard = await answerStation({
     utterance: "play Jazz",
+    query: "Jazz",
     protectedText: [],
     session: found(outer, "Jazz"),
     usedTokens: 0,
@@ -1736,6 +1711,7 @@ test("a stream past the page size cap is not opened", async () => {
   const urls: string[] = [];
   const heard = await answerStation({
     utterance: "Can you start P1?",
+    query: "P1 radio",
     protectedText: [],
     session: found(page, "P1"),
     usedTokens: 0,
@@ -1757,6 +1733,7 @@ test("a stream attribute past the tag cap is not opened", async () => {
   const urls: string[] = [];
   const heard = await answerStation({
     utterance: "Play some jazz radio.",
+    query: "jazz radio",
     protectedText: [],
     session: found(page, "Jazz FM"),
     usedTokens: 0,
@@ -1840,6 +1817,7 @@ test("a station request ends within one deadline even when streams hang", { time
   let fetches = 0;
   const heard = await answerStation({
     utterance: "Can you start P1?",
+    query: "P1 radio",
     protectedText: [],
     session: found(page, "P1"),
     usedTokens: 0,

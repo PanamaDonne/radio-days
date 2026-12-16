@@ -1,4 +1,4 @@
-import { bareTitle, catalogAskLine, decadeBounds, type Heard } from "./heard.ts";
+import { bareTitle, decadeBounds, type Heard } from "./heard.ts";
 import { EN } from "./messages.ts";
 import { noteRequestedPlay, type MusicLog, type MusicSubject } from "./music/log.ts";
 import { isHostileText, isInstructionText, textContainsSecret } from "./music/plain-text.ts";
@@ -211,9 +211,13 @@ async function playSpotify(context: PlaybackContext): Promise<PlaybackOutcome> {
   if (blocked !== null) return blocked;
   const found = await context.session.search(catalogQuery);
   if (!found.ok) return { ok: false, text: searchFailureText(found.reason) };
-  const choice = chooseSpotifyLink(found.hits, catalogAskLine(heard), context.utterance, ask);
+  const choice = chooseSpotifyLink(found.hits, ask, context.utterance);
   if (choice === null) return { ok: false, text: found.hits.length === 0 ? EN.webSearchEmpty : EN.spotifyNotFound };
   return startSpotify(app, choice, secrets);
+}
+
+function namedAsk(kind: CatalogAsk["kind"], title: string, artist: string): CatalogAsk {
+  return { kind, title, artist, decade: null, edition: new Set() };
 }
 
 function catalogAsk(heard: Heard): CatalogAsk {
@@ -264,8 +268,7 @@ async function resolveBestAlbum(
   if (html === null) return null;
   const picked = pickRankedAlbum(readRankedAlbums(html), album.artist, album.decade, secrets);
   if (picked === null) return null;
-  const asked = `Play ${picked.title} album by ${picked.artist}`;
-  return searchCatalog(context, spotifyIdQuery("album", picked.title, picked.artist), asked, secrets);
+  return searchCatalog(context, spotifyIdQuery("album", picked.title, picked.artist), namedAsk("album", picked.title, picked.artist), secrets);
 }
 
 async function artistChartFor(
@@ -358,19 +361,19 @@ async function resolveAlbumForSong(
   const cited = albumCitedBySong(found.hits);
   if (cited === null) return null;
   const artist = cited.artist.length > 0 ? cited.artist : request.artist;
-  return searchCatalog(context, spotifyIdQuery("album", cited.title, artist), `Play ${cited.title} album by ${artist}`, secrets);
+  return searchCatalog(context, spotifyIdQuery("album", cited.title, artist), namedAsk("album", cited.title, artist), secrets);
 }
 
 async function searchCatalog(
   context: PlaybackContext,
   query: string,
-  asked: string,
+  ask: CatalogAsk,
   secrets: readonly string[],
 ): Promise<SpotifyChoice | null> {
   if (textContainsSecret(query, secrets) || isHostileText(query) || isInstructionText(query)) return null;
   const found = await context.session.search(query);
   if (!found.ok) return null;
-  return chooseSpotifyLink(found.hits, asked, context.utterance);
+  return chooseSpotifyLink(found.hits, ask, context.utterance);
 }
 
 async function resolveSong(
@@ -385,7 +388,7 @@ async function resolveSong(
   const winner = await winningSong(context, hits, contestYear(query));
   if (winner === null) return null;
   const follow = spotifyIdQuery("track", winner.title, winner.artist);
-  return searchCatalog(context, follow, `Play ${winner.title} song by ${winner.artist}`, secrets);
+  return searchCatalog(context, follow, namedAsk("track", winner.title, winner.artist), secrets);
 }
 
 async function winningSong(
@@ -512,7 +515,6 @@ async function playWebRadio(context: PlaybackContext): Promise<PlaybackOutcome> 
   const taste = tasteRequest(context.heard);
   if (context.taste !== undefined && context.taste !== null && taste !== null) {
     const picked = await pickTasteStation({
-      utterance: context.utterance,
       request: taste,
       profile: context.taste,
       log: context.musicLog ?? null,
