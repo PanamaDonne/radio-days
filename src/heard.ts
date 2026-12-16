@@ -197,21 +197,6 @@ export function bareTitle(value: string): string {
   return title;
 }
 
-export function catalogAskLine(heard: Heard): string {
-  const edition = heard.edition.length > 0 ? ` ${heard.edition}` : "";
-  const decade = heard.decade.length > 0 ? ` ${heard.decade}` : "";
-  const title = bareTitle(heard.title);
-  if (heard.action === "track") {
-    if (title.length > 0 && heard.artist.length > 0) return `Play ${title} song by ${heard.artist}${edition}`;
-    if (title.length > 0) return `Play ${title} song${edition}`;
-    return `Play song${edition}`;
-  }
-  if (title.length > 0 && heard.artist.length > 0) return `Play ${title} album by ${heard.artist}${edition}`;
-  if (heard.artist.length > 0) return `Play a${decade} album by ${heard.artist}${edition}`;
-  if (title.length > 0) return `Play ${title} album${edition}`;
-  return `Play album${edition}`;
-}
-
 function jsonBody(text: string): string {
   const trimmed = text.trim();
   const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);

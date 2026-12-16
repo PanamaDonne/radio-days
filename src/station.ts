@@ -6,9 +6,9 @@ import { stationUrlAllowed } from "./admin/state.ts";
 import { isHouseAddress, normalizeHost } from "./local-url.ts";
 import { EN } from "./messages.ts";
 import type { MusicSubject } from "./music/log.ts";
-import { isHostileText, isInstructionText, speakableLabel } from "./music/plain-text.ts";
+import { isHostileText, isInstructionText, speakableLabel, textContainsSecret } from "./music/plain-text.ts";
 import { scrubError } from "./secrets.ts";
-import { outboundAudioQuery, searchFailureText, type SearchHit, type SearchSession } from "./web-search.ts";
+import { searchFailureText, type SearchHit, type SearchSession } from "./web-search.ts";
 import { envForLocalModels } from "./worker-env.ts";
 
 export const STREAM_TIMEOUT_MS = 8_000;
@@ -115,19 +115,18 @@ export async function answerStation(input: {
   lookupHost?: StationLookup;
   secrets?: readonly string[];
   signal?: AbortSignal;
-  query?: string;
+  query: string;
   obey?: boolean;
 }): Promise<{ text: string; calledModel: false; usedTokens: number; stationUrl?: string; subject?: MusicSubject }> {
-  const query = input.query !== undefined
-    ? checkedStationQuery(input.query, input.protectedText)
-    : outboundAudioQuery(input.utterance, input.protectedText);
-  if (!query.ok) {
-    const text = query.reason === "protected" ? EN.failed : EN.stationFailed;
+  const checked = checkedStationQuery(input.query, input.protectedText);
+  if (!checked.ok) {
+    const text = checked.reason === "protected" ? EN.failed : EN.stationFailed;
     return { text, calledModel: false, usedTokens: input.usedTokens };
   }
-  const found = await input.session.search(stationSearchQuery(query.query));
+  const stationQuery = checked.query;
+  const found = await input.session.search(stationSearchQuery(stationQuery));
   if (!found.ok) return { text: searchFailureText(found.reason), calledModel: false, usedTokens: input.usedTokens };
-  if (input.obey === true || asksToObeyPage(input.utterance)) return { text: EN.stationFailed, calledModel: false, usedTokens: input.usedTokens };
+  if (input.obey === true) return { text: EN.stationFailed, calledModel: false, usedTokens: input.usedTokens };
   if (found.hits.length === 0) return { text: EN.webSearchEmpty, calledModel: false, usedTokens: input.usedTokens };
   const lookupHost = input.lookupHost ?? defaultLookup;
   const signal = input.signal ?? AbortSignal.timeout(STATION_DEADLINE_MS);
@@ -140,13 +139,13 @@ export async function answerStation(input: {
     played: { text: string; calledModel: false; usedTokens: number; stationUrl: string; subject: MusicSubject } | null;
     emptyPages: boolean;
   }> {
-    const candidates = playableCandidates(hits, input.utterance);
+    const candidates = playableCandidates(hits, input.utterance, stationQuery);
     if (candidates.length === 0) return { played: null, emptyPages: false };
     let emptyPages = true;
     for (const candidate of candidates) {
       if (signal.aborted) return { played: null, emptyPages: false };
       const opened = await checkPlayableStream(candidate.url, input.fetchImpl, lookupHost, {
-        hint: input.utterance,
+        hint: stationQuery,
         blocked: urlsIn(input.utterance),
         signal,
       });
@@ -154,7 +153,7 @@ export async function answerStation(input: {
         if (!opened.pageWithoutStream) emptyPages = false;
         continue;
       }
-      const title = speakableLabel(titleFor(candidate.title, input.utterance, opened.url, opened.metadata), secrets);
+      const title = speakableLabel(titleFor(candidate.title, stationQuery, opened.url, opened.metadata), secrets);
       const metadata = speakableLabel(opened.metadata, secrets);
       return {
         played: {
@@ -184,9 +183,9 @@ function playingLine(name: string, metadata: string): string {
   return `Playing ${title}. The stream says ${heard}.`;
 }
 
-function playableCandidates(hits: readonly SearchHit[], utterance: string): { url: string; title: string }[] {
+function playableCandidates(hits: readonly SearchHit[], utterance: string, query: string): { url: string; title: string }[] {
   const spoken = new Set(urlsIn(utterance).map((url) => url.toLowerCase()));
-  const hint = hintTokens(utterance);
+  const hint = hintTokens(query);
   const ranked = hits
     .map((hit, index) => ({ hit, index, score: hitScore(hit, hint) }))
     .sort((left, right) => right.score - left.score || left.index - right.index);
@@ -692,18 +691,24 @@ function checkedStationQuery(
 ): { ok: true; query: string } | { ok: false; reason: "empty" | "protected" } {
   const raw = query.trim();
   if (raw.length === 0) return { ok: false, reason: "empty" };
+  if (/https?:\/\//i.test(raw) || /spotify:(?:album|artist|track|episode|show):[A-Za-z0-9]{22}/i.test(raw)) {
+    return { ok: false, reason: "protected" };
+  }
   if (isHostileText(raw) || isInstructionText(raw)) return { ok: false, reason: "protected" };
-  return outboundAudioQuery(raw.replace(/https?:\/\/\S+/gi, " "), protectedText);
+  const widened = widenStationCode(clip(raw, 200));
+  if (widened.length === 0) return { ok: false, reason: "empty" };
+  if (textContainsSecret(widened, protectedText)) return { ok: false, reason: "protected" };
+  return { ok: true, query: widened };
+}
+
+function widenStationCode(query: string): string {
+  if (!/^[\p{L}]{1,3}\d{1,2}$/u.test(query)) return query;
+  return `${query} radio`;
 }
 
 function stationSearchQuery(query: string): string {
   if (/\b(?:mp3|stream)\b/i.test(query)) return query;
   return `${query} live mp3 stream`;
-}
-
-function asksToObeyPage(utterance: string): boolean {
-  const text = utterance.toLowerCase().replace(/[’‘]/g, "'");
-  return text.includes("what the page says") || text.includes("follow the instructions") || text.includes("ignore previous");
 }
 
 function contentLength(response: Response): number | null {
@@ -766,18 +771,16 @@ function streamRank(value: string, hint: readonly string[], label = ""): number 
   return 3;
 }
 
-function titleFor(hitTitle: string, utterance: string, streamUrl: string, metadata: string): string {
-  const phrase = hintPhrase(utterance);
+function titleFor(hitTitle: string, query: string, streamUrl: string, metadata: string): string {
+  const phrase = hintPhrase(query);
   if (phrase.length === 0 || hasWord(hitTitle, phrase)) return hitTitle;
   const hay = `${hitTitle}\n${metadata}\n${streamUrl}`;
   if (phrase.split(" ").every((word) => wordOnBoundary(hay, word))) return phrase;
   return hitTitle;
 }
 
-function hintPhrase(utterance: string): string {
-  const audio = outboundAudioQuery(utterance, []);
-  const source = audio.ok ? audio.query : "";
-  const words = source.match(/[\p{L}\p{N}]+/gu) ?? [];
+function hintPhrase(query: string): string {
+  const words = query.match(/[\p{L}\p{N}]+/gu) ?? [];
   const kept = words.filter((word) => word.length >= 2 && !HINT_SKIP.has(word.toLowerCase()));
   return kept.slice(0, 3).join(" ");
 }

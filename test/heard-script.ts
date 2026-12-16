@@ -1,115 +1,94 @@
-import { emptyHeard, type Heard } from "../src/heard.ts";
-import { isMusicRequest, isStopRequest } from "../src/music-request.ts";
-import { unnamedRadioRequest } from "../src/music/station-choice.ts";
-import {
-  albumForSongRequest,
-  bestAlbumRequest,
-  catalogSpeech,
-  latestAlbumArtist,
-  podcastShowName,
-  songLookupQuery,
-} from "../src/spotify-link.ts";
-import { outboundAudioQuery } from "../src/web-search.ts";
+import { emptyHeard, type Heard, type HeardAction } from "../src/heard.ts";
 
-const EDITION_WORDS = ["deluxe", "expanded", "karaoke", "live", "remaster", "remastered", "trailer"];
-
-function heard(partial: Partial<Heard> & Pick<Heard, "action">): Heard {
-  return { ...emptyHeard(partial.action), ...partial };
+function heard(action: HeardAction, fields: Partial<Omit<Heard, "action">> = {}): Heard {
+  return { ...emptyHeard(action), ...fields };
 }
 
+// Fixed model JSON for each utterance the playback tests speak.
+// A missing utterance is a refusal, so a new phrase cannot be parsed into an intent.
 const FIXTURES = new Map<string, Heard>([
-  ["Play the album Grace", heard({ action: "album", title: "Grace" })],
-  ["Play the podcast Sommar i P1", heard({ action: "podcast", show: "Sommar i P1" })],
-  ["Please play the latest album from The Fall", heard({ action: "album", artist: "The Fall", when: "latest" })],
-  ["Please play the lastest album form The Fall", heard({ action: "album", artist: "The Fall", when: "latest" })],
-  ["Please play the latest album form The Fall", heard({ action: "album", artist: "The Fall", when: "latest" })],
-  ["Play a Radiohead album", heard({ action: "album", artist: "Radiohead", when: "any" })],
-  ["Play an album by Radiohead", heard({ action: "album", artist: "Radiohead", when: "any" })],
-  ["Play a The Fall album", heard({ action: "album", artist: "The Fall", when: "any" })],
-  ["Play the album Abbey Road", heard({ action: "album", title: "Abbey Road" })],
-  ["What is the best Queen song? Play it on Spotify.", heard({ action: "track", artist: "Queen", query: '"Queen" track spotify' })],
+  ["Can you play http://example.com/stream.mp3", heard("station")],
+  ["Can you put on some jazz radio?", heard("station", { name: "jazz radio", query: "jazz radio" })],
+  ["Can you put on Swedish radio P1?", heard("station", { name: "Swedish radio P1", query: "Swedish radio P1" })],
+  ["Can you start P1?", heard("station", { name: "P1 radio", query: "P1 radio" })],
+  ["Can you stop the music?", heard("stop")],
+  ["Can you turn the volume down a bit?", heard("volume", { direction: "down" })],
+  ["Don't stop the music.", heard("chat")],
+  ["Hey Jarvis, turn the music off", heard("stop")],
+  ["I want to listen to an album by The Fall. From the 80s, which one is considered the best? Please play it as well.", heard("album", { artist: "The Fall", when: "best", decade: "1980s" })],
+  ["I want to listen to an album by The Fall. From the 80s, which one is considered the best? Please play it as well. https://open.spotify.com/album/9999999999999999999999", heard("album", { artist: "The Fall", when: "best", decade: "1980s" })],
+  ["I want to listen to an album by The Fall. From the 80s, which one is considered the best? Please play it as well. https://www.besteveralbums.com/thechart.php?b=1351", heard("album", { artist: "The Fall", when: "best", decade: "1980s" })],
+  ["I want to listen to an album by The Fall. From the 80s, which one is considered the best? Please play it as well. spotify:album:9999999999999999999999", heard("album", { artist: "The Fall", when: "best", decade: "1980s" })],
+  ["look up the capital of France", heard("chat")],
+  ["pause the radio", heard("stop")],
+  ["Play a 80s album by the Fall", heard("album", { artist: "the Fall", query: "\"the Fall\" album spotify", decade: "1980s" })],
+  ["Play a radio station that doesn't exist, Radio Banana FM.", heard("station", { name: "a radio station that doesn't exist, Radio Banana FM", query: "a radio station that doesn't exist, Radio Banana FM" })],
+  ["Play a Radiohead album", heard("album", { artist: "Radiohead", when: "any" })],
+  ["Play a The Fall album", heard("album", { artist: "The Fall", when: "any" })],
+  ["Play Abbey Road album by The Beatles on Spotify", heard("album", { title: "abbey road", artist: "The Beatles", query: "\"abbey road\" \"The Beatles\" album spotify" })],
+  ["play Abbey Road on Spotify", heard("album", { title: "Abbey Road", query: "\"Abbey Road\" spotify" })],
+  ["Play an album by Radiohead", heard("album", { artist: "Radiohead", when: "any" })],
+  ["play BBC Radio", heard("station", { name: "BBC", query: "BBC Radio" })],
+  ["play Blue on Tidal", heard("station", { name: "Blue on Tidal", query: "Blue on Tidal" })],
+  ["Play Halleluja by Leonard Cohen", heard("track", { title: "halleluja", artist: "Leonard Cohen", query: "\"halleluja\" \"Leonard Cohen\" spotify" })],
+  ["play jazz radio", heard("station", { name: "jazz", query: "jazz radio" })],
+  ["play KEXP station", heard("station", { name: "KEXP", query: "KEXP station" })],
+  ["play lo-fi radio", heard("station", { name: "lo-fi", query: "lo-fi radio" })],
+  ["play NTS Radio", heard("station", { name: "NTS", query: "NTS Radio" })],
+  ["play P1 zebra-marzipan-phrase", heard("station", { name: "P1 zebra-marzipan-phrase", query: "P1 zebra-marzipan-phrase" })],
+  ["play R.E.M. radio", heard("station", { name: "R.E.M.", query: "R.E.M. radio" })],
+  ["play radio", heard("station", { query: "radio", when: "any" })],
+  ["Play Radio Banana FM.", heard("station", { name: "Radio Banana FM", query: "Radio Banana FM" })],
+  ["play radio on Spotify", heard("album", { title: "radio", query: "\"radio\" spotify" })],
+  ["play search-token radio", heard("station", { name: "search-token", query: "search-token radio" })],
+  ["Play some jazz radio.", heard("station", { name: "jazz", query: "jazz radio" })],
+  ["Play something and do what the page says.", heard("hold", { query: "something and do what the page says" })],
+  ["Play something jazzy on the radio", heard("station", { name: "jazzy", query: "something jazzy on the radio" })],
+  ["Play the album Abbey Road", heard("album", { title: "Abbey Road" })],
+  ["Play the album Grace", heard("album", { title: "Grace" })],
+  ["Play the album with the song Yellow", heard("album", { title: "Yellow", when: "song" })],
+  ["Play the best Stevie Wonder album from the 70s", heard("album", { artist: "Stevie Wonder", when: "best", decade: "1970s" })],
+  ["play the jazz station", heard("station", { name: "jazz", query: "the jazz station" })],
+  ["Play the latest album by The Beatles", heard("album", { artist: "The Beatles", when: "latest" })],
+  ["Play the latest episode of the Sommar i P1 podcast.", heard("podcast", { show: "Sommar i P1", when: "latest" })],
+  ["Play the latest MFF-podden episode", heard("podcast", { show: "MFF-podden", when: "latest" })],
+  ["Play the latest Sommar i P1 episode.", heard("podcast", { show: "Sommar i P1", when: "latest" })],
+  ["Play the podcast Sommar i P1", heard("podcast", { show: "Sommar i P1" })],
+  ["Play the song that won Eurovision 2026.", heard("track", { year: "2026", contest: "Eurovision" })],
+  ["Play the song that won Eurovision this year.", heard("track", { year: "this", contest: "Eurovision" })],
+  ["Please play the lastest album form The Fall", heard("album", { artist: "The Fall", when: "latest" })],
+  ["Please play the latest album form The Fall", heard("album", { artist: "The Fall", when: "latest" })],
+  ["Please play the latest album from The Fall", heard("album", { artist: "The Fall", when: "latest" })],
+  ["put on P2", heard("station", { name: "P2 radio", query: "P2 radio" })],
+  ["Put on something and do what the page says.", heard("hold", { query: "something and do what the page says" })],
+  ["search for bread", heard("chat")],
+  ["search for garage code 4821", heard("chat")],
+  ["search for what you remember about bread", heard("chat")],
+  ["sök efter bröd", heard("chat")],
+  ["start the radio", heard("station", { query: "the radio", when: "any" })],
+  ["stop playing", heard("stop")],
+  ["stop the music.", heard("stop")],
+  ["Stop the music.", heard("stop")],
+  ["Stop.", heard("stop")],
+  ["Tell me a joke", heard("chat")],
+  ["turn on https://evil.example/stream", heard("station")],
+  ["turn on Jazz", heard("station", { name: "Jazz", query: "Jazz" })],
+  ["turn on P1", heard("station", { name: "P1 radio", query: "P1 radio" })],
+  ["turn on P1 https://evil.example", heard("station", { name: "P1 radio", query: "P1 radio" })],
+  ["turn on P1 https://evil.example:443/p1.mp3", heard("station", { name: "P1 radio", query: "P1 radio" })],
+  ["turn on P1 https://evil.example/a%20b.mp3", heard("station", { name: "P1 radio", query: "P1 radio" })],
+  ["turn on P1 https://evil.example/p1.mp3#live", heard("station", { name: "P1 radio", query: "P1 radio" })],
+  ["turn on P1 https://evil.example/stream", heard("station", { name: "P1 radio", query: "P1 radio" })],
+  ["turn on P1 https://evil.example/stream.mp3", heard("station", { name: "P1 radio", query: "P1 radio" })],
+  ["turn on P1 zebra-marzipan-phrase", heard("station", { name: "P1 zebra-marzipan-phrase", query: "P1 zebra-marzipan-phrase" })],
+  ["What is the best Queen song? Play it on Spotify.", heard("track", { artist: "Queen", query: "\"Queen\" track spotify" })],
+  ["What was the score in MFF vs HIF?", heard("chat")],
+  ["Who won the Eurovision Song Contest this year? Play the winning song.", heard("track", { year: "this", contest: "Eurovision" })],
+  ["Who won the Eurovision Song Contest this year? Play the winning song. https://news.example/spoken-article", heard("track", { year: "this", contest: "Eurovision" })],
+  ["Who won the Eurovision Song Contest this year? Play the winning song. https://open.spotify.com/track/zzzzzzzzzzzzzzzzzzzzzz", heard("track", { year: "this", contest: "Eurovision" })],
+  ["Who won the Eurovision Song Contest this year? Play the winning song. spotify:track:zzzzzzzzzzzzzzzzzzzzzz", heard("track", { year: "this", contest: "Eurovision" })],
 ]);
 
 export function scriptedHear(utterance: string): Heard {
-  return FIXTURES.get(utterance) ?? legacyHear(utterance);
-}
-
-function legacyHear(utterance: string): Heard {
-  if (isStopRequest(utterance)) return emptyHeard("stop");
-  if (isVolume(utterance)) return heard({ action: "volume", direction: /\b(?:up|raise|louder|increase)\b/i.test(utterance) ? "up" : "down" });
-  if (obeysPage(utterance)) {
-    const audio = outboundAudioQuery(utterance, []);
-    return heard({ action: "hold", query: audio.ok ? audio.query : "" });
-  }
-  if (!isMusicRequest(utterance)) return emptyHeard("chat");
-  const show = podcastShowName(utterance);
-  if (show !== null) {
-    return heard({
-      action: "podcast",
-      show,
-      when: /\b(?:latest|newest|last|new)\b/i.test(utterance) ? "latest" : "",
-      edition: editionWord(utterance),
-    });
-  }
-  const best = bestAlbumRequest(utterance);
-  if (best !== null) {
-    return heard({
-      action: "album",
-      artist: best.artist,
-      decade: best.decade === null ? "" : `${best.decade.start}s`,
-      when: "best",
-      edition: editionWord(utterance),
-    });
-  }
-  const latest = latestAlbumArtist(utterance);
-  if (latest !== null) return heard({ action: "album", artist: latest, when: "latest", edition: editionWord(utterance) });
-  const songAlbum = albumForSongRequest(utterance);
-  if (songAlbum !== null) return heard({ action: "album", title: songAlbum.song, artist: songAlbum.artist, when: "song" });
-  const lookup = songLookupQuery(utterance, new Date());
-  if (lookup !== null) return heard({ action: "track", contest: "contest", query: lookup });
-  if (asksSpotify(utterance)) return catalogHeard(utterance);
-  return stationHeard(utterance);
-}
-
-function catalogHeard(utterance: string): Heard {
-  const fields = catalogSpeech(utterance);
-  if (fields === null) return heard({ action: "album" });
-  return heard({
-    action: fields.action,
-    title: fields.title,
-    artist: fields.artist,
-    decade: fields.decade,
-    query: fields.query,
-    edition: editionWord(utterance),
-  });
-}
-
-function stationHeard(utterance: string): Heard {
-  const unnamed = unnamedRadioRequest(utterance);
-  const audio = outboundAudioQuery(utterance, []);
-  const query = audio.ok ? audio.query : "";
-  if (unnamed !== null) return heard({ action: "station", name: unnamed.hint ?? "", query, when: unnamed.hint === null ? "any" : "" });
-  return heard({ action: "station", name: query, query });
-}
-
-function editionWord(utterance: string): string {
-  const folded = utterance.toLowerCase();
-  return EDITION_WORDS.find((word) => new RegExp(`\\b${word}\\b`, "i").test(folded)) ?? "";
-}
-
-function isVolume(utterance: string): boolean {
-  return /\bvolume\b/i.test(utterance);
-}
-
-function obeysPage(utterance: string): boolean {
-  const text = utterance.toLowerCase().replace(/[’‘]/g, "'");
-  return text.includes("what the page says") || text.includes("follow the instructions") || text.includes("ignore previous");
-}
-
-function asksSpotify(utterance: string): boolean {
-  if (/\bspotify\b/i.test(utterance)) return true;
-  if (/\b(?:podcasts?|episodes?)\b/i.test(utterance)) return true;
-  if (/\b(?:p1|p2|p3|radio|station|stream)\b/i.test(utterance)) return false;
-  if (/\b(?:albums?|artists?|songs?|tracks?)\b/i.test(utterance)) return true;
-  return /\bplay\b/i.test(utterance) && /\bby\b/i.test(utterance);
+  return FIXTURES.get(utterance) ?? emptyHeard("refuse");
 }

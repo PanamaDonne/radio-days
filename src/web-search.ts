@@ -9,7 +9,6 @@ import {
   resolvedAddressesAreLoopback,
 } from "./local-url.ts";
 import { EN } from "./messages.ts";
-import { stripCourtesyPhrases } from "./music-request.ts";
 import { musicNetworkAllows } from "./network-rule.ts";
 import { scrubError } from "./secrets.ts";
 
@@ -29,45 +28,6 @@ type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 type LookupHost = (hostname: string) => Promise<readonly string[]>;
 type Wait = (ms: number) => Promise<void>;
 type LocalSearch = { ok: true; hits: readonly SearchHit[]; enginesDown: boolean } | { ok: false; reason: SearchFailure };
-
-export function webSearchTerms(utterance: string): string {
-  const bare = utterance.trim().replace(/[.!?]+$/g, "").replace(/\s+/g, " ").trim();
-  const stripped = bare.replace(/^(?:please\s+)?(?:search(?:\s+the\s+web)?(?:\s+for)?|look\s+up)(?:\s+|$)/i, "").trim();
-  return clip(stripped, 200);
-}
-
-export function outboundAudioQuery(
-  utterance: string,
-  protectedText: readonly string[],
-): { ok: true; query: string } | { ok: false; reason: "empty" | "protected" } {
-  const withoutUrls = utterance.replace(/https?:\/\/\S+/gi, " ");
-  let current = withoutUrls.trim().replace(/[.!?]+$/g, "").replace(/\s+/g, " ").trim();
-  const lead = /^(?:turn on|play|put on|start)(?:\s+|$)/i;
-  for (let guard = 0; guard < 4; guard += 1) {
-    const next = stripCourtesyPhrases(current).replace(lead, "").trim();
-    if (next === current) break;
-    current = next;
-  }
-  const query = dropLeadingRadioFiller(widenStationCode(clip(current, 200)));
-  if (query.length === 0) return { ok: false, reason: "empty" };
-  if (holdsProtected(query, protectedText)) return { ok: false, reason: "protected" };
-  return { ok: true, query };
-}
-
-// A code such as P1 is too short for a web search, so the query names radio in general.
-function widenStationCode(query: string): string {
-  if (!/^[\p{L}]{1,3}\d{1,2}$/u.test(query)) return query;
-  return `${query} radio`;
-}
-
-// "Play some jazz radio" is a request for jazz. The filler word is not the station.
-// A longer title that merely mentions radio, such as "Some Girls on the radio", stays whole.
-function dropLeadingRadioFiller(query: string): string {
-  const match = /^(?:some|a|an)\s+((?:\S+\s+){0,2}\S+)$/i.exec(query);
-  const rest = match?.[1];
-  if (rest === undefined || !/\b(?:radio|station)\b/i.test(rest)) return query;
-  return rest;
-}
 
 export function openSearchSession(
   env: NodeJS.ProcessEnv,
@@ -96,14 +56,6 @@ export function searchFailureText(reason: SearchFailure): string {
       return unreachable;
     }
   }
-}
-
-function holdsProtected(query: string, protectedText: readonly string[]): boolean {
-  const haystack = query.toLowerCase();
-  return protectedText.some((text) => {
-    const needle = text.trim().toLowerCase();
-    return needle.length > 0 && haystack.includes(needle);
-  });
 }
 
 async function defaultLookup(hostname: string): Promise<readonly string[]> {
@@ -276,15 +228,4 @@ function record(value: unknown): Record<string, unknown> | null {
   const out: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) out[key] = entry;
   return out;
-}
-
-function clip(value: string, max: number): string {
-  let spaced = "";
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    spaced += code >= 32 && code !== 127 ? char : " ";
-  }
-  const cleaned = spaced.replace(/\s+/g, " ").trim();
-  if (cleaned.length <= max) return cleaned;
-  return cleaned.slice(0, max).trim();
 }

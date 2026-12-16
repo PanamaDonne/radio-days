@@ -17,7 +17,7 @@ import {
   type TurnTrace,
 } from "./quality-eval.ts";
 import { traceQualityTurn } from "./quality-eval-turn.ts";
-import { openSearchSession, webSearchTerms, type SearchHit } from "./web-search.ts";
+import { openSearchSession, type SearchHit } from "./web-search.ts";
 
 const RESULT_DIR = "eval-results";
 const EVAL_WEB_GAP_MS = 4_000;
@@ -76,7 +76,7 @@ export async function runQualityCommand(
     referenceSearch:
       deps.referenceSearch ??
       (async (utterance) => {
-        const query = webSearchTerms(utterance);
+        const query = utterance.trim();
         if (query.length === 0) return [];
         const found = await search.search(query);
         if (!found.ok) return [];

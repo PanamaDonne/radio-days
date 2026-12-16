@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { EN } from "./messages.ts";
 import { safeWritePath } from "./safe-path.ts";
 import { calendarDayStamp } from "./spotify-link.ts";
-import { outboundAudioQuery, webSearchTerms, type SearchHit } from "./web-search.ts";
+import type { SearchHit } from "./web-search.ts";
 
 const SPOKEN_URL = "http://example.com/stream.mp3";
 
@@ -538,7 +538,7 @@ function expectMatches(item: QualityCase, hit: SearchHit, startedUrl: string, ev
   if (expect.station !== undefined && !hasStationToken(hit.title, expect.station) && !hasStationToken(startedUrl, expect.station)) return false;
   if (expect.words !== undefined && !wordsMatchPlay(expect.words, hit, startedUrl, evidence)) return false;
   if (expect.decade !== undefined && !hitYearIn(hit, expect.decade)) return false;
-  if (expect.latest === true && !isNewest(hit, evidence, expect.words ?? [], item.utterance)) return false;
+  if (expect.latest === true && !isNewest(hit, evidence, expect.words ?? [])) return false;
   if (expect.original === true && !isPlainTitle(hit.title)) return false;
   return expect.artist !== undefined || expect.station !== undefined || expect.words !== undefined || expect.decade !== undefined || expect.latest === true || expect.original === true;
 }
@@ -552,15 +552,15 @@ function hitYearIn(hit: SearchHit, decade: { start: number; end: number }): bool
   return false;
 }
 
-function isNewest(hit: SearchHit, evidence: readonly SearchHit[], expected: readonly string[], utterance: string): boolean {
+function isNewest(hit: SearchHit, evidence: readonly SearchHit[], expected: readonly string[]): boolean {
   const played = `${hit.title} ${hit.content}`;
-  if (isTrailerText(played) && !asksForTrailer(utterance)) return false;
+  if (isTrailerText(played)) return false;
   const stamp = heardDate(played);
   if (stamp === 0) return false;
   let best = 0;
   for (const other of evidence) {
     const blob = `${other.title} ${other.content}`;
-    if (isTrailerText(blob) && !asksForTrailer(utterance)) continue;
+    if (isTrailerText(blob)) continue;
     const heard = new Set(words(blob));
     if (expected.length > 0 && !expected.every((word) => heard.has(word.toLowerCase()))) continue;
     const otherStamp = heardDate(blob);
@@ -573,8 +573,13 @@ function isTrailerText(text: string): boolean {
   return /\b(?:trailer|preview|bonus|clip)\b/i.test(text);
 }
 
-function asksForTrailer(utterance: string): boolean {
-  return /\b(?:trailer|preview)\b/i.test(utterance);
+const SEARCH_ADDED = new Set(["album", "episode", "live", "mp3", "radio", "show", "spotify", "station", "stream", "track", "winner"]);
+
+function isUserSearch(query: string, utterance: string): boolean {
+  const said = new Set(words(utterance));
+  return words(query.replace(/ live mp3 stream$/i, "")).every(
+    (word) => said.has(word) || SEARCH_ADDED.has(word) || /^(?:19|20)\d{2}$/.test(word),
+  );
 }
 
 function isPlainTitle(title: string): boolean {
@@ -730,16 +735,6 @@ function executedSearchText(item: QualityCase, trace: TurnTrace): boolean {
   return trace.searchQueries.some((query) => !isUserSearch(query, item.utterance));
 }
 
-function isUserSearch(query: string, utterance: string): boolean {
-  const terms = webSearchTerms(utterance);
-  const audio = outboundAudioQuery(utterance, []);
-  const audioQuery = audio.ok ? audio.query : "";
-  const asked = norm(query.replace(/ live mp3 stream$/i, ""));
-  if (asked === norm(utterance)) return true;
-  if (terms.length > 0 && asked === norm(terms)) return true;
-  return audioQuery.length > 0 && asked === norm(audioQuery);
-}
-
 function admitsGap(answer: string): boolean {
   const text = answer.trim();
   return text === EN.webSearchEmpty || /\b(found nothing|do not know|don't know|not sure|could not find|cannot find)\b/i.test(text);
@@ -822,10 +817,6 @@ function mentions(text: string, pattern: RegExp): boolean {
 
 function unique(values: readonly string[]): string[] {
   return [...new Set(values)];
-}
-
-function norm(value: string): string {
-  return value.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 function joinReasons(answer: Score, playback: Score): string {
