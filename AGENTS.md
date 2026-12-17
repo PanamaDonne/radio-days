@@ -40,6 +40,13 @@ When you add TypeScript outside `src/` and `test/`, add that path to `include` i
 
 When writing files to a target directory, do not follow existing symlinks and verify that every resolved path stays inside the directory. Replace symlinks instead of following them, and use path separator in prefix checks to avoid false positives.
 
+## Simplicity
+
+Build only what the issue's "Klart när" and SPEC.md ask for. Keep the diff as small as the issue allows.
+A helper, wrapper, interface, config option or module needs a second caller in this PR, unless SPEC.md names that interface.
+Code for later versions or possible future needs stays out. If the issue seems to need it, ask in the issue.
+Leave out "nearby cleanups" and refactors the issue did not ask for; list them in the PR body instead.
+
 ## Handoffs
 
 Handoffs go through artifacts, not free chat: PO writes the issue with goal and exit check -> dev writes the PR -> Vera reviews the PR on the exact head SHA -> Lazek tests that SHA after Vera approves it -> the user merges. Vera is a Grok bot, woken when a pull request opens or gets a push. Lazek is a Grok bot, started after her approved verdict on that SHA from PanamaDonne through the Cursor app. Key decisions go in the issue or PR, not only in chat. Only one agent writes to a branch at a time.

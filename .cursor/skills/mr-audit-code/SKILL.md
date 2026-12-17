@@ -27,7 +27,7 @@ The verdict applies only to the head SHA and the exact diff you read. New commit
 
 1. **Size:** One idea? A large diff with an unclear core should be split. Ask for one change per PR. Flag oversized diffs ([Zest, 4 Nov 2026](https://meetzest.com/blog/claude-code-best-practices): in their reviews, PRs under 100 lines were flagged 11% of the time; PRs of 1,000–2,999 lines 57%). Mechanical repetition (renames, generated data) and lockfiles or assets do not count as too large.
 2. **Requirements:** Does it do what the issue, PR text and spec say? Docs or PR text that promise more than the code does (including security claims) is a finding. If docs and running code disagree, that is a finding.
-3. **Overengineering:** New modules, storage layers, flags or abstractions that existing code already covers? Custom engines or state libraries the stack already provides?
+3. **Overengineering and scope:** Compare the diff with the issue's acceptance criteria and the project spec. Flag code the issue did not ask for: new helpers, wrappers, interfaces, config options or modules with only one caller (unless the spec names that interface), hooks for later versions or speculative future needs, dead code with no caller, second copies of existing helpers, custom engines or state libraries the stack already provides, and "nearby cleanups" or refactors outside the issue. Name the simpler version that would still meet the acceptance criteria. An abstraction that removes real duplication or that the spec requires is not a finding.
 4. **Structure:** Wrong layer, silent behavior change, two sources of truth, unscoped storage, errors and timeouts handled inconsistently, or UI that looks like an action but does nothing.
 5. **Rule violations:** Does it break the repo's rules?
 
@@ -50,6 +50,8 @@ Do not approve UI or interaction changes from reading the code alone. Require a 
 
 A green test only counts if you know it can go red. For a bug fix or a new behavior, require a red/green pair from the author: the same test failing without the fix and passing with it, shown as captured output or a CI run on a test-only commit before the fix commit. You stay read-only, so if the pair is missing, ask for it; a missing pair is a finding, and a test that also passes against the bug is not coverage. Agents asked to "add tests" after the code tend to write tests that describe what the code does, bugs included ([Patrick Vieira, 8 Oct 2026](https://patrickjv.com/writing/gating-agent-written-code); [Lucas Firmo, 8 Oct 2026](https://www.bitswithlucas.com/blog/ai-agents-on-production-code/)). Skip this for pure refactors, renames and UI-only changes, which need UI evidence instead.
 
+A test that goes red once can still verify little. Across eight agent-assisted repositories at one payments company, up to 30% of assertions only checked that a value was present, and files with 100% line coverage killed zero mutants; but at least three of the five projects with a score cleared their own mutation threshold, so quality followed the gate that enforced it, not the agent ([Pinto, 14 Dec 2026](https://arxiv.org/abs/2612.22284); one author, one company, not peer-reviewed). Coverage proves execution, not verification. When a diff adds many tests, or the project already gates on mutation, ask for a mutation run scoped to the changed files (StrykerJS has `--incremental` and `--mutate`: [docs](https://stryker-mutator.io/docs/stryker-js/incremental/)) and read the surviving mutants. Full runs are slow (35–88 minutes in the study), so scope them; do not block on a project-wide score.
+
 ## Know the reviewer's limits
 
 An AI review is one input to the merge decision, not the gate. On CR-Bench (584 PRs seeded from SWE-Bench defects), the best review agents found about one in three known defects, and a commercial reviewer whose comments were judged useful 78% of the time found 8.1% of them ([Pereira et al., Nutanix, Nov 2026](https://arxiv.org/abs/2611.02566v2); Python-only, LLM judges). SWE-PRBench, an independent benchmark built from human review comments, found 15–31% of human-flagged issues ([Kumar, Mar 2026](https://arxiv.org/abs/2603.26130)). So:
@@ -66,7 +68,7 @@ Why does the module exist, what happens on error, timeout, disconnect or backgro
 ## Severity
 
 - **blocking:** wrong behavior, data leak, media persisted outside the approved flow, docs that lie, or too large to review
-- **should fix:** structural or rule violations that will repeat
+- **should fix:** structural or rule violations that will repeat, code outside the issue, or unused abstractions
 - **nit:** only if actually wrong, not style
 
 ## Reviewer is read-only; cap fix rounds
