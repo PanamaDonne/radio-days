@@ -2,7 +2,7 @@
   "source": "~/Desktop/skills",
   "skills": {
     "agent-loops": {
-      "masterSha256": "c7604855e2dee67d516d7f29bcdd7f109adbec76c8b3faf1ef67bf69de59beb8",
+      "masterSha256": "f6d32a331342313bed56e0146f5829fa11f9266bc7156322e188e4bb73a407dd",
       "files": [
         "SKILL.md",
         "templates/bug-report-to-pr.md",
@@ -23,7 +23,7 @@
       ]
     },
     "mr-audit-code": {
-      "masterSha256": "3454e4fc54c8f7cde925cc6c6eb786abc34095dd1924584d913239544809524c",
+      "masterSha256": "f417affaae9df27cfe9170fccce00e34c3765b4334f28ddaff4c7d7162924b60",
       "files": [
         "SKILL.md"
       ]

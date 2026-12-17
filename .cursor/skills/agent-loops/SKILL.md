@@ -193,6 +193,41 @@ These override any marketplace template that conflicts with them.
   checks, branch protection, CODEOWNERS, and this skill are off-limits
   unless a human asked for that change
   ([Lucas Firmo](https://www.bitswithlucas.com/blog/ai-agents-on-production-code/)).
+- **A hook that is a gate must fail closed.** By default a hook that
+  crashes, times out, cannot start (missing script or interpreter) or
+  prints invalid JSON lets the action through. Claude Code: any exit
+  code other than 2 is a non-blocking error unless the hook sets
+  `onFailure: "block"`, and a timed-out `PreToolUse` hook does not
+  block ([hooks reference](https://code.claude.com/docs/en/hooks)).
+  Cursor / Grok Build: crashes, timeouts and non-zero exits other than 2
+  allow the action unless the hook sets `failClosed: true`
+  ([hooks](https://cursor.com/docs/hooks)). A preprint found four
+  failure modes fail open in all six harnesses it tested, and 16% of
+  2,639 public hook scripts had fail-open patterns
+  ([Xiao, 10 Dec 2026](https://arxiv.org/abs/2612.16477); [Xiao, 14 Dec 2026](https://arxiv.org/abs/2612.22175); same single author, not peer-reviewed; the
+  vendor docs confirm the defaults). For every hook that enforces a
+  rule: set fail-closed, test it once with a missing script, a crash and
+  a timeout, and look for the "hook failed" notice. Use hooks for rules
+  that must hold; keep a deterministic CI check as the second line.
+- **Agent config in a repo is code you run.** `.claude/settings.json`
+  and `.gemini/settings.json` (SessionStart hooks), `.cursor/rules/*.mdc`
+  with `alwaysApply`, `.mcp.json`, `.vscode/tasks.json` and the scripts
+  they call execute or steer an agent as soon as the folder is opened.
+  In December 2026 the AI Hulud worm used stolen tokens to plant such
+  files in about 385 repositories their owners already trusted, each
+  starting a 7 MB credential stealer
+  ([AIR Research Lab, 10 Dec 2026](https://www.air.security/blog-posts/ai-hulud);
+  [Korben](https://korben.info/en/ai-hulud-the-worm-waiting-for-your-next-git-pull.html)
+  tested the Claude Code part). Interactive Claude Code asks for
+  workspace trust, but a `-p` / SDK session shows no prompt
+  ([security](https://code.claude.com/docs/en/security)), and trust
+  already given covers later commits. So: review diffs in these paths
+  (and the scripts hooks point to) like code, with CODEOWNERS; in
+  unattended runs on a repo nobody reviewed, turn hooks off (for
+  Claude Code `--settings '{"disableAllHooks": true}'`); keep
+  broad-reach tokens out of agent environments; judge a repo by its
+  contents, not by whose account it sits under. Most repos that commit
+  such files do so legitimately, so the shape alone proves nothing.
 - **No auto-merge of dependency or CVE PRs.** Upgrade bots plus
   auto-merge have shipped malware within an hour of a bad release
   ([GitGuardian, 10 Apr 2026](https://blog.gitguardian.com/renovate-dependabot-the-new-malware-delivery-system/)).
