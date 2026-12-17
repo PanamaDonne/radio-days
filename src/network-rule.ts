@@ -1,6 +1,6 @@
-// Music may leave the house only on these paths. The local Spotify app is the
-// third path: web search, web radio, and Spotify. Anything else is refused.
-export const MUSIC_NETWORK = ["web-search", "web-radio", "spotify"] as const;
+// Music may leave the house only on these paths: web search, web radio, the
+// local Spotify app, and the MusicBrainz catalog. Anything else is refused.
+export const MUSIC_NETWORK = ["web-search", "web-radio", "spotify", "musicbrainz"] as const;
 
 export type MusicNetwork = (typeof MUSIC_NETWORK)[number];
 

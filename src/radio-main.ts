@@ -1,15 +1,19 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { AsyncQueue } from "./async-queue.ts";
-import { captureCommand, playbackCommand, watchMicrophone, whenPlayerExits } from "./audio.ts";
+import { captureCommand, playbackFileCommand, whenProcessExits } from "./audio.ts";
 import { HOUSE_PORT, DEFAULT_HOUSE_URL, loadConfigFile, resolveConfig, type RadioConfig } from "./config.ts";
 import { configuredEnv } from "./env.ts";
 import { parseRadioArgs, reportedFailure } from "./cli.ts";
 import { runDeviceLoop, type ServerFrame } from "./device-loop.ts";
 import { Lamp } from "./lamp.ts";
+import { currentHouseLevel, scalePcm } from "./loudness.ts";
 import { housePairingForServer } from "./admin/store.ts";
 import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseServer } from "./house-server.ts";
 import { clearStoredNotes } from "./memory/open.ts";
@@ -17,8 +21,11 @@ import { startNightlyTasteJob } from "./music/nightly.ts";
 import { openMusicLog, openTasteProfile, openTasteProposals } from "./music/open.ts";
 import { EN } from "./messages.ts";
 import { openUnpromptedSpeech } from "./unprompted.ts";
+import { householdExtras } from "./household.ts";
 import { houseCompleter } from "./reply.ts";
-import { playStationFrame, stopStationPlayback } from "./station.ts";
+import { scrubSecrets } from "./secrets.ts";
+import type { SearchSession } from "./web-search.ts";
+import { playStationFrame, setStationVolume, stopStationPlayback } from "./station.ts";
 import { openHouseVoice, type VoiceReply } from "./voice-client.ts";
 import { startWake } from "./wake-client.ts";
 import { wakeCutoff, writeWakeDebug } from "./wake.ts";
@@ -30,6 +37,77 @@ export function closeRadio(stop: () => void): { line: string; exitCode: 1 } {
   return { line: EN.audioMissing, exitCode: 1 };
 }
 
+type CaptureGate = {
+  held: boolean;
+  stopped: boolean;
+  pauses: number;
+  proc: ChildProcess | null;
+  resume: (() => void) | null;
+};
+
+function holdCapture(gate: CaptureGate): Promise<void> {
+  gate.pauses += 1;
+  gate.held = true;
+  const proc = gate.proc;
+  if (proc === null || proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve();
+  return new Promise((resolveHold) => {
+    const timer = setTimeout(resolveHold, 500);
+    proc.once("close", () => {
+      clearTimeout(timer);
+      resolveHold();
+    });
+    proc.kill("SIGTERM");
+  });
+}
+
+function releaseCapture(gate: CaptureGate): void {
+  gate.held = false;
+  const resume = gate.resume;
+  gate.resume = null;
+  resume?.();
+}
+
+async function* captureFrames(device: string, env: NodeJS.ProcessEnv, gate: CaptureGate): AsyncGenerator<Buffer> {
+  let failures = 0;
+  while (!gate.stopped) {
+    while (gate.held && !gate.stopped) {
+      await new Promise<void>((resolveHold) => {
+        gate.resume = resolveHold;
+      });
+      gate.resume = null;
+    }
+    if (gate.stopped) return;
+    const seen = gate.pauses;
+    const capture = captureCommand(process.platform, device);
+    const mic = spawn(capture.command, capture.args, {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: envForCapture(env),
+    });
+    gate.proc = mic;
+    discardStderr(mic);
+    if (mic.stdout === null) return;
+    let yielded = false;
+    if (!gate.held && gate.pauses === seen) {
+      for await (const frame of framesFrom(mic.stdout)) {
+        if (gate.held || gate.stopped) break;
+        yielded = true;
+        failures = 0;
+        yield frame;
+      }
+    }
+    if (gate.proc === mic) gate.proc = null;
+    if (mic.exitCode === null && mic.signalCode === null) mic.kill("SIGTERM");
+    if (gate.stopped) return;
+    if (gate.held || gate.pauses !== seen) continue;
+    if (yielded) return;
+    failures += 1;
+    if (failures >= 3) return;
+    await new Promise((resolveWait) => {
+      setTimeout(resolveWait, 200);
+    });
+  }
+}
+
 async function main(): Promise<void> {
   const args = parseRadioArgs(process.argv.slice(2));
   if (args.server) {
@@ -37,6 +115,53 @@ async function main(): Promise<void> {
     return;
   }
   await runDevice(args.audioDevice);
+}
+
+function oneLine(text: string): string {
+  let spaced = "";
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    spaced += code < 32 ? " " : char;
+  }
+  return spaced.replace(/ {2,}/g, " ").trim();
+}
+
+export function serverNote(kind: "Heard" | "Search" | "Reply", text: string, secrets: readonly string[]): string {
+  const clean = oneLine(scrubSecrets(text, secrets));
+  if (kind === "Reply") return clean;
+  return `${kind}: ${clean}`;
+}
+
+export function notingSearch(
+  session: SearchSession,
+  secrets: readonly string[],
+  write: (line: string) => void,
+): SearchSession {
+  return {
+    async search(query) {
+      const result = await session.search(query);
+      const outcome = result.ok ? String(result.hits.length) : result.reason;
+      write(`${serverNote("Search", query, secrets)} (${outcome})\n`);
+      return result;
+    },
+  };
+}
+
+function turnSecrets(): string[] {
+  return [...secretValues(process.env), ...householdExtras(resolve("data"), process.env).protectedText];
+}
+
+function loggedHouseReply<T extends { text: string }>(
+  complete: (command: string, usedTokens: number) => Promise<T>,
+  secrets: () => readonly string[],
+): (command: string, usedTokens: number) => Promise<T> {
+  return async (command, usedTokens) => {
+    const hidden = secrets();
+    process.stderr.write(`${serverNote("Heard", command, hidden)}\n`);
+    const reply = await complete(command, usedTokens);
+    process.stderr.write(`${serverNote("Reply", reply.text, hidden)}\n`);
+    return reply;
+  };
 }
 
 async function runServer(): Promise<void> {
@@ -86,8 +211,31 @@ async function runServer(): Promise<void> {
       pairingKey: process.env.RADIO_DAYS_PAIRING_KEY ?? "",
       pairingKeyHashForConnection: housePairingForServer(resolve("data"), process.env),
       transcribe: (pcm) => voice.transcribe(pcm),
-      complete: houseCompleter(config, process.env, resolve("data"), undefined, undefined, musicLog, tasteProfile),
-      speak: (text) => voice.speak(text),
+      complete: loggedHouseReply(
+        houseCompleter(
+          config,
+          process.env,
+          resolve("data"),
+          undefined,
+          undefined,
+          musicLog,
+          tasteProfile,
+          undefined,
+          undefined,
+          (session) => ({
+            async search(query) {
+              return notingSearch(session, turnSecrets(), (line) => {
+                process.stderr.write(line);
+              }).search(query);
+            },
+          }),
+        ),
+        turnSecrets,
+      ),
+      speak: async (text) => {
+        const spoken = await voice.speak(text);
+        return { pcm: scalePcm(spoken.pcm, currentHouseLevel()), sampleRateHz: spoken.sampleRateHz };
+      },
       profile: tasteProfile,
       policy: openUnpromptedSpeech(),
     });
@@ -114,16 +262,16 @@ async function runDevice(audioDevice: string | null): Promise<void> {
   }
   process.stderr.write(`${EN.listeningForWake}\n`);
   const lamp = new Lamp();
-  const capture = captureCommand(process.platform, config.audioDevice);
-  const mic = spawn(capture.command, capture.args, {
-    stdio: ["ignore", "pipe", "pipe"],
-    env: envForCapture(process.env),
-  });
-  discardStderr(mic);
+  const captureGate: CaptureGate = { held: false, stopped: false, pauses: 0, proc: null, resume: null };
   let microphoneClosed = false;
   const endMicrophone = (): void => {
     if (microphoneClosed) return;
     microphoneClosed = true;
+    captureGate.stopped = true;
+    if (captureGate.proc !== null && captureGate.proc.exitCode === null && captureGate.proc.signalCode === null) {
+      captureGate.proc.kill("SIGTERM");
+    }
+    releaseCapture(captureGate);
     const closed = closeRadio(() => {
       wake.stop();
       socket.close();
@@ -131,15 +279,10 @@ async function runDevice(audioDevice: string | null): Promise<void> {
     process.stderr.write(`${closed.line}\n`);
     process.exitCode = closed.exitCode;
   };
-  watchMicrophone(mic, endMicrophone);
-  if (mic.stdout === null) {
-    endMicrophone();
-    return;
-  }
   const replies = socketFrames(socket);
   try {
     await runDeviceLoop({
-      frames: framesFrom(mic.stdout),
+      frames: captureFrames(config.audioDevice, process.env, captureGate),
       replies,
       score: (pcm) => wake.score(pcm),
       suspend: () => wake.suspend(),
@@ -154,8 +297,13 @@ async function runDevice(audioDevice: string | null): Promise<void> {
         });
       },
       play: (audio) => playPcm(config.audioDevice, audio),
-      onStation: async (url) => {
-        await playStationFrame(url, process.env);
+      holdInput: () => holdCapture(captureGate),
+      releaseInput: () => {
+        releaseCapture(captureGate);
+      },
+      onVolume: (level) => setStationVolume(level),
+      onStation: async (url, volume) => {
+        await playStationFrame(url, process.env, undefined, undefined, volume ?? currentHouseLevel());
       },
       onStop: () => {
         stopStationPlayback();
@@ -260,22 +408,27 @@ async function* framesFrom(stream: NodeJS.ReadableStream): AsyncGenerator<Buffer
 }
 
 async function playPcm(device: string, audio: VoiceReply): Promise<number> {
-  const playback = playbackCommand(process.platform, device, audio.sampleRateHz);
+  const file = join(tmpdir(), `radio-days-${randomBytes(8).toString("hex")}.raw`);
+  await writeFile(file, audio.pcm, { flag: "wx" });
+  try {
+    try {
+      return await playFile(device, audio.sampleRateHz, file);
+    } catch {
+      return await playFile(device, audio.sampleRateHz, file);
+    }
+  } finally {
+    await rm(file, { force: true });
+  }
+}
+
+async function playFile(device: string, sampleRateHz: number, file: string): Promise<number> {
+  const playback = playbackFileCommand(process.platform, device, sampleRateHz, file);
   const child = spawn(playback.command, playback.args, {
-    stdio: ["pipe", "ignore", "pipe"],
+    stdio: "ignore",
     env: envForLocalModels(process.env),
   });
-  if (child.stdin === null) throw new Error(EN.audioMissing);
-  const stdin = child.stdin;
   const firstByteAt = Date.now();
-  const finished = whenPlayerExits(child, stdin);
-  try {
-    stdin.write(audio.pcm);
-    stdin.end();
-  } catch {
-    // A dead player reports the failure through the close or error event.
-  }
-  await finished;
+  await whenProcessExits(child);
   return firstByteAt;
 }
 

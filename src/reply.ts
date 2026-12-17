@@ -1,6 +1,7 @@
 import type { RadioConfig } from "./config.ts";
 import { hearWithModel, type Heard, type HeardResult } from "./heard.ts";
 import { householdExtras } from "./household.ts";
+import { spokenVolume } from "./loudness.ts";
 import { EN } from "./messages.ts";
 import { textContainsSecret } from "./music/plain-text.ts";
 import type { MusicLog } from "./music/log.ts";
@@ -23,6 +24,7 @@ export type ReplyGate = {
   taste?: TasteProfile | null;
   playback?: PlaybackSetup;
   hear?: Hear;
+  adjustVolume?: (direction: "up" | "down") => Promise<void>;
 };
 
 type Spoken = {
@@ -84,8 +86,11 @@ async function dispatch(
     case "stop":
       await stopMusicPlayback({ env, spotifyApp: gate.playback?.spotifyApp });
       return { text: EN.playbackStopped, calledModel, usedTokens, stopped: true };
-    case "volume":
-      return { text: heard.direction === "up" ? EN.volumeUp : EN.volumeDown, calledModel, usedTokens };
+    case "volume": {
+      const direction = heard.direction === "up" ? "up" : "down";
+      await gate.adjustVolume?.(direction);
+      return { text: direction === "up" ? EN.volumeUp : EN.volumeDown, calledModel, usedTokens };
+    }
     case "chat":
       return complete(command, config, usedTokens, env, fetchImpl);
     case "refuse":
@@ -137,8 +142,12 @@ export function serverComplete(
   musicLog: MusicLog | null = null,
   taste: TasteProfile | null = null,
   hear?: Hear,
+  adjustVolume?: (direction: "up" | "down") => Promise<void>,
+  wrapSearch?: (session: SearchSession) => SearchSession,
+  playback?: PlaybackSetup,
 ): (command: string, usedTokens: number) => Promise<Spoken> {
-  const search = openSearchSession(env, fetchImpl);
+  const opened = openSearchSession(env, fetchImpl);
+  const search = wrapSearch === undefined ? opened : wrapSearch(opened);
   return (command, usedTokens) => {
     const gate = typeof extra === "function" ? extra() : extra;
     return replyTo(command, config, usedTokens, env, fetchImpl, {
@@ -148,6 +157,8 @@ export function serverComplete(
       musicLog,
       taste,
       hear,
+      adjustVolume,
+      playback,
     });
   };
 }
@@ -161,8 +172,13 @@ export function houseCompleter(
   musicLog: MusicLog | null = null,
   taste: TasteProfile | null = null,
   hear?: Hear,
+  adjustVolume: (direction: "up" | "down") => Promise<void> = async (direction) => {
+    await spokenVolume(direction, env);
+  },
+  wrapSearch?: (session: SearchSession) => SearchSession,
+  playback?: PlaybackSetup,
 ): (command: string, usedTokens: number) => Promise<Spoken> {
-  return serverComplete(config, env, fetchImpl, () => householdExtras(dataDir, env), lookupHost, musicLog, taste, hear);
+  return serverComplete(config, env, fetchImpl, () => householdExtras(dataDir, env), lookupHost, musicLog, taste, hear, adjustVolume, wrapSearch, playback);
 }
 
 async function complete(

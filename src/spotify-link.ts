@@ -148,6 +148,40 @@ export function readRankedAlbums(html: string): RankedAlbum[] {
   return albums;
 }
 
+export type RankedTrack = {
+  title: string;
+};
+
+export function readRankedTracks(html: string): RankedTrack[] {
+  const section = trackSection(html);
+  const row = /<a\b[^>]*\bhref="\/thechart\.php\?t=\d+"[^>]*>([^<]{1,160})<\/a>/gi;
+  const tracks: RankedTrack[] = [];
+  const seen = new Set<string>();
+  for (const match of section.matchAll(row)) {
+    const title = plainText(decodeBasic(match[1] ?? ""));
+    const key = foldText(title);
+    if (title.length === 0 || seen.has(key)) continue;
+    tracks.push({ title });
+  }
+  return tracks;
+}
+
+export function pickRankedTrack(
+  tracks: readonly RankedTrack[],
+  artist: string,
+  secrets: readonly string[] = [],
+): { title: string; artist: string } | null {
+  const name = safeCatalogName(artist, secrets);
+  if (name.length === 0 || isInstruction(name)) return null;
+  for (const track of tracks) {
+    if (isInstruction(track.title)) continue;
+    const title = safeCatalogName(track.title, secrets);
+    if (title.length === 0) continue;
+    return { title, artist: name };
+  }
+  return null;
+}
+
 export function pickRankedAlbum(
   albums: readonly RankedAlbum[],
   artist: string,
@@ -213,7 +247,7 @@ export function chooseNamedTrack(hits: readonly SearchHit[], utterance: string):
 }
 
 export type CatalogAsk = {
-  kind: "album" | "artist" | "track" | "any";
+  kind: "album" | "artist" | "track" | "episode" | "show" | "any";
   title: string;
   artist: string;
   decade: { start: number; end: number } | null;
@@ -243,7 +277,7 @@ export function chooseSpotifyLink(
       const blob = `${hit.title} ${hit.content}`;
       if (decade !== null && !textInDecade(blob, decade)) continue;
       const names = catalogNames(hit.title);
-      if (!namesFit(tokens, whole, names, blob)) continue;
+      if (!namesFit(tokens, whole, names, blob, linkUtterance)) continue;
       const artist = names.artist.length > 0 ? names.artist : ask.artist;
       seen.add(key);
       found.push({ uri: catalog.uri, url: raw, kind: catalog.kind, title: names.title, artist });
@@ -253,7 +287,10 @@ export function chooseSpotifyLink(
   if (performer !== null) {
     const matches = found.filter((item) => item.artist.length > 0 && artistMatches(performer, item.artist));
     if (matches.length > 0) {
-      found.splice(0, found.length, ...matches);
+      const alone = matches.filter((item) => !extraPerformers(performer, item.artist));
+      if (alone.length > 0) found.splice(0, found.length, ...alone);
+      else if (wanted === "track") return null;
+      else found.splice(0, found.length, ...matches);
     } else if (found.some((item) => item.artist.length > 0)) {
       return null;
     }
@@ -274,6 +311,24 @@ export function chooseSpotifyLink(
 }
 
 // The play search is the resolved title and artist. The word spotify asks for the catalog page.
+export function datedAlbumTitles(text: string, decade: { start: number; end: number }): string[] {
+  const found: string[] = [];
+  for (const match of text.matchAll(/([^\n•]{2,80}?)\s+((?:19|20)\d{2})\s+•\s+Album/g)) {
+    const year = Number(match[2]);
+    if (year < decade.start || year > decade.end) continue;
+    const title = discographyTitle(match[1] ?? "");
+    if (title.length < 3 || found.includes(title)) continue;
+    found.push(title);
+  }
+  return found;
+}
+
+function discographyTitle(raw: string): string {
+  const tail = raw.split(/image\s+\d+/i).at(-1) ?? raw;
+  const words = plainText(tail).match(/[\p{L}\p{N}'’]+/gu)?.filter((word) => word.toLowerCase() !== "image" && !/^\d+$/.test(word)) ?? [];
+  return words.slice(-8).join(" ");
+}
+
 export function spotifyIdQuery(kind: "album" | "track" | "artist" | "episode" | "show" | "any", title: string, artist: string): string {
   const parts: string[] = [];
   for (const value of [title, artist]) {
@@ -307,17 +362,37 @@ export function chooseLatestAlbum(
   utterance: string,
   edition: ReadonlySet<string> = new Set(),
 ): SpotifyChoice | null {
-  const asked = edition;
+  const rows = artistAlbums(hits, artist, utterance, edition);
+  rows.sort((left, right) => left.penalty - right.penalty || right.year - left.year || left.index - right.index);
+  return rows[0]?.choice ?? null;
+}
+
+export function chooseFirstAlbum(
+  hits: readonly SearchHit[],
+  artist: string,
+  utterance: string,
+  edition: ReadonlySet<string> = new Set(),
+): SpotifyChoice | null {
+  const rows = artistAlbums(hits, artist, utterance, edition).filter((row) => row.year > 0);
+  rows.sort((left, right) => left.year - right.year || left.penalty - right.penalty || left.index - right.index);
+  return rows[0]?.choice ?? null;
+}
+
+function artistAlbums(
+  hits: readonly SearchHit[],
+  artist: string,
+  utterance: string,
+  edition: ReadonlySet<string>,
+): { choice: SpotifyChoice; year: number; penalty: number; index: number }[] {
   const rows: { choice: SpotifyChoice; year: number; penalty: number; index: number }[] = [];
   for (let index = 0; index < hits.length; index += 1) {
     const hit = hits[index];
     if (hit === undefined) continue;
     const choice = albumChoice(hit, utterance, artist);
     if (choice === null || !artistMatches(artist, choice.artist) || isRecencyTitle(choice.title)) continue;
-    rows.push({ choice, year: releaseYear(`${hit.title} ${hit.content}`), penalty: versionPenalty(choice.title, asked), index });
+    rows.push({ choice, year: releaseYear(`${hit.title} ${hit.content}`), penalty: versionPenalty(choice.title, edition), index });
   }
-  rows.sort((left, right) => left.penalty - right.penalty || right.year - left.year || left.index - right.index);
-  return rows[0]?.choice ?? null;
+  return rows;
 }
 
 export function chooseEpisode(
@@ -335,7 +410,7 @@ export function chooseEpisode(
     const choice = catalogChoice(hit, "episode", utterance);
     if (choice === null) continue;
     const blob = `${hit.title} ${hit.content} ${choice.title} ${choice.artist}`;
-    if (!showFits(show, blob)) continue;
+    if (!showNameContains(show, choice.artist)) continue;
     rows.push({ choice, stamp: episodeStamp(blob), trailer: /\b(?:trailer|preview|bonus|clip)\b/i.test(blob), index });
   }
   const pool = allowTrailer ? rows : rows.filter((row) => !row.trailer);
@@ -347,8 +422,7 @@ export function chooseShow(hits: readonly SearchHit[], show: string, utterance: 
   for (const hit of hits) {
     const choice = catalogChoice(hit, "show", utterance);
     if (choice === null) continue;
-    const blob = `${hit.title} ${hit.content} ${choice.title} ${choice.artist}`;
-    if (!showFits(show, blob)) continue;
+    if (!showNameContains(show, choice.title) && !showNameContains(show, choice.artist)) continue;
     return choice;
   }
   return null;
@@ -611,6 +685,7 @@ function isRecencyTitle(title: string): boolean {
 
 const CONFIRM_EDITION = new Set([
   "anniversary",
+  "compilation",
   "deluxe",
   "edition",
   "expanded",
@@ -731,16 +806,30 @@ function namesFit(
   whole: string,
   names: { title: string; artist: string },
   blob: string,
+  utterance: string,
 ): boolean {
   const folded = foldText(blob);
   if (tokens.length > 0) {
     if (tokens.every((token) => hasWord(folded, token))) return true;
     return looseTitleFits(tokens, names, folded);
   }
-  if (whole.length === 0) return false;
-  const title = foldText(names.title);
-  const artist = foldText(names.artist);
-  return title === whole || artist === whole;
+  if (whole.length > 0) {
+    const title = foldText(names.title);
+    const artist = foldText(names.artist);
+    return title === whole || artist === whole;
+  }
+  return namedInRequest(names.title, utterance) || namedInRequest(names.artist, utterance);
+}
+
+export function requestNames(name: string, utterance: string): boolean {
+  return namedInRequest(name, utterance);
+}
+
+function namedInRequest(name: string, utterance: string): boolean {
+  const tokens = foldText(plainText(name)).match(/[\p{L}\p{N}]+/gu)?.filter((word) => word.length >= 3 && !SKIPPED.has(word)) ?? [];
+  if (tokens.length === 0 || utterance.trim().length === 0) return false;
+  const said = foldText(utterance);
+  return tokens.every((token) => hasWord(said, token));
 }
 
 // A missing token may be a loose spelling of a catalog title word. Artist words still have to match.
@@ -803,6 +892,19 @@ function catalogPerson(value: string | undefined): string | null {
   return name;
 }
 
+// A comma or a featured credit adds another performer. A band name that
+// itself contains a comma stays one performer.
+function extraPerformers(wanted: string, credit: string): boolean {
+  if (wanted.includes(",")) return false;
+  if (/,/.test(credit)) return true;
+  return /\b(?:feat\.?|featuring)\b/i.test(credit);
+}
+
+export function soloPerformance(wanted: string, credit: string): boolean {
+  if (!artistMatches(wanted, credit)) return false;
+  return !extraPerformers(wanted, credit);
+}
+
 function artistMatches(wanted: string, got: string): boolean {
   const left = foldText(plainText(wanted));
   const right = foldText(plainText(got));
@@ -833,12 +935,8 @@ function catalogChoice(hit: SearchHit, kind: SpotifyKind, utterance: string): Sp
   return { uri: parsed.uri, url: raw, kind: parsed.kind, title, artist: names.artist };
 }
 
-function showFits(show: string, text: string): boolean {
-  if (nameAppears(show, text)) return true;
-  const words = foldText(plainText(show)).match(/[\p{L}\p{N}]+/gu)?.filter((word) => word.length >= 2 && word !== "the") ?? [];
-  if (words.length === 0) return false;
-  const hay = foldText(plainText(text));
-  return words.every((word) => hasWord(hay, word));
+export function showNameContains(show: string, showName: string): boolean {
+  return nameAppears(show, showName);
 }
 
 const MONTH_INDEX: Readonly<Record<string, number>> = {
@@ -922,6 +1020,14 @@ function releaseYear(text: string): number {
     if (value > year) year = value;
   }
   return year;
+}
+
+function trackSection(html: string): string {
+  const start = html.search(/id="tracks"/i);
+  if (start < 0) return "";
+  const rest = html.slice(start);
+  const next = rest.slice(1).search(/<h2\b/i);
+  return next < 0 ? rest : rest.slice(0, next + 1);
 }
 
 function albumSection(html: string): string {

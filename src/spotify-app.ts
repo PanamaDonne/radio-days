@@ -20,6 +20,7 @@ export type SpotifyApp = {
   play?(target: SpotifyTarget): Promise<SpotifyPlay | null>;
   reachesRadio?(): Promise<boolean>;
   pause?(): Promise<void>;
+  volume?(level: number): Promise<boolean>;
 };
 
 export type SpotifyCommandResult = {
@@ -69,6 +70,11 @@ export function spotifyPauseCommand(): { command: string; args: string[] } {
   return { command: "osascript", args: ["-e", 'tell application "Spotify" to pause'] };
 }
 
+export function spotifyVolumeCommand(level: number): { command: string; args: string[] } | null {
+  if (!Number.isInteger(level) || level < 0 || level > 100) return null;
+  return { command: "osascript", args: ["-e", `tell application "Spotify" to set sound volume to ${level}`] };
+}
+
 export function spotifyOutputCommand(): { command: string; args: string[] } {
   return { command: "system_profiler", args: ["SPAudioDataType"] };
 }
@@ -88,7 +94,25 @@ export function localSpotifyApp(env: NodeJS.ProcessEnv, spawnImpl?: SpotifySpawn
     pause() {
       return spotifyPause(env, spawnCommand);
     },
+    volume(next) {
+      return spotifySetVolume(env, next, spawnCommand);
+    },
   };
+}
+
+export async function spotifySetVolume(
+  env: NodeJS.ProcessEnv,
+  level: number,
+  spawnImpl: SpotifySpawn = spawnSpotifyCommand,
+): Promise<boolean> {
+  const launch = spotifyVolumeCommand(level);
+  if (launch === null) return false;
+  try {
+    const result = await spawnImpl(launch.command, launch.args, envForLocalModels(env));
+    return result.code === 0;
+  } catch {
+    return false;
+  }
 }
 
 export async function spotifyAppIsRunning(
@@ -131,7 +155,7 @@ export async function spotifyPlay(
 }
 
 // Spotify can accept the album before AppleScript returns, and the player state can lag behind that.
-const CONFIRM_TRIES = 4;
+const CONFIRM_TRIES = 8;
 const CONFIRM_GAP_MS = 250;
 
 async function confirmedAfterPlay(
@@ -236,7 +260,14 @@ function sameItem(target: SpotifyTarget, now: { track: string; album: string; ar
   const kind = target.uri.split(":")[1];
   if (kind === "track" || kind === "episode") return sameId(now.id, target.uri) || sameName(now.track, target.title);
   if (kind === "artist") return sameName(now.artist, target.artist) || sameName(now.artist, target.title);
-  if (kind === "show") return sameName(now.artist, target.title) || sameName(now.album, target.title) || sameName(now.artist, target.artist);
+  if (kind === "show") {
+    return (
+      showNamed(now.artist, target.title) ||
+      showNamed(now.album, target.title) ||
+      showNamed(now.artist, target.artist) ||
+      showNamed(now.album, target.artist)
+    );
+  }
   if (kind === "album") return sameAlbum(now.album, target.title);
   return false;
 }
@@ -249,6 +280,12 @@ function sameId(playingId: string, uri: string): boolean {
   const id = uri.split(":")[2] ?? "";
   if (id.length !== 22) return false;
   return foldText(playingId).includes(foldText(id));
+}
+
+function showNamed(playing: string, requested: string): boolean {
+  if (sameName(playing, requested)) return true;
+  if (foldText(plainText(playing)).length < 6) return false;
+  return sameName(requested, playing);
 }
 
 function sameName(playing: string, requested: string): boolean {

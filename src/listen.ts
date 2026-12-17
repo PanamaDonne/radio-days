@@ -7,6 +7,9 @@ export const WAKE_PAUSE_MS = 3_000;
 export const WAKE_TAIL_MS = 400;
 export const WAKE_TAIL_BYTES = (BYTES_PER_SECOND * WAKE_TAIL_MS) / 1_000;
 export const SILENCE_RMS = 500;
+// A breath is shorter than this. The request ends once the quiet has lasted this long.
+export const END_QUIET_MS = 800;
+export const END_QUIET_BYTES = (BYTES_PER_SECOND * END_QUIET_MS) / 1_000;
 export const WAKE_WINDOW_BYTES = BYTES_PER_SECOND * 2;
 export const MAX_UTTERANCE_BYTES = BYTES_PER_SECOND * 15;
 export const MIN_SPEECH_BYTES = BYTES_PER_SECOND;
@@ -21,6 +24,7 @@ export function decideListen(input: {
   pending: Buffer;
   frame: Buffer;
   awaitingRequest?: boolean;
+  quietBytes?: number;
 }): ListenDecision {
   if (
     input.armed &&
@@ -29,13 +33,25 @@ export function decideListen(input: {
   ) {
     return "disarm";
   }
-  const pauseOpen =
-    input.awaitingRequest === true &&
-    input.armedAt !== null &&
-    input.now - input.armedAt < WAKE_PAUSE_MS;
+  const awaiting = input.awaitingRequest === true;
+  const pauseOpen = awaiting && input.armedAt !== null && input.now - input.armedAt < WAKE_PAUSE_MS;
+  const wakeWaitOver = awaiting && input.armedAt !== null && input.now - input.armedAt >= WAKE_PAUSE_MS;
+  const quietBytes = input.quietBytes ?? (isSilence(input.frame, SILENCE_RMS) ? input.frame.length : 0);
+  if (
+    !pauseOpen &&
+    isSilence(input.frame, SILENCE_RMS) &&
+    input.pending.length > MIN_SPEECH_BYTES &&
+    isSilence(input.pending, SILENCE_RMS)
+  ) {
+    return "skip-silent";
+  }
+  const requestEnded = !awaiting && quietBytes >= END_QUIET_BYTES;
   const ready =
     input.pending.length >= MAX_UTTERANCE_BYTES ||
-    (!pauseOpen && isSilence(input.frame, SILENCE_RMS) && input.pending.length > MIN_SPEECH_BYTES);
+    (!pauseOpen &&
+      isSilence(input.frame, SILENCE_RMS) &&
+      input.pending.length > MIN_SPEECH_BYTES &&
+      (wakeWaitOver || requestEnded));
   if (!ready) return "wait";
   if (isSilence(input.pending, SILENCE_RMS)) return "skip-silent";
   return "transcribe";

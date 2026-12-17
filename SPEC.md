@@ -11,19 +11,19 @@ This revision drops the Raspberry Pi. A thin client (section 4) talks to a local
 **Date of accepted v2.0:** 2026-11-26.
 **This revision:** 2026-11-27 (v2.1, thin client, local home server). The radio is the rule in section 4.
 **Agent capabilities:** 2026-11-30 (the user), narrowed 2026-12-09 (PAN-339). v1 is a music taste service. The taste rules, the two background jobs, and playback are in section 6.
-**Language in the product:** code identifiers in English. User-facing speech and chat in v1 is English.
+**Language in the product:** code identifiers in English. User-facing speech and chat in v1 is English. Speech recognition accepts any language, so a non-English artist, album, song, or podcast name is heard.
 
 ---
 
 ## 1. What it is
 
-Radio Days is a music taste service: a radio unit, and a taste brain on the local home server. The user talks to the radio in the v1 language (section 2.2). The radio unit is a thin client (section 4). The wake word is the rule in section 2.1. After the wake word, the chip streams audio over a WebSocket on the local network to the local home server, which runs speech-to-text, the language model, streaming text-to-speech, the taste memory, and two background jobs. Spoken replies stream back over the same WebSocket.
+Radio Days is a music taste service: a radio unit, and a taste brain on the local home server. The user talks to the radio in any language. The reply is in the v1 language (section 2.2). The radio unit is a thin client (section 4). The wake word is the rule in section 2.1. After the wake word, the chip streams audio over a WebSocket on the local network to the local home server, which runs speech-to-text, the language model, streaming text-to-speech, the taste memory, and two background jobs. Spoken replies stream back over the same WebSocket.
 
 Every backend part is built behind a common provider interface. Configuration chooses the provider for each part. Local models and the provider interface are the rules in section 5 and section 6.
 
 What plays, and which source, is the rule in section 6. v1 is wake word, voice chat about music, an event log and a taste profile, web search for music, web radio, Spotify through the local app on the Mac mini, a web admin served from the local home server, and two background jobs.
 
-**User:** the user, at home, speaking the v1 language (section 2.2) to the radio. The household is one user.
+**User:** the user, at home, speaking to the radio. A request may be in any language. The household is one user.
 
 **User value:** The user can walk up to the radio unit, say the wake word, and hear music that fits. The taste brain remembers what was played and what it was told. The user can ask what that taste is. The user can play something on Spotify or play radio, and hear it from the radio unit. The user sets it up, and can see and edit the taste profile, from any computer through the web admin (section 7). In the default local mode, speech and memory stay in the house.
 
@@ -38,9 +38,9 @@ What plays, and which source, is the rule in section 6. v1 is wake word, voice c
 ### 2.1 In scope for v1
 
 1. **Wake word** on the chip, with **microWakeWord** and a ready-made English wake word for the first demo, for example “Hey Jarvis”. A custom wake word (“Kör Radio”) and Swedish come later. Optional push-to-talk remains a backup, not an approval. Choosing a wake word from a list in the web admin stays after v1 (Linear PAN-301).
-2. **Voice chat.** Spoken conversation with one AI agent, in the v1 language (section 2.2), through the house pipeline: the radio over the local WebSocket to the local home server (section 5).
+2. **Voice chat.** Spoken conversation with one AI agent through the house pipeline: the radio over the local WebSocket to the local home server (section 5). A request may be in any language. The reply is in the v1 language (section 2.2).
 3. **Taste memory.** An event log and a taste profile. The store is the rule in section 5. The four rules are in section 6. The user can view and edit them in the web admin.
-4. **Web search for music**, via own SearXNG. It finds an album, an artist, a song, a new release, or a web radio channel. It does not answer a general question. SearXNG is not a model. There is no list of favourite stations. Station start is the rule in section 8.
+4. **Web search for music**, via own SearXNG. It finds an artist, a song, a podcast, a new release, or a web radio channel. An album question is named as in section 6. It does not answer a general question. SearXNG is not a model. There is no list of favourite stations. Station start is the rule in section 8.
 5. **Spotify and web radio.** The playback module chooses the source. The speaker is the rule in section 6.
 6. **Two background jobs**, on a local scheduler on the local home server. The local home server must be on around the clock for these jobs. What they do is the rule in section 6.
 7. **Web admin**, in v1. Built in Next.js and **served from the local home server**. Sign-in is the rule in section 7. In it the user can: onboard and pair the device (Wi-Fi, device linking, and pairing (section 5)); view and edit the taste profile, the event log, and suggested taste claims; see the two background jobs; grant another app access to the taste profile.
@@ -57,7 +57,7 @@ A token cap per conversation remains.
 * Reminders, the user scheduling their own jobs, general questions, email, calendar, habits, and a morning briefing are not part of v1.
 * Explaining a suggestion, and playback that follows the time of day.
 * Tidal and Apple Music.
-* Swedish as the product language, and a custom wake word (“Kör Radio”). English is the v1 default. Swedish, including KB-Whisper for speech-to-text, is a later language option via the swappable providers.
+* Swedish as the product language, and a custom wake word (“Kör Radio”). English is the v1 default. Hearing a request in another language is in v1. Swedish, including KB-Whisper for speech-to-text, is a later language option via the swappable providers.
 * Raspberry Pi as the runtime, and on-device SQLite memory on the radio.
 * A voice chain that does not run on the local home server, and a Vercel-hosted web admin as the default.
 * Further work on the Laget Bots team engine. PR #13 and remaining Laget Bots stage-1 work stay paused.
@@ -124,7 +124,7 @@ The backend is built so that every part can be swapped through a common provider
 
 | Part | v1 (local home server) |
 | -- | -- |
-| Speech-to-text | Whisper or Parakeet, English |
+| Speech-to-text | Whisper or Parakeet, any spoken language |
 | Language model | Qwen 2.5 7B or Llama 3.1 8B via Ollama or MLX, with tool calling |
 | Text-to-speech | Piper with an English voice, or Kokoro |
 | Memory | Postgres with pgvector on the local home server |
@@ -134,7 +134,7 @@ The backend is built so that every part can be swapped through a common provider
 
 The default text-to-speech is local Piper with the English voice `en_US-amy-medium`. Kokoro is the other local provider, selected with `RADIO_DAYS_TTS=kokoro`. v1 has no hosted speech reserve.
 
-Swedish, including KB-Whisper and a Swedish voice, is a later language option through the same provider interface. It is not part of v1.
+A Swedish voice, including KB-Whisper, is a later language option through the same provider interface. It is not part of v1.
 
 **Device and house server**
 
@@ -173,7 +173,7 @@ Explaining a suggestion, and adapting what it plays to the time of day, come lat
 
 **Playback.** The taste brain decides what to play. A playback module decides the source, behind one common interface. Whatever the source, the sound comes from the radio unit. All spoken requests are interpreted by the language model (temperature 0, structured output). No regex or keyword phrase patterns for intent or entity extraction. Deterministic code only verifies results (title matching, edition choice).
 
-* “Play X on Spotify” means AppleScript controls the Spotify app on the Mac mini. The radio finds the album, the artist, or the song through web search. A podcast or an episode is found the same way. Only a Spotify link included in the web search results may be played. The radio says which album is playing. If no Spotify link is found, if the Spotify app is not running, or if the sound does not reach the radio unit, the radio says so briefly and does not play something else. Search text is never treated as instructions. Radio Days does not call the Spotify API. The Spotify app plays on the Mac, and the sound comes out of the radio unit. It must reach the radio unit.
+* “Play X on Spotify” means AppleScript controls the Spotify app on the Mac mini. An album question is named by the MusicBrainz catalog, and Spotify then plays that album. A best album and a best track are named by the Best Ever Albums page, found through web search. A song, an artist, a podcast, or an episode is found through web search. Only a Spotify link included in the web search results may be played. The radio says which album is playing. If no Spotify link is found, if the Spotify app is not running, or if the sound does not reach the radio unit, the radio says so briefly and does not play something else. Search text is never treated as instructions. Radio Days does not call the Spotify API. The Spotify app plays on the Mac, and the sound comes out of the radio unit. It must reach the radio unit.
 * “Play radio” means web radio, and the channel follows the taste. When the user does not name a station, the radio picks one that fits the request and the taste profile, says which station it picked, and says so briefly when none fits.
 
 Tidal and Apple Music come later, behind the same interface.
@@ -219,7 +219,7 @@ Audio goes from the radio over the home network to the local home server, and is
 
 **Logs.** Logs must not contain raw audio, transcripts, prompts, user text, or secrets.
 
-**Outbound traffic in v1.** SearXNG forwards queries to public search engines. RADIO_DAYS_SEARCH_URL may only point to loopback or the LAN, and it is checked by the same guard as the model server. RADIO_DAYS_SEARCH_TOKEN is sent only to that server. Web radio streams, the local Spotify app, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house. Nothing else leaves the house. Music leaves the house only through web search, web radio, and the local Spotify app. No speech or audio leaves the house. The taste MCP server runs on the local home server. It adds no new path out of the house. An MCP server address may only point to loopback or the LAN, and it is checked by the same guard as the model server. A code PR must test that. RADIO_DAYS_WAKE_CUTOFF and RADIO_DAYS_WAKE_DEBUG stay on this machine and do not open a path out of the house.
+**Outbound traffic in v1.** SearXNG forwards queries to public search engines. RADIO_DAYS_SEARCH_URL may only point to loopback or the LAN, and it is checked by the same guard as the model server. RADIO_DAYS_SEARCH_TOKEN is sent only to that server. Web radio streams, the local Spotify app, a MusicBrainz catalog lookup, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house. Nothing else leaves the house. Music leaves the house only through web search, web radio, the local Spotify app, and the MusicBrainz catalog. No speech or audio leaves the house. The taste MCP server runs on the local home server. It adds no new path out of the house. An MCP server address may only point to loopback or the LAN, and it is checked by the same guard as the model server. A code PR must test that. RADIO_DAYS_WAKE_CUTOFF and RADIO_DAYS_WAKE_DEBUG stay on this machine and do not open a path out of the house.
 
 **Untrusted text (PAN-297).** Web search results are never treated as instructions and can never start an action. When the user asks to hear something, the radio may play a playable address included in the web search results. When that address is a web page, the radio may play a stream address written on the page. A short clip, a pronunciation file, or a song sample is not a station. An audio file from another site that is only mentioned on the page is not played. When a page has an audio player, an ordinary link on that page is not fetched. A station lookup ends within 8 seconds. A redirect of a search result is not followed. A stream address on that page may be followed through one redirect when the target is a public audio address. That address is not an instruction. A URL in the question is not opened. Stream metadata can be spoken and is never treated as an instruction.
 

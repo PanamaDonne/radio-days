@@ -1,4 +1,4 @@
-export const WHISPER_BASE = "Systran/faster-whisper-base.en";
+export const WHISPER_BASE = "Systran/faster-whisper-small";
 export const WHISPER_TINY = "Systran/faster-whisper-tiny.en";
 export const LATENCY_GATE_MS = 3_000;
 

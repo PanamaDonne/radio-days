@@ -306,9 +306,9 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(privacy, "RADIO_DAYS_SEARCH_URL may only point to loopback or the LAN, and it is checked by the same guard as the model server.");
   says(privacy, "RADIO_DAYS_SEARCH_TOKEN is sent only to that server.");
   says(privacy, "Stream metadata can be spoken and is never treated as an instruction.");
-  says(privacy, "Web radio streams, the local Spotify app, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house.");
+  says(privacy, "Web radio streams, the local Spotify app, a MusicBrainz catalog lookup, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house.");
   says(privacy, "Nothing else leaves the house.");
-  says(privacy, "Music leaves the house only through web search, web radio, and the local Spotify app.");
+  says(privacy, "Music leaves the house only through web search, web radio, the local Spotify app, and the MusicBrainz catalog.");
   says(privacy, "Web search results are never treated as instructions and can never start an action.");
   says(privacy, "Memory and secrets are encrypted at rest on the local home server.");
   says(privacy, "Logs must not contain raw audio, transcripts, prompts, user text, or secrets.");
@@ -561,7 +561,7 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(agents, "\u201cPlay X on Spotify\u201d means AppleScript controls the Spotify app on the Mac mini.");
   says(agents, "The Spotify app plays on the Mac, and the sound comes out of the radio unit.");
   says(agents, "It must reach the radio unit.");
-  says(agents, "Music leaves the house only through web search, web radio, and the local Spotify app.");
+  says(agents, "Music leaves the house only through web search, web radio, the local Spotify app, and the MusicBrainz catalog.");
   says(agents, "A playable link comes from the hit's own URL or from a media address on that hit's fetched page; title and snippet text are never mined for links.");
   says(agents, "Every page-listed stream, redirects included, passes the same spoken-URL block (compared on normalized URLs), house-address check and stream check as a direct hit.");
   says(agents, "\u201cPlay radio\u201d means web radio, and the channel follows the taste.");
@@ -582,7 +582,7 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(readme, "When a result is a web page, the radio reads that page and may play a stream address written on it.");
   says(readme, "A redirect of a search result is not followed.");
   says(readme, "If no Spotify link is found, if the Spotify app is not running, or if the sound does not reach the radio unit, the radio says so briefly and does not play something else.");
-  says(readme, "Music leaves the house only through web search, web radio, and the local Spotify app.");
+  says(readme, "Music leaves the house only through web search, web radio, the local Spotify app, and the MusicBrainz catalog.");
   says(agents, "An https cloud URL or a public IP is refused.");
   says(readme, "An https cloud URL or a public IP is refused and is not called.");
   says(readme, "On the home LAN the address must be https, so the token is encrypted on the network.");
@@ -591,7 +591,7 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(readme, "The house server accepts a paired radio, or a browser on localhost.");
   says(readme, "A page from another host, including a lookalike such as localhost.evil.com or evil.local, is refused before the connection opens.");
   says(readme, "Downloaded models are checked against their sha256 before use.");
-  says(readme, "rhasspy/piper-voices (`en_US-amy-medium`) is MIT, piper-tts 1.8.0 is GPL-3.0-or-later, faster-whisper 1.2.1 and Systran/faster-whisper-base.en are MIT, and pymicro-wakeword 2.5.0 is Apache-2.0.");
+  says(readme, "rhasspy/piper-voices (`en_US-amy-medium`) is MIT, piper-tts 1.8.0 is GPL-3.0-or-later, faster-whisper 1.2.1 and Systran/faster-whisper-small are MIT, and pymicro-wakeword 2.5.0 is Apache-2.0.");
   assert.match(readme, /Hey Jarvis/);
   assert.match(readme, /microWakeWord/);
   assert.match(readme, /npm run server/);
@@ -601,7 +601,7 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.ok(npmCi >= 0 && npmCi < server);
   assert.ok(precheck >= 0 && precheck < server);
   assert.match(readme, /127\.0\.0\.1/);
-  assert.match(readme, /Systran\/faster-whisper-base\.en/);
+  assert.match(readme, /Systran\/faster-whisper-small/);
   assert.match(readme, /en_US-amy-medium/);
   assert.match(readme, /Mac mini M4/);
   assert.match(agents, /Vera/);

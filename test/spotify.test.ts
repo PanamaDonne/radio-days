@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { AsyncQueue } from "../src/async-queue.ts";
 import { resolveConfig } from "../src/config.ts";
+import { currentHouseLevel, HOUSE_VOLUME_STEP, resetHouseLevel, spokenVolume } from "../src/loudness.ts";
 import { runDeviceLoop, type ServerFrame } from "../src/device-loop.ts";
 import { acceptHouseSession, decodeServerFrame } from "../src/house-server.ts";
 import { EN } from "../src/messages.ts";
@@ -15,10 +16,11 @@ import {
   defaultOutputDevice,
   localSpotifyApp,
   spotifyPlayCommand,
+  spotifyVolumeCommand,
   type SpotifySpawn,
   type SpotifyTarget,
 } from "../src/spotify-app.ts";
-import { chooseSpotifyLink, musicPathForUrl, readWinningSong, spokenAlbum, spotifyCatalog, spotifyIdQuery, type CatalogAsk } from "../src/spotify-link.ts";
+import { chooseEpisode, chooseSpotifyLink, datedAlbumTitles, musicPathForUrl, readRankedAlbums, readRankedTracks, readWinningSong, spokenAlbum, spotifyCatalog, spotifyIdQuery, type CatalogAsk } from "../src/spotify-link.ts";
 import type { SearchHit } from "../src/web-search.ts";
 
 const config = resolveConfig("default");
@@ -42,6 +44,33 @@ const searchEnv = {
   RADIO_DAYS_SEARCH_TOKEN: "search-token",
 };
 
+test("volume down sets Spotify's own sound volume", async () => {
+  resetHouseLevel();
+  const seen: string[] = [];
+  const env = { PATH: "/usr/bin" };
+  const level = await spokenVolume("down", env, async (_command, args) => {
+    seen.push(args.join("\n"));
+    return { code: 0, stdout: "" };
+  });
+  assert.equal(level, 100 - HOUSE_VOLUME_STEP);
+  assert.equal(currentHouseLevel(), level);
+  assert.equal(seen[0]?.includes(`set sound volume to ${level}`), true);
+  assert.equal(spotifyVolumeCommand(101), null);
+  assert.equal(spotifyVolumeCommand(1.5), null);
+  const closed = await spokenVolume("down", env, async () => {
+    throw new Error("Spotify is closed");
+  });
+  assert.equal(closed, level - HOUSE_VOLUME_STEP);
+  resetHouseLevel();
+  let floor = currentHouseLevel();
+  for (let step = 0; step < 8; step += 1) {
+    floor = await spokenVolume("down", env, async () => ({ code: 0, stdout: "" }));
+  }
+  assert.equal(floor, 0);
+  assert.equal(await spokenVolume("up", env, async () => ({ code: 0, stdout: "" })), HOUSE_VOLUME_STEP);
+  resetHouseLevel();
+});
+
 function ask(fields: Partial<CatalogAsk> & Pick<CatalogAsk, "kind">): CatalogAsk {
   return { title: "", artist: "", decade: null, edition: new Set<string>(), ...fields };
 }
@@ -61,11 +90,12 @@ Audio:
           Default Output Device: No
 `;
 
-test("music may leave the house only as web search, web radio, or Spotify", () => {
-  assert.deepEqual(MUSIC_NETWORK, ["web-search", "web-radio", "spotify"]);
+test("music may leave the house only as web search, web radio, Spotify, or the MusicBrainz catalog", () => {
+  assert.deepEqual(MUSIC_NETWORK, ["web-search", "web-radio", "spotify", "musicbrainz"]);
   assert.equal(musicNetworkAllows("spotify"), true);
   assert.equal(musicNetworkAllows("web-radio"), true);
   assert.equal(musicNetworkAllows("web-search"), true);
+  assert.equal(musicNetworkAllows("musicbrainz"), true);
   assert.equal(musicNetworkAllows("spotify-api"), false);
   assert.equal(musicPathForUrl(INNER_URL), "spotify");
   assert.equal(musicPathForUrl(STREAM), "web-radio");
@@ -103,6 +133,29 @@ test("a 70s album is chosen and a spoken link, a track, and a 60s album are not"
   assert.equal(chosen?.title, "Innervisions");
   assert.equal(chosen?.artist, "Stevie Wonder");
   assert.equal(chooseSpotifyLink([{ title: "Talking Book - Album by Stevie Wonder | Spotify", content: "1972.", url: `https://api.spotify.com/v1/albums/${INNER}` }], ask({ kind: "album", artist: "Stevie Wonder", decade: { start: 1970, end: 1979 } }), utterance), null);
+});
+
+test("a discography line names the album from the asked decade", () => {
+  const titles = datedAlbumTitles(
+    "Image 7 The Frenz Experiment 1988 • Album Image 8 This Nation's Saving Grace 1985 • Album Image 9 Live at the Witch Trials 1979 • Album",
+    { start: 1980, end: 1989 },
+  );
+  assert.deepEqual(titles, ["The Frenz Experiment", "This Nation's Saving Grace"]);
+});
+
+test("an episode mention in another show's text is not that show", () => {
+  const wrong = `https://open.spotify.com/episode/${"a".repeat(22)}`;
+  const right = `https://open.spotify.com/episode/${"b".repeat(22)}`;
+  const chosen = chooseEpisode(
+    [
+      { title: "Eftersnack - episode by Someone Else", content: "Also mentioned in MFF-podden. 28 April 2026.", url: wrong },
+      { title: "Derbydagen - episode by MFF-podden", content: "MFF-podden. 16 August 2026.", url: right },
+    ],
+    "MFF-podden",
+    "Play the latest MFF-podden episode",
+    { latest: true, trailer: false },
+  );
+  assert.equal(chosen?.url, right);
 });
 
 test("the Fall eval asks for an 80s album and does not take the 70s album", () => {
@@ -350,14 +403,55 @@ test("an older winner in an earlier hit is not the song that plays", async () =>
   assert.equal(queries.some((query) => /tattoo|loreen/i.test(query)), false);
 });
 
+test("the best tracks section is ranked after the albums and stops at the next heading", () => {
+  const html = `<h2 id="appearances">best albums</h2>
+    <a href="/thechart.php?a=137">Hounds Of Love</a>
+    <a href="/thechart.php?b=954">Kate Bush</a>
+    <div>Year of Release:</div><div class="chart-stats-metric">1985</div>
+    <div id="tracks">
+      <a class="nav2emph" href="/thechart.php?t=2246">Running Up That Hill (A Deal With God)</a>
+      <a href="/thechart.php?t=2246#ratings">92</a>
+      <a href="https://open.spotify.com/search/track:%22Running%20Up%20That%20Hill%22">SPOTIFY</a>
+      <a class="nav2emph" href="/thechart.php?t=32157">Wuthering Heights</a>
+    </div>
+    <h2>Kate Bush ratings</h2>
+    <a href="/thechart.php?t=1">Not Ranked</a>`;
+  assert.deepEqual(readRankedTracks(html).map((track) => track.title), [
+    "Running Up That Hill (A Deal With God)",
+    "Wuthering Heights",
+  ]);
+  assert.deepEqual(readRankedAlbums(html).map((album) => album.title), ["Hounds Of Love"]);
+});
+
 test("a song question that does not ask for a winner keeps the name check", async () => {
   const utterance = "What is the best Queen song? Play it on Spotify.";
+  const chart = "https://www.besteveralbums.com/thechart.php?b=1";
   const shark = `https://open.spotify.com/track/${"f".repeat(22)}`;
   const queen = `https://open.spotify.com/track/${TRACK}`;
+  const ranked = `https://open.spotify.com/track/${"d".repeat(22)}`;
+  const planted = "https://open.spotify.com/search/track:%22Bohemian%20Rhapsody%22";
+  const html = `<div id="tracks">
+      <a class="nav2emph" href="/thechart.php?t=10">Don't Stop Me Now</a>
+      <a href="${planted}">SPOTIFY</a>
+      <a class="nav2emph" href="/thechart.php?t=11">Bohemian Rhapsody</a>
+    </div>
+    <h2>Queen ratings</h2>`;
   const queries: string[] = [];
+  const opened: string[] = [];
   const heard = await replyTo(utterance, config, 0, searchEnv, async (url) => {
+    opened.push(url);
+    if (url === chart) return new Response(html, { status: 200, headers: { "content-type": "text/html" } });
     if (!url.includes("/search")) throw new Error(`opened ${url}`);
-    queries.push(new URL(url).searchParams.get("q") ?? "");
+    const query = new URL(url).searchParams.get("q") ?? "";
+    queries.push(query);
+    if (query.includes("besteveralbums.com")) {
+      return Response.json({ results: [{ title: "Queen | Best Ever Albums", content: "Ranked songs.", url: chart }] });
+    }
+    if (query === '"Don\'t Stop Me Now" "Queen" track spotify') {
+      return Response.json({
+        results: [{ title: "Don't Stop Me Now - song by Queen", content: "Queen.", url: ranked }],
+      });
+    }
     return Response.json({
       results: [
         { title: "Baby Shark - song and lyrics by Pinkfong | Spotify", content: "A song.", url: shark },
@@ -365,6 +459,7 @@ test("a song question that does not ask for a winner keeps the name check", asyn
       ],
     });
   }, {
+    lookupHost: async () => ["203.0.113.10"],
     playback: {
       spotifyApp: {
         async running() {
@@ -379,9 +474,47 @@ test("a song question that does not ask for a winner keeps the name check", asyn
       },
     },
   });
-  assert.equal(heard.text, "Playing Bohemian Rhapsody by Queen.");
-  assert.equal(heard.startedUrl, queen);
+  assert.equal(heard.text, "Playing Don't Stop Me Now by Queen.");
+  assert.equal(heard.startedUrl, ranked);
+  assert.equal(heard.startedUrl === queen, false);
   assert.equal(queries.some((query) => /\bwinner\b/i.test(query)), false);
+  assert.equal(queries.some((query) => query.includes("besteveralbums.com") && /queen/i.test(query)), true);
+  assert.equal(opened.includes(planted), false);
+});
+
+test("a best album reads the chart page that answers and skips the address that redirects", async () => {
+  const utterance = "I want to listen to an album by The Fall. From the 80s, which one is considered the best? Please play it as well.";
+  const apex = "https://besteveralbums.com/thechart.php?b=1351";
+  const chart = "https://www.besteveralbums.com/thechart.php?b=1351";
+  const album = `https://open.spotify.com/album/${FALL}`;
+  const html = `<h2 id="appearances">best albums</h2>
+    <a class="nav2emph bigger" href="/thechart.php?a=1461">This Nation's Saving Grace</a>
+    <a class="nav2emph bigger" href="/thechart.php?b=1351">The Fall</a>
+    <div>Year of Release:</div><div class="chart-stats-metric">1985</div>
+    <h2>best tracks</h2>`;
+  const opened: string[] = [];
+  const heard = await replyTo(utterance, config, 0, searchEnv, async (url) => {
+    opened.push(url);
+    if (url === apex) return new Response(null, { status: 301, headers: { location: chart } });
+    if (url === chart) return new Response(html, { status: 200, headers: { "content-type": "text/html" } });
+    if (!url.includes("/search")) throw new Error(`opened ${url}`);
+    const query = new URL(url).searchParams.get("q") ?? "";
+    if (query.includes("besteveralbums.com")) {
+      return Response.json({
+        results: [
+          { title: "The Fall", content: "Ranked albums.", url: apex },
+          { title: "The Fall | Best Ever Albums", content: "Ranked albums.", url: chart },
+        ],
+      });
+    }
+    return Response.json({
+      results: [{ title: "This Nation's Saving Grace - Album by The Fall | Spotify", content: "Album.", url: album }],
+    });
+  }, { lookupHost: async () => ["203.0.113.10"], playback: { spotifyApp: spotifyReady() } });
+  assert.equal(heard.startedUrl, album);
+  assert.equal(heard.text, "Playing This Nation's Saving Grace by The Fall.");
+  assert.equal(opened.includes(chart), true);
+  assert.equal(opened.includes(apex), false);
 });
 
 test("the Eurovision song stays on Spotify and does not fall back to web radio", async () => {
@@ -644,6 +777,21 @@ test("AppleScript receives only the Spotify URI and the child env has no secrets
   assert.equal(seen.length, 2);
 });
 
+test("a compilation title confirms the album Spotify is playing", async () => {
+  const seen: string[] = [];
+  const spawnImpl: SpotifySpawn = async (_command, args) => {
+    seen.push(args.join("\n"));
+    if (args.includes("on run argv")) return { code: 0, stdout: "" };
+    if (args.join("\n").includes("to pause")) return { code: 0, stdout: "" };
+    return { code: 0, stdout: `playing\u001fThe Genesis\u001fIllmatic\u001fNas\u001fspotify:track:${TRACK}` };
+  };
+  const app = localSpotifyApp({ PATH: "/usr/bin" }, spawnImpl);
+  const played = await app.play?.({ uri: `spotify:album:${INNER}`, title: "Illmatic - Compilation", artist: "Nas" });
+  assert.equal(played?.subject.title, "Illmatic");
+  assert.equal(played?.subject.artist, "Nas");
+  assert.equal(seen.some((args) => args.includes("to pause")), false);
+});
+
 test("a reissue title matches the album Spotify is playing", async () => {
   const spawnImpl: SpotifySpawn = async (_command, args) => {
     if (args.includes("on run argv")) return { code: 0, stdout: "" };
@@ -670,6 +818,32 @@ test("a slow Spotify status still counts once the requested album is playing", a
   const played = await app.play?.({ uri: `spotify:album:${INNER}`, title: "Innervisions", artist: "Stevie Wonder" });
   assert.equal(played?.subject.title, "Innervisions");
   assert.equal(played?.subject.artist, "Stevie Wonder");
+  assert.equal(seen.some((args) => args.includes("to pause")), false);
+});
+
+test("a show counts when the previous song is still playing for the first reads", async () => {
+  const show = "s".repeat(22);
+  const episode = "e".repeat(22);
+  let statusReads = 0;
+  const seen: string[] = [];
+  const spawnImpl: SpotifySpawn = async (_command, args) => {
+    const script = args.join("\n");
+    seen.push(script);
+    if (script.includes("to pause")) return { code: 0, stdout: "" };
+    if (args.includes("on run argv")) return { code: 0, stdout: "" };
+    statusReads += 1;
+    if (statusReads < 5) {
+      return { code: 0, stdout: `playing\u001fHallelujah\u001fVarious Positions\u001fLeonard Cohen\u001fspotify:track:${TRACK}` };
+    }
+    return { code: 0, stdout: `playing\u001fAasmund\u001fMFF-podden\u001f\u001fspotify:episode:${episode}` };
+  };
+  const app = localSpotifyApp({ PATH: "/usr/bin" }, spawnImpl);
+  const played = await app.play?.({
+    uri: `spotify:show:${show}`,
+    title: "MFF-podden | Listen to the Podcast on Spotify",
+    artist: "",
+  });
+  assert.equal(played?.subject.title, "MFF-podden");
   assert.equal(seen.some((args) => args.includes("to pause")), false);
 });
 
@@ -850,6 +1024,7 @@ test("a best-album question uses the Best Ever Albums chart, then starts that al
   assert.equal(heard.stationUrl, undefined);
   assert.deepEqual(played.map((item) => item.uri), [`spotify:album:${FALL}`]);
   assert.equal(opened.includes(chart), true);
+  assert.equal(opened.some((url) => url.includes("musicbrainz.org")), false);
   assert.equal(opened.some((url) => !url.includes("/search") && (url.includes("9999") || url.includes("wikipedia") || url.includes("open.spotify.com") || url.includes(planted))), false);
   assert.equal(queries.some((query) => query.includes("besteveralbums.com") && /the fall/i.test(query)), true);
   assert.equal(queries.some((query) => /saving grace/i.test(query) && /the fall/i.test(query)), true);
@@ -918,6 +1093,7 @@ test("a best album is found from the chart site's own search when the hit is onl
   assert.equal(heard.text, "Playing This Nation's Saving Grace by The Fall.");
   assert.equal(heard.startedUrl, album);
   assert.equal(opened.includes(chart), true);
+  assert.equal(opened.some((url) => url.includes("musicbrainz.org")), false);
   assert.equal(opened.includes(other), false);
   assert.equal(opened.includes(planted), false);
   assert.equal(
@@ -1414,6 +1590,17 @@ test("a regular album and the original song win unless that edition was asked fo
     { title: "Abbey Road (Live) - Album by The Beatles", content: "The Beatles.", url: live },
     { title: "Abbey Road - Album by The Beatles", content: "The Beatles.", url: plain },
   ];
+  const collab = `https://open.spotify.com/track/${"3".repeat(22)}`;
+  const own = `https://open.spotify.com/track/${"4".repeat(22)}`;
+  const songs: SearchHit[] = [
+    { title: "Hallelujah - song and lyrics by Leonard Cohen, Richard & Adam", content: "Leonard Cohen.", url: collab },
+    { title: "Hallelujah - song and lyrics by Leonard Cohen", content: "Leonard Cohen.", url: own },
+  ];
+  assert.equal(chooseSpotifyLink(songs, ask({ kind: "track", title: "Hallelujah", artist: "Leonard Cohen" }))?.url, own);
+  assert.equal(
+    chooseSpotifyLink(songs.slice(0, 1), ask({ kind: "track", title: "Hallelujah", artist: "Leonard Cohen" })),
+    null,
+  );
   assert.equal(chooseSpotifyLink(albums, ask({ kind: "album", title: "Abbey Road", artist: "The Beatles" }))?.url, plain);
   assert.equal(
     chooseSpotifyLink(albums, ask({ kind: "album", title: "Abbey Road", artist: "The Beatles", edition: new Set(["live"]) }))?.url,
@@ -1485,6 +1672,7 @@ test("the latest album is the newest regular edition by that artist", async () =
   const opened: string[] = [];
   const heard = await replyTo("Play the latest album by The Beatles", config, 0, searchEnv, async (url) => {
     opened.push(url);
+    if (new URL(url).hostname === "musicbrainz.org") return Response.json({ artists: [] });
     if (!url.includes("/search")) throw new Error(`opened ${url}`);
     const query = new URL(url).searchParams.get("q") ?? "";
     queries.push(query);
@@ -1498,7 +1686,7 @@ test("the latest album is the newest regular edition by that artist", async () =
         { title: "Jazz", content: "Live.", url: STREAM },
       ],
     });
-  }, { playback: { spotifyApp: spotifyReady() } });
+  }, { playback: { spotifyApp: spotifyReady() }, lookupHost: async () => ["203.0.113.10"] });
   assert.match(queries[0] ?? "", /The Beatles/i);
   assert.match(queries[0] ?? "", /album/i);
   assert.equal(heard.startedUrl, newest);

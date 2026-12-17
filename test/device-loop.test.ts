@@ -4,7 +4,7 @@ import test from "node:test";
 import { AsyncQueue } from "../src/async-queue.ts";
 import { emptyDeviceState, runDeviceLoop, stepDevice, type ServerFrame } from "../src/device-loop.ts";
 import { Lamp } from "../src/lamp.ts";
-import { BYTES_PER_SECOND, WAKE_PAUSE_MS, WAKE_TAIL_BYTES } from "../src/listen.ts";
+import { BYTES_PER_SECOND, END_QUIET_BYTES, WAKE_PAUSE_MS, WAKE_TAIL_BYTES } from "../src/listen.ts";
 import { EN } from "../src/messages.ts";
 import { WAKE_SCORE_STRIDE_BYTES } from "../src/wake.ts";
 
@@ -109,7 +109,7 @@ test("playback audio is not scored and does not wake the radio", async () => {
       frames: (async function* generate() {
         yield tone(BYTES_PER_SECOND * 2);
         yield tone(WAKE_TAIL_BYTES);
-        yield Buffer.alloc(3_200);
+        yield Buffer.alloc(END_QUIET_BYTES);
         await started;
         yield tone(BYTES_PER_SECOND * 2);
       })(),
@@ -146,6 +146,47 @@ test("playback audio is not scored and does not wake the radio", async () => {
   assert.equal(sent.includes("end"), true);
   assert.equal(sent.filter((type) => type === "end").length, 1);
   assert.ok(scored.length >= 1);
+});
+
+test("a failed speech playback does not stop listening", async () => {
+  const replies = new AsyncQueue<ServerFrame>();
+  const order: string[] = [];
+  await withTimeout(
+    runDeviceLoop({
+      frames: (async function* generate() {
+        yield tone(BYTES_PER_SECOND * 2);
+        yield tone(WAKE_TAIL_BYTES);
+        yield Buffer.alloc(END_QUIET_BYTES);
+      })(),
+      replies,
+      score: (pcm) => wakeScore(pcm),
+      suspend: () => undefined,
+      holdInput: async () => {
+        order.push("hold");
+      },
+      releaseInput: async () => {
+        order.push("release");
+      },
+      onVolume: (level) => {
+        order.push(`volume ${level}`);
+      },
+      play: () => {
+        order.push("play");
+        replies.push({ type: "done", latencyMs: null });
+        replies.close();
+        return Promise.reject(new Error(EN.audioMissing));
+      },
+      send: (frame) => {
+        if (frame.type === "end") {
+          replies.push({ type: "speech", pcmBase64: Buffer.from([1, 0]).toString("base64"), sampleRateHz: 16_000, volume: 80 });
+        }
+      },
+      close: () => {
+        replies.close();
+      },
+    }),
+  );
+  assert.deepEqual(order, ["volume 80", "hold", "play", "release"]);
 });
 
 test("a wake phrase split across short frames is scored as one clip", async () => {
@@ -269,7 +310,7 @@ test("a two second pause after Hey Jarvis keeps the request", () => {
   assert.equal(request.state.phase, "collecting");
 
   const ended = stepDevice(request.state, {
-    frame: Buffer.alloc(3_200),
+    frame: Buffer.alloc(END_QUIET_BYTES),
     probabilities: [0],
     now: 4_400,
     playbackActive: false,
@@ -298,7 +339,7 @@ test("silence after the wake pause ends listening when no request started", () =
   assert.equal(ended.state.phase, "hold");
 });
 
-test("speech in the same breath still ends on the next silence", () => {
+test("a short pause keeps a request that already started", () => {
   const woke = stepDevice(emptyDeviceState(), {
     frame: tone(BYTES_PER_SECOND * 2),
     probabilities: [0.984],
@@ -313,15 +354,24 @@ test("speech in the same breath still ends on the next silence", () => {
     playbackActive: false,
     followUp: false,
   });
-  const ended = stepDevice(request.state, {
+  const brief = stepDevice(request.state, {
     frame: Buffer.alloc(3_200),
     probabilities: [0],
     now: 2_400,
     playbackActive: false,
     followUp: false,
   });
+  const ended = stepDevice(brief.state, {
+    frame: Buffer.alloc(END_QUIET_BYTES - 3_200),
+    probabilities: [0],
+    now: 3_200,
+    playbackActive: false,
+    followUp: false,
+  });
 
   assert.equal(request.state.phase, "collecting");
+  assert.equal(brief.effect.kind, "forward");
+  assert.equal(brief.state.phase, "collecting");
   assert.equal(ended.effect.kind, "end");
 });
 
@@ -396,6 +446,7 @@ test("a follow-up does not start on silence", () => {
       pending: Buffer.alloc(0),
       sent: 0,
       voicedAfterWake: 0,
+      quietBytes: 0,
     },
     {
       frame: Buffer.alloc(3_200),

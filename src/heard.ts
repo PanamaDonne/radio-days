@@ -18,7 +18,7 @@ export const HEARD_ACTIONS = [
 
 export type HeardAction = (typeof HEARD_ACTIONS)[number];
 
-export const HEARD_WHEN = ["", "latest", "best", "any", "song"] as const;
+export const HEARD_WHEN = ["", "latest", "best", "any", "song", "first"] as const;
 export type HeardWhen = (typeof HEARD_WHEN)[number];
 
 export type Heard = {
@@ -63,15 +63,20 @@ export const HEARD_PROMPT = [
   "show is the podcast show, or empty.",
   "name is a station or a short genre hint, or empty.",
   "query is the search words, or empty.",
-  "when is latest, best, any, song, or empty.",
+  "when is latest, best, any, song, first, or empty.",
   "decade is a decade such as 1980s or 80s, or empty.",
   "year is this, a four-digit year, or empty.",
   "direction is down, up, or empty.",
   "contest is the contest name, or empty.",
   "edition is live, deluxe, remaster, or empty.",
   "Decide what is being asked.",
-  "when latest means the artist's newest album or episode.",
-  "The words latest, lastest, newest, and new are not titles.",
+  "when latest means the artist's newest album or the newest episode of a show.",
+  "when first means the artist's earliest album.",
+  "A song by an artist, with no song name, is a track and the title stays empty.",
+  "An album by an artist, with no album name, is an album and the title stays empty.",
+  "when best with an album means the top album on the Best Ever Albums chart.",
+  "when best with a track means the top track on that same chart, and the title stays empty.",
+  "The words latest, lastest, newest, new, first, best, song, and album are not titles.",
   "when any with an artist means any album by that artist.",
   "The words the, a, and an are not titles.",
   "A podcast show goes in show.",
@@ -112,14 +117,19 @@ export function parseHeard(text: string): Heard | null {
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
-  const keys = Object.keys(record);
-  if (keys.length !== HEARD_KEYS.length || HEARD_KEYS.some((key) => !Object.hasOwn(record, key))) return null;
+  const known = new Set<string>(HEARD_KEYS);
+  if (Object.keys(record).some((key) => !known.has(key))) return null;
   const fields: Record<string, string> = {};
   for (const key of HEARD_KEYS) {
+    if (!Object.hasOwn(record, key)) {
+      fields[key] = "";
+      continue;
+    }
     const field = record[key];
     if (typeof field !== "string" || [...field].length > FIELD_LIMIT) return null;
     fields[key] = field.trim();
   }
+  if (fields.action === "contest") fields.action = "track";
   if (!isAction(fields.action)) return null;
   if (!isWhen(fields.when)) return null;
   if (fields.direction !== "" && fields.direction !== "down" && fields.direction !== "up") return null;
@@ -158,6 +168,9 @@ export async function hearWithModel(input: {
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response>;
   lookupHost?: (hostname: string) => Promise<readonly string[]>;
 }): Promise<HeardResult> {
+  if (isHostileText(input.utterance)) {
+    return { heard: emptyHeard("refuse"), calledModel: false, usedTokens: input.usedTokens, text: EN.stationFailed };
+  }
   const chat = await completeChat({
     apiKey: input.env.RADIO_DAYS_API_KEY ?? "",
     baseUrl: input.env.RADIO_DAYS_PROVIDER_BASE_URL ?? "",
@@ -179,7 +192,21 @@ export async function hearWithModel(input: {
   if (heard === null) {
     return { heard: emptyHeard("refuse"), calledModel: true, usedTokens: chat.usedTokens, text: EN.failed };
   }
-  return { heard, calledModel: true, usedTokens: chat.usedTokens, text: "" };
+  return { heard: withSpokenQuery(heard, input.utterance), calledModel: true, usedTokens: chat.usedTokens, text: "" };
+}
+
+// The model chooses the action. A station search uses the spoken request.
+// A catalog search uses the spoken request only when the model named nothing.
+function withSpokenQuery(heard: Heard, utterance: string): Heard {
+  const spoken = utterance.trim();
+  if (spoken.length === 0 || !isQuery(spoken)) return heard;
+  if (heard.action === "station" || heard.action === "search" || heard.action === "hold") {
+    return { ...heard, query: spoken };
+  }
+  if (heard.action !== "album" && heard.action !== "track" && heard.action !== "podcast") return heard;
+  const named = [heard.title, heard.artist, heard.show, heard.contest].some((value) => bareTitle(value).length > 0);
+  if (named || heard.query.length > 0) return heard;
+  return { ...heard, query: spoken };
 }
 
 export function decadeBounds(label: string): { start: number; end: number } | null {
@@ -194,6 +221,15 @@ export function decadeBounds(label: string): { start: number; end: number } | nu
 export function bareTitle(value: string): string {
   const title = value.trim();
   if (/^(?:the|a|an)$/i.test(title)) return "";
+  return title;
+}
+
+const NOT_A_TITLE = new Set(["album", "albums", "best", "episode", "episodes", "first", "last", "lastest", "latest", "new", "newest", "song", "songs"]);
+
+export function askTitle(value: string): string {
+  const title = bareTitle(value);
+  const parts = title.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  if (parts.length > 0 && parts.every((word) => NOT_A_TITLE.has(word))) return "";
   return title;
 }
 

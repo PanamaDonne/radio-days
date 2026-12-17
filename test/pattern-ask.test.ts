@@ -6,6 +6,7 @@ import { WebSocket } from "ws";
 import { AsyncQueue } from "../src/async-queue.ts";
 import { runDeviceLoop, type ServerFrame } from "../src/device-loop.ts";
 import { acceptHouseSession, connectLocalHouse, startHouseServer } from "../src/house-server.ts";
+import { END_QUIET_BYTES } from "../src/listen.ts";
 import { patternQuestion } from "../src/messages.ts";
 import type { MusicEvent } from "../src/music/log.ts";
 import { offerTastePattern, PATTERN_ANSWER_TIMEOUT_MS, type PatternAskResult } from "../src/music/pattern-ask.ts";
@@ -619,7 +620,7 @@ test("the radio unit collects a yes without the wake word", { timeout: 5_000 }, 
       while (!played) await delay(0);
       await delay(0);
       yield tone(2);
-      yield Buffer.alloc(3_200);
+      yield Buffer.alloc(END_QUIET_BYTES);
     })(),
     replies,
     score: () => [0.01],

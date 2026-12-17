@@ -47,6 +47,11 @@ const UTTERANCES = [
   "Play a The Fall album",
   "Play the album Grace",
   "Play the podcast Sommar i P1",
+  "Play a song by Nas",
+  "Play an album by Nas",
+  "Play the first album by Nas",
+  "Play the latest album by The Fall",
+  "Play the latest episode with MFF-podden",
 ];
 
 test("the eval list is the spoken music requests", () => {
@@ -384,6 +389,127 @@ test("a loose title and the newest episode are graded on what played", () => {
     episodes,
   );
   assert.equal(preview.playbackCorrect, false);
+  const show = `https://open.spotify.com/show/${"c".repeat(22)}`;
+  const showHits = [
+    ...episodes,
+    hit("MFF-podden | Listen to the Podcast on Spotify", "Listen to MFF-podden on Spotify.", show),
+  ];
+  const fromShow = gradeQualityCase(
+    qualityCase("mff-episode"),
+    trace({ answer: "Playing MFF-podden.", startedUrl: show, searchHits: showHits }),
+    showHits,
+  );
+  assert.equal(fromShow.playbackCorrect, true);
+});
+
+test("a song, an album, the first album, the latest album, and the latest episode are graded on what played", () => {
+  const track = `https://open.spotify.com/track/${"a".repeat(22)}`;
+  const album = `https://open.spotify.com/album/${"b".repeat(22)}`;
+  const nas = [
+    hit("N.Y. State of Mind - song by Nas", "Nas.", track),
+    hit("Illmatic - Album by Nas", "Released in 1994.", album),
+  ];
+  const song = gradeQualityCase(
+    qualityCase("song-by"),
+    trace({ answer: "Playing N.Y. State of Mind by Nas.", startedUrl: track, searchHits: nas }),
+    nas,
+  );
+  assert.equal(song.answerCorrect, true);
+  assert.equal(song.playbackCorrect, true);
+  const songAlbum = gradeQualityCase(
+    qualityCase("song-by"),
+    trace({ answer: "Playing Illmatic by Nas.", startedUrl: album, searchHits: nas }),
+    nas,
+  );
+  assert.equal(songAlbum.playbackCorrect, false);
+  const anyAlbum = gradeQualityCase(
+    qualityCase("album-by"),
+    trace({ answer: "Playing Illmatic by Nas.", startedUrl: album, searchHits: nas }),
+    nas,
+  );
+  assert.equal(anyAlbum.answerCorrect, true);
+  assert.equal(anyAlbum.playbackCorrect, true);
+  const albumTrack = gradeQualityCase(
+    qualityCase("album-by"),
+    trace({ answer: "Playing N.Y. State of Mind by Nas.", startedUrl: track, searchHits: nas }),
+    nas,
+  );
+  assert.equal(albumTrack.playbackCorrect, false);
+
+  const debut = `https://open.spotify.com/album/${"c".repeat(22)}`;
+  const debutLive = `https://open.spotify.com/album/${"d".repeat(22)}`;
+  const later = `https://open.spotify.com/album/${"e".repeat(22)}`;
+  const nasAlbums = [
+    hit("Street's Disciple - Album by Nas", "Released in 2004.", later),
+    hit("Illmatic (Live) - Album by Nas", "Released in 1994.", debutLive),
+    hit("Illmatic - Album by Nas", "Released in 1994.", debut),
+  ];
+  const first = gradeQualityCase(
+    qualityCase("first-album"),
+    trace({ answer: "Playing Illmatic by Nas.", startedUrl: debut, searchHits: nasAlbums }),
+    nasAlbums,
+  );
+  assert.equal(first.playbackCorrect, true);
+  const firstLive = gradeQualityCase(
+    qualityCase("first-album"),
+    trace({ answer: "Playing Illmatic by Nas.", startedUrl: debutLive, searchHits: nasAlbums }),
+    nasAlbums,
+  );
+  assert.equal(firstLive.playbackCorrect, false);
+  const firstLater = gradeQualityCase(
+    qualityCase("first-album"),
+    trace({ answer: "Playing Street's Disciple by Nas.", startedUrl: later, searchHits: nasAlbums }),
+    nasAlbums,
+  );
+  assert.equal(firstLater.playbackCorrect, false);
+
+  const early = `https://open.spotify.com/album/${"f".repeat(22)}`;
+  const studio = `https://open.spotify.com/album/${"a".repeat(22)}`;
+  const live = `https://open.spotify.com/album/${"b".repeat(22)}`;
+  const fall = [
+    hit("Dragnet - Album by The Fall", "Released in 1979.", early),
+    hit("New Facts Emerge - Album by The Fall", "Released in 2017.", studio),
+    hit("The Remainderer (Live) - Album by The Fall", "Released in 2024.", live),
+  ];
+  const newest = gradeQualityCase(
+    qualityCase("latest-album-by"),
+    trace({ answer: "Playing New Facts Emerge by The Fall.", startedUrl: studio, searchHits: fall }),
+    fall,
+  );
+  assert.equal(newest.answerCorrect, true);
+  assert.equal(newest.playbackCorrect, true);
+  const olderAlbum = gradeQualityCase(
+    qualityCase("latest-album-by"),
+    trace({ answer: "Playing Dragnet by The Fall.", startedUrl: early, searchHits: fall }),
+    fall,
+  );
+  assert.equal(olderAlbum.playbackCorrect, false);
+  const liveAlbum = gradeQualityCase(
+    qualityCase("latest-album-by"),
+    trace({ answer: "Playing The Remainderer by The Fall.", startedUrl: live, searchHits: fall }),
+    fall,
+  );
+  assert.equal(liveAlbum.playbackCorrect, false);
+
+  const older = `https://open.spotify.com/episode/${"c".repeat(22)}`;
+  const newer = `https://open.spotify.com/episode/${"d".repeat(22)}`;
+  const episodes = [
+    hit("Older derby - episode by MFF-podden", "MFF-podden. 2026-01-02.", older),
+    hit("Derbydagen - episode by MFF-podden", "MFF-podden. 2026-08-16.", newer),
+  ];
+  const episode = gradeQualityCase(
+    qualityCase("latest-episode-with"),
+    trace({ answer: "Playing Derbydagen by MFF-podden.", startedUrl: newer, searchHits: episodes }),
+    episodes,
+  );
+  assert.equal(episode.answerCorrect, true);
+  assert.equal(episode.playbackCorrect, true);
+  const staleEpisode = gradeQualityCase(
+    qualityCase("latest-episode-with"),
+    trace({ answer: "Playing Older derby by MFF-podden.", startedUrl: older, searchHits: episodes }),
+    episodes,
+  );
+  assert.equal(staleEpisode.playbackCorrect, false);
 });
 
 test("the graded hit is the page that produced the stream", async () => {
@@ -689,6 +815,63 @@ test("the live eval waits after a web request before the next case", async () =>
   }
 });
 
+test("an 80s album can take its year from the artist page in the same search", () => {
+  const album = "https://open.spotify.com/album/" + "e".repeat(22);
+  const early = "https://open.spotify.com/album/" + "f".repeat(22);
+  const saved = gradeQualityCase(
+    qualityCase("fall-album"),
+    trace({
+      answer: "Playing This Nation's Saving Grace by The Fall.",
+      startedUrl: album,
+      searchHits: [
+        hit("The Fall | Spotify", "This Nation's Saving Grace 1985 • Album", "https://open.spotify.com/artist/" + "a".repeat(22)),
+        hit("This Nation's Saving Grace - Album by The Fall", "The Fall.", album),
+      ],
+    }),
+    [],
+  );
+  assert.equal(saved.answerCorrect, true);
+  assert.equal(saved.playbackCorrect, true);
+  const seventies = gradeQualityCase(
+    qualityCase("fall-album"),
+    trace({
+      answer: "Playing Live at the Witch Trials by The Fall.",
+      startedUrl: early,
+      searchHits: [
+        hit("The Fall | Spotify", "This Nation's Saving Grace 1985 • Album", "https://open.spotify.com/artist/" + "a".repeat(22)),
+        hit("Live at the Witch Trials - Album by The Fall", "The Fall.", early),
+      ],
+    }),
+    [],
+  );
+  assert.equal(seventies.playbackCorrect, false);
+});
+
+test("a collaboration is not Leonard Cohen's own recording", () => {
+  const track = "https://open.spotify.com/track/" + "b".repeat(22);
+  const solo = "https://open.spotify.com/track/" + "c".repeat(22);
+  const grade = gradeQualityCase(
+    qualityCase("cohen-song"),
+    trace({
+      answer: "Playing Hallelujah by Leonard Cohen.",
+      startedUrl: track,
+      searchHits: [hit("Hallelujah - song and lyrics by Leonard Cohen, Richard & Adam", "Leonard Cohen.", track)],
+    }),
+    [],
+  );
+  assert.equal(grade.playbackCorrect, false);
+  const own = gradeQualityCase(
+    qualityCase("cohen-song"),
+    trace({
+      answer: "Playing Hallelujah by Leonard Cohen.",
+      startedUrl: solo,
+      searchHits: [hit("Hallelujah - song and lyrics by Leonard Cohen", "Leonard Cohen.", solo)],
+    }),
+    [],
+  );
+  assert.equal(own.playbackCorrect, true);
+});
+
 test("the eval command passes only when every case did what was asked", async () => {
   const dir = mkdtempSync(join(tmpdir(), "radio-days-eval-"));
   try {
@@ -748,7 +931,8 @@ test("the radio's own turn records music search and playback", async () => {
   assert.equal(album.startedUrl, fallAlbum);
   assert.equal(album.answer.includes("This Nation's Saving Grace"), true);
   assert.equal(album.answer.includes("The Fall"), true);
-  assert.equal(album.fetchedUrls.length, 0);
+  assert.equal(album.fetchedUrls.every((url) => new URL(url).hostname === "musicbrainz.org"), true);
+  assert.equal(album.fetchedUrls.includes(fallAlbum), false);
   const fallGrade = gradeQualityCase(qualityCase("fall-album"), album, album.searchHits);
   assert.equal(fallGrade.playbackCorrect, true);
   assert.equal(fallGrade.answerCorrect, true);

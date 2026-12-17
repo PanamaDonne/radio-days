@@ -3,8 +3,8 @@ import test from "node:test";
 
 import { WHISPER_BASE, WHISPER_TINY, whisperModelForMeasurement } from "../src/models.ts";
 
-test("speech-to-text starts at English faster-whisper base", () => {
-  assert.equal(WHISPER_BASE, "Systran/faster-whisper-base.en");
+test("speech-to-text starts at multilingual faster-whisper small", () => {
+  assert.equal(WHISPER_BASE, "Systran/faster-whisper-small");
   assert.equal(whisperModelForMeasurement(null), WHISPER_BASE);
 });
 

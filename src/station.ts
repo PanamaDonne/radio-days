@@ -1,6 +1,9 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { lstatSync, unlinkSync } from "node:fs";
+import { connect, isIP } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { stationUrlAllowed } from "./admin/state.ts";
 import { isHouseAddress, normalizeHost } from "./local-url.ts";
@@ -60,11 +63,63 @@ export type StationLookup = (hostname: string) => Promise<readonly string[]>;
 
 let current: StationProcess | null = null;
 
-export function stationPlayCommand(url: string): { command: string; args: string[] } {
+export function stationIpcPath(): string {
+  return join(tmpdir(), "radio-days-mpv.sock");
+}
+
+export function stationVolume(level: number): number {
+  if (!Number.isInteger(level) || level < 0 || level > 100) return 100;
+  return level;
+}
+
+export function stationPlayCommand(url: string, volume = 100): { command: string; args: string[] } {
   return {
     command: "mpv",
-    args: ["--no-config", "--no-video", "--really-quiet", "--ytdl=no", "--load-scripts=no", "--access-references=no", "--", url],
+    args: [
+      "--no-config",
+      "--no-video",
+      "--really-quiet",
+      `--volume=${stationVolume(volume)}`,
+      "--ytdl=no",
+      "--load-scripts=no",
+      "--access-references=no",
+      `--input-ipc-server=${stationIpcPath()}`,
+      "--",
+      url,
+    ],
   };
+}
+
+export function setStationVolume(level: number): Promise<void> {
+  const volume = stationVolume(level);
+  const path = stationIpcPath();
+  return new Promise((resolveDone) => {
+    let stat;
+    try {
+      stat = lstatSync(path);
+    } catch {
+      resolveDone();
+      return;
+    }
+    if (stat.isSymbolicLink() || !stat.isSocket()) {
+      resolveDone();
+      return;
+    }
+    const socket = connect(path);
+    const timer = setTimeout(() => {
+      socket.destroy();
+      resolveDone();
+    }, 300);
+    const done = (): void => {
+      clearTimeout(timer);
+      resolveDone();
+    };
+    socket.once("connect", () => {
+      socket.end(`${JSON.stringify({ command: ["set_property", "volume", volume] })}\n`);
+    });
+    socket.once("error", done);
+    socket.once("close", done);
+  });
 }
 
 export function stopStationPlayback(): void {
@@ -72,9 +127,14 @@ export function stopStationPlayback(): void {
   current = null;
 }
 
-export function startStationPlayer(url: string, env: NodeJS.ProcessEnv, spawnImpl: StationSpawn = launchStation): boolean {
+export function startStationPlayer(
+  url: string,
+  env: NodeJS.ProcessEnv,
+  spawnImpl: StationSpawn = launchStation,
+  volume = 100,
+): boolean {
   if (!stationUrlAllowed(url)) return false;
-  const launch = stationPlayCommand(url);
+  const launch = stationPlayCommand(url, volume);
   current?.kill();
   const child = spawnImpl(launch.command, launch.args, envForLocalModels(env));
   child.on("error", () => undefined);
@@ -87,9 +147,10 @@ export async function playStationFrame(
   env: NodeJS.ProcessEnv = process.env,
   spawnImpl: StationSpawn = launchStation,
   lookupHost: StationLookup = defaultLookup,
+  volume = 100,
 ): Promise<boolean> {
   if (!(await stationResolvesPublic(url, lookupHost))) return false;
-  return startStationPlayer(url, env, spawnImpl);
+  return startStationPlayer(url, env, spawnImpl, volume);
 }
 
 export async function stationResolvesPublic(url: string, lookupHost: StationLookup = defaultLookup): Promise<boolean> {
@@ -970,7 +1031,18 @@ async function defaultLookup(hostname: string): Promise<readonly string[]> {
   return records.map((record) => record.address);
 }
 
+function clearStationIpc(): void {
+  const path = stationIpcPath();
+  try {
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink() || stat.isSocket()) unlinkSync(path);
+  } catch {
+    // The socket is absent.
+  }
+}
+
 function launchStation(command: string, args: readonly string[], env: NodeJS.ProcessEnv): ChildProcess {
+  clearStationIpc();
   return spawn(command, args, {
     stdio: "ignore",
     env: env,
