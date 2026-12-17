@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import { EN } from "./messages.ts";
 import { safeWritePath } from "./safe-path.ts";
-import { calendarDayStamp } from "./spotify-link.ts";
+import { calendarDayStamp, soloPerformance } from "./spotify-link.ts";
 import type { SearchHit } from "./web-search.ts";
 
 const SPOKEN_URL = "http://example.com/stream.mp3";
@@ -25,7 +25,9 @@ export type PlayExpect = {
   words?: readonly string[];
   decade?: { start: number; end: number };
   latest?: boolean;
+  first?: boolean;
   original?: boolean;
+  catalog?: "album" | "track" | "episode" | "show";
 };
 
 export type QualityCase = {
@@ -233,6 +235,41 @@ export const QUALITY_CASES: readonly QualityCase[] = [
     answer: "search-play",
     play: "from-search",
     expect: { words: ["sommar"] },
+  },
+  {
+    id: "song-by",
+    utterance: "Play a song by Nas",
+    answer: "search-play",
+    play: "from-search",
+    expect: { artist: "Nas", catalog: "track" },
+  },
+  {
+    id: "album-by",
+    utterance: "Play an album by Nas",
+    answer: "search-play",
+    play: "from-search",
+    expect: { artist: "Nas", catalog: "album" },
+  },
+  {
+    id: "first-album",
+    utterance: "Play the first album by Nas",
+    answer: "search-play",
+    play: "from-search",
+    expect: { artist: "Nas", catalog: "album", first: true },
+  },
+  {
+    id: "latest-album-by",
+    utterance: "Play the latest album by The Fall",
+    answer: "search-play",
+    play: "from-search",
+    expect: { artist: "The Fall", catalog: "album", latest: true },
+  },
+  {
+    id: "latest-episode-with",
+    utterance: "Play the latest episode with MFF-podden",
+    answer: "search-play",
+    play: "from-search",
+    expect: { words: ["mff", "podden"], latest: true },
   },
 ];
 
@@ -537,17 +574,54 @@ function expectMatches(item: QualityCase, hit: SearchHit, startedUrl: string, ev
   if (expect.artist !== undefined && !sameName(hitArtist(hit.title), expect.artist)) return false;
   if (expect.station !== undefined && !hasStationToken(hit.title, expect.station) && !hasStationToken(startedUrl, expect.station)) return false;
   if (expect.words !== undefined && !wordsMatchPlay(expect.words, hit, startedUrl, evidence)) return false;
-  if (expect.decade !== undefined && !hitYearIn(hit, expect.decade)) return false;
-  if (expect.latest === true && !isNewest(hit, evidence, expect.words ?? [])) return false;
+  if (expect.decade !== undefined && !hitYearIn(hit, expect.decade, evidence)) return false;
+  if (expect.catalog !== undefined && !catalogPage(startedUrl, expect.catalog)) return false;
+  if (expect.first === true && !isEarliestAlbum(hit, evidence)) return false;
+  if (expect.latest === true && expect.catalog === "album") {
+    if (!isNewestAlbum(hit, evidence)) return false;
+  } else if (expect.latest === true && !isNewest(hit, evidence, expect.words ?? []) && !showStartsLatest(startedUrl, hit, expect.words ?? [])) {
+    return false;
+  }
   if (expect.original === true && !isPlainTitle(hit.title)) return false;
-  return expect.artist !== undefined || expect.station !== undefined || expect.words !== undefined || expect.decade !== undefined || expect.latest === true || expect.original === true;
+  if (expect.original === true && expect.artist !== undefined && !soloPerformance(expect.artist, recordingCredit(hit.title))) return false;
+  return (
+    expect.artist !== undefined ||
+    expect.station !== undefined ||
+    expect.words !== undefined ||
+    expect.decade !== undefined ||
+    expect.latest === true ||
+    expect.first === true ||
+    expect.original === true ||
+    expect.catalog !== undefined
+  );
 }
 
-function hitYearIn(hit: SearchHit, decade: { start: number; end: number }): boolean {
-  const text = `${hit.title} ${hit.content}`;
+function hitYearIn(hit: SearchHit, decade: { start: number; end: number }, evidence: readonly SearchHit[]): boolean {
+  if (textHasYear(`${hit.title} ${hit.content}`, decade)) return true;
+  const name = catalogTitleWords(hit.title);
+  if (name.length === 0) return false;
+  for (const other of evidence) {
+    const text = `${other.title} ${other.content}`;
+    if (yearBesideName(name, text, decade)) return true;
+  }
+  return false;
+}
+
+function textHasYear(text: string, decade: { start: number; end: number }): boolean {
   for (const match of text.matchAll(/\b((?:19|20)\d{2})\b/g)) {
     const year = Number(match[1]);
     if (year >= decade.start && year <= decade.end) return true;
+  }
+  return false;
+}
+
+function yearBesideName(name: readonly string[], text: string, decade: { start: number; end: number }): boolean {
+  for (const match of text.matchAll(/\b((?:19|20)\d{2})\b/g)) {
+    const year = Number(match[1]);
+    if (year < decade.start || year > decade.end) continue;
+    const at = match.index ?? 0;
+    const window = text.slice(Math.max(0, at - 80), at).toLowerCase();
+    if (name.every((word) => window.includes(word))) return true;
   }
   return false;
 }
@@ -567,6 +641,70 @@ function isNewest(hit: SearchHit, evidence: readonly SearchHit[], expected: read
     if (otherStamp > best) best = otherStamp;
   }
   return stamp === best;
+}
+
+function catalogPage(url: string, kind: "album" | "track" | "episode" | "show"): boolean {
+  return new RegExp(`/${kind}/[A-Za-z0-9]{22}(?:[/?#]|$)`, "i").test(url);
+}
+
+function statedYear(text: string): number {
+  const released = /\b(?:released|release)\s+(?:in\s+)?((?:19|20)\d{2})\b/i.exec(text);
+  if (released?.[1] !== undefined) return Number(released[1]);
+  let year = 0;
+  for (const match of text.matchAll(/\b((?:19|20)\d{2})\b/g)) {
+    const value = Number(match[1]);
+    if (value > year) year = value;
+  }
+  return year;
+}
+
+function isSpecialAlbum(title: string): boolean {
+  return /\b(?:anthology|box|compilation|cover|covers|deluxe|expanded|karaoke|legacy|live|remix|remixes|tribute)\b/i.test(title);
+}
+
+function albumYears(evidence: readonly SearchHit[]): { url: string; year: number; plain: boolean }[] {
+  const rows: { url: string; year: number; plain: boolean }[] = [];
+  for (const item of evidence) {
+    const url = item.url?.trim() ?? "";
+    if (!catalogPage(url, "album")) continue;
+    rows.push({ url: urlKey(url), year: statedYear(`${item.title} ${item.content}`), plain: !isSpecialAlbum(item.title) });
+  }
+  return rows;
+}
+
+function isEarliestAlbum(hit: SearchHit, evidence: readonly SearchHit[]): boolean {
+  const rows = albumYears(evidence).filter((row) => row.year > 0);
+  const played = urlKey(hit.url ?? "");
+  if (!rows.some((row) => row.url === played)) return false;
+  let earliest = rows[0]?.year ?? 0;
+  for (const row of rows) if (row.year < earliest) earliest = row.year;
+  const atYear = rows.filter((row) => row.year === earliest);
+  const plain = atYear.filter((row) => row.plain);
+  const pool = plain.length > 0 ? plain : atYear;
+  return pool.some((row) => row.url === played);
+}
+
+function isNewestAlbum(hit: SearchHit, evidence: readonly SearchHit[]): boolean {
+  const rows = albumYears(evidence).filter((row) => row.year > 0);
+  const played = urlKey(hit.url ?? "");
+  const plain = rows.filter((row) => row.plain);
+  const pool = plain.length > 0 ? plain : rows;
+  let newest = 0;
+  for (const row of pool) if (row.year > newest) newest = row.year;
+  return newest > 0 && pool.some((row) => row.url === played && row.year === newest);
+}
+
+function showStartsLatest(startedUrl: string, hit: SearchHit, expected: readonly string[]): boolean {
+  if (!/\/show\/[A-Za-z0-9]{22}(?:[/?#]|$)/i.test(startedUrl)) return false;
+  const heard = new Set(words(`${hit.title} ${hit.content}`));
+  return expected.length > 0 && expected.every((word) => heard.has(word.toLowerCase()));
+}
+
+function recordingCredit(title: string): string {
+  const cleaned = title.replace(/\s+\|\s+spotify$/i, "").trim();
+  const albumBy = /^(.*?)\s+-\s+album by\s+(.+)$/i.exec(cleaned);
+  const by = /^(.*?)\s+by\s+(.+)$/i.exec(cleaned);
+  return (albumBy?.[2] ?? by?.[2] ?? "").trim();
 }
 
 function isTrailerText(text: string): boolean {
@@ -639,12 +777,19 @@ function catalogTitleWords(title: string): string[] {
 function hitArtist(title: string): string {
   const cleaned = title.replace(/\s+\|\s+spotify$/i, "").trim();
   const albumBy = /^(.*?)\s+-\s+album by\s+(.+)$/i.exec(cleaned);
-  if (albumBy?.[2] !== undefined) return albumBy[2].trim();
   const by = /^(.*?)\s+by\s+(.+)$/i.exec(cleaned);
-  if (by?.[2] !== undefined) return by[2].trim();
   const dash = /^(.*?)\s+-\s+(.+)$/.exec(cleaned);
-  if (dash?.[2] !== undefined) return dash[2].trim();
-  return "";
+  return primaryArtist(albumBy?.[2] ?? by?.[2] ?? dash?.[2] ?? "");
+}
+
+function primaryArtist(name: string): string {
+  const trimmed = name.trim();
+  const comma = trimmed.indexOf(",");
+  if (comma > 0) {
+    const primary = trimmed.slice(0, comma).trim();
+    if (primary.includes(" ")) return primary;
+  }
+  return trimmed;
 }
 
 function hasStationToken(text: string, station: string): boolean {
