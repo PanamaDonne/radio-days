@@ -216,7 +216,7 @@ async function readCatalog(url: string, fetchImpl: FetchImpl, lookupHost: Statio
   try {
     if (!(await stationResolvesPublic(url, lookupHost))) return { ok: false, reason: "miss" };
   } catch {
-    return { ok: false, reason: "miss" };
+    return { ok: false, reason: "unavailable" };
   }
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
@@ -234,13 +234,16 @@ async function readCatalog(url: string, fetchImpl: FetchImpl, lookupHost: Statio
         }
         return { ok: false, reason: "unavailable" };
       }
-      if (response.status !== 200) return { ok: false, reason: "miss" };
+      if (response.status !== 200) {
+        await response.body?.cancel()?.catch(() => undefined);
+        return { ok: false, reason: "unavailable" };
+      }
       const type = response.headers.get("content-type") ?? "";
       if (!type.toLowerCase().includes("application/json")) return { ok: false, reason: "miss" };
       const bytes = await readLimitedBody(response, CATALOG_BYTES);
       return { ok: true, body: JSON.parse(new TextDecoder().decode(bytes)) as unknown };
     } catch {
-      return { ok: false, reason: "miss" };
+      return { ok: false, reason: "unavailable" };
     }
   }
   return { ok: false, reason: "unavailable" };

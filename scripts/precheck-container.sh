@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rough latency report in a 4 CPU / 2 GB limit. Local English Whisper and Piper run.
+# Rough latency report in a 4 CPU / 2 GB limit. Local Whisper and Piper run.
 # The chat model is not called. This is not the PAN-300 3 second gate.
 set -eu
 cd "$(dirname "$0")/.."
@@ -35,8 +35,8 @@ prepare() {
     curl -fL --retry 3 -o "$voice_json.part" "$base/en_US-amy-medium.onnx.json"
     mv "$voice_json.part" "$voice_json"
   fi
-  if [ ! -e models/whisper/models--Systran--faster-whisper-base.en/refs/main ]; then
-    .venv/bin/python3 -c 'from faster_whisper import WhisperModel; WhisperModel("Systran/faster-whisper-base.en", device="cpu", compute_type="int8", download_root="models/whisper")'
+  if [ ! -e models/whisper/models--Systran--faster-whisper-small/refs/main ]; then
+    .venv/bin/python3 -c 'from faster_whisper import WhisperModel; WhisperModel("Systran/faster-whisper-small", device="cpu", compute_type="int8", download_root="models/whisper")'
   fi
   node --experimental-strip-types src/model-checksum-cli.ts
 }

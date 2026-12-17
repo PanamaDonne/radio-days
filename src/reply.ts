@@ -144,6 +144,7 @@ export function serverComplete(
   hear?: Hear,
   adjustVolume?: (direction: "up" | "down") => Promise<void>,
   wrapSearch?: (session: SearchSession) => SearchSession,
+  playback?: PlaybackSetup,
 ): (command: string, usedTokens: number) => Promise<Spoken> {
   const opened = openSearchSession(env, fetchImpl);
   const search = wrapSearch === undefined ? opened : wrapSearch(opened);
@@ -157,6 +158,7 @@ export function serverComplete(
       taste,
       hear,
       adjustVolume,
+      playback,
     });
   };
 }
@@ -174,8 +176,9 @@ export function houseCompleter(
     await spokenVolume(direction, env);
   },
   wrapSearch?: (session: SearchSession) => SearchSession,
+  playback?: PlaybackSetup,
 ): (command: string, usedTokens: number) => Promise<Spoken> {
-  return serverComplete(config, env, fetchImpl, () => householdExtras(dataDir, env), lookupHost, musicLog, taste, hear, adjustVolume, wrapSearch);
+  return serverComplete(config, env, fetchImpl, () => householdExtras(dataDir, env), lookupHost, musicLog, taste, hear, adjustVolume, wrapSearch, playback);
 }
 
 async function complete(

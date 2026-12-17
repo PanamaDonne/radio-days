@@ -43,10 +43,10 @@ test("the pre-check times local Whisper and Piper and does not call the chat mod
   assert.equal(utterance.length > 1000, true);
   assert.match(script, /2147483648/);
   assert.match(script, /400000 100000/);
-  assert.match(script, /Systran\/faster-whisper-base\.en/);
+  assert.match(script, /Systran\/faster-whisper-small/);
   const checksums = readFileSync("src/model-checksum.ts", "utf8");
   assert.match(checksums, /cf9ccdec59f05adee47173f6fb4d89e8b0c5f30c178748d2572fe4efd1d2724c/);
-  assert.match(checksums, /2a166925539a16005f14ff328359f9b9adb9dc4fb631bb3b227526862e93e2ef/);
+  assert.match(checksums, /3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671/);
   assert.equal(script.includes("+cpu"), false);
   assert.equal(/echo\s+['"]?-cpu/.test(script), false);
 });

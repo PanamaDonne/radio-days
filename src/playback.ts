@@ -26,6 +26,7 @@ import {
   readRankedAlbums,
   readRankedTracks,
   readWinningSong,
+  requestNames,
   spotifyIdQuery,
   safeCatalogName,
   showNameContains,
@@ -269,7 +270,8 @@ async function playSpotify(context: PlaybackContext): Promise<PlaybackOutcome> {
     if (blockedTitle !== null) return blockedTitle;
     const titled = await context.session.search(titleQuery);
     if (!titled.ok) return { ok: false, text: searchFailureText(titled.reason) };
-    const titleChoice = chooseSpotifyLink(titled.hits, { ...ask, artist: "" }, context.utterance);
+    const titledAsk = requestNames(ask.artist, context.utterance) ? ask : { ...ask, artist: "" };
+    const titleChoice = chooseSpotifyLink(titled.hits, titledAsk, context.utterance);
     if (titleChoice !== null) return startSpotify(app, titleChoice, secrets);
   }
   return { ok: false, text: found.hits.length === 0 ? EN.webSearchEmpty : EN.spotifyNotFound };

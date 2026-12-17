@@ -26,7 +26,7 @@ test("downloaded voice and whisper files are checked together", () => {
   const dir = mkdtempSync(join(tmpdir(), "radio-days-models-"));
   try {
     assert.throws(() => verifyDownloadedModels(dir), new Error(CHECKSUM_MISMATCH));
-    mkdirSync(join(dir, "models", "whisper", "models--Systran--faster-whisper-base.en", "snapshots", "rev"), {
+    mkdirSync(join(dir, "models", "whisper", "models--Systran--faster-whisper-small", "snapshots", "rev"), {
       recursive: true,
     });
     assert.throws(() => verifyDownloadedModels(dir), new Error(CHECKSUM_MISMATCH));

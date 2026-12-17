@@ -821,6 +821,10 @@ function namesFit(
   return namedInRequest(names.title, utterance) || namedInRequest(names.artist, utterance);
 }
 
+export function requestNames(name: string, utterance: string): boolean {
+  return namedInRequest(name, utterance);
+}
+
 function namedInRequest(name: string, utterance: string): boolean {
   const tokens = foldText(plainText(name)).match(/[\p{L}\p{N}]+/gu)?.filter((word) => word.length >= 3 && !SKIPPED.has(word)) ?? [];
   if (tokens.length === 0 || utterance.trim().length === 0) return false;

@@ -331,7 +331,7 @@ test("a contest reply searches for the winning song", async () => {
       return Response.json({ results: [] });
     }
     throw new Error("opened");
-  });
+  }, { playback: { spotifyApp: ready() } });
   assert.equal(queries[0], `Eurovision ${year} winner`);
 });
 
@@ -384,6 +384,8 @@ test("a decade keeps the latest album inside that decade", async () => {
         usage: { total_tokens: 4 },
       });
     }
+    const missed = catalogMiss(url);
+    if (missed !== null) return missed;
     if (!url.includes("/search")) throw new Error("opened");
     const query = new URL(url).searchParams.get("q") ?? "";
     queries.push(query);
@@ -398,7 +400,7 @@ test("a decade keeps the latest album inside that decade", async () => {
         { title: "Nas | Spotify", content: "Image 9 Illmatic 1994 • Album", url: "https://open.spotify.com/artist/" + "f".repeat(22) },
       ],
     });
-  }, { playback: { spotifyApp: ready() } });
+  }, { playback: { spotifyApp: ready() }, lookupHost: publicHost });
   assert.deepEqual(queries, ['"Nas" album spotify', '"Illmatic" "Nas" album spotify']);
   assert.equal(heard.startedUrl, illmatic);
   assert.equal(heard.text, "Playing Illmatic by Nas.");
@@ -583,7 +585,7 @@ test("a short show name does not replace the podcast title", async () => {
     if (!url.includes("/search")) throw new Error("opened");
     queries.push(new URL(url).searchParams.get("q") ?? "");
     return Response.json({ results: [] });
-  });
+  }, { playback: { spotifyApp: ready() } });
   assert.equal(queries[0], '"Sommar i P1" episode spotify');
 });
 
@@ -649,6 +651,34 @@ test("a model station query cannot name an address or a secret", async () => {
   assert.equal(heard.stationUrl, undefined);
   assert.equal(heard.text.includes("Evil"), false);
   assert.equal(opened.includes(evil), false);
+});
+
+test("a title-only album search does not play another artist's album", async () => {
+  const other = "https://open.spotify.com/album/" + "g".repeat(22);
+  const queries: string[] = [];
+  const heard = await replyWithModel("Play Grace by Jeff Buckley", config, 0, searchEnv, async (url) => {
+    if (url.includes("/chat/completions")) {
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify({ action: "album", title: "Grace", artist: "Jeff Buckley" }) } }],
+        usage: { total_tokens: 4 },
+      });
+    }
+    const missed = catalogMiss(url);
+    if (missed !== null) return missed;
+    if (!url.includes("/search")) throw new Error("opened");
+    const query = new URL(url).searchParams.get("q") ?? "";
+    queries.push(query);
+    if (query === '"Grace" album spotify') {
+      return Response.json({
+        results: [{ title: "Grace - Album by Someone Else", content: "Someone Else.", url: other }],
+      });
+    }
+    return Response.json({ results: [] });
+  }, { playback: { spotifyApp: ready() }, lookupHost: publicHost });
+  assert.equal(queries.includes('"Grace" album spotify'), true);
+  assert.equal(heard.startedUrl, undefined);
+  assert.equal(heard.startedUrl === other, false);
+  assert.equal(heard.text.includes("Someone Else"), false);
 });
 
 test("a live or misspelled title does not confirm the album", () => {

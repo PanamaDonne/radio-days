@@ -591,7 +591,7 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(readme, "The house server accepts a paired radio, or a browser on localhost.");
   says(readme, "A page from another host, including a lookalike such as localhost.evil.com or evil.local, is refused before the connection opens.");
   says(readme, "Downloaded models are checked against their sha256 before use.");
-  says(readme, "rhasspy/piper-voices (`en_US-amy-medium`) is MIT, piper-tts 1.8.0 is GPL-3.0-or-later, faster-whisper 1.2.1 and Systran/faster-whisper-base.en are MIT, and pymicro-wakeword 2.5.0 is Apache-2.0.");
+  says(readme, "rhasspy/piper-voices (`en_US-amy-medium`) is MIT, piper-tts 1.8.0 is GPL-3.0-or-later, faster-whisper 1.2.1 and Systran/faster-whisper-small are MIT, and pymicro-wakeword 2.5.0 is Apache-2.0.");
   assert.match(readme, /Hey Jarvis/);
   assert.match(readme, /microWakeWord/);
   assert.match(readme, /npm run server/);
@@ -601,7 +601,7 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.ok(npmCi >= 0 && npmCi < server);
   assert.ok(precheck >= 0 && precheck < server);
   assert.match(readme, /127\.0\.0\.1/);
-  assert.match(readme, /Systran\/faster-whisper-base\.en/);
+  assert.match(readme, /Systran\/faster-whisper-small/);
   assert.match(readme, /en_US-amy-medium/);
   assert.match(readme, /Mac mini M4/);
   assert.match(agents, /Vera/);

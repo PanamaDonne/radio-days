@@ -387,6 +387,45 @@ test("a first album does not play a later Spotify hit when the catalog stays bus
   assert.equal(heard.startedUrl === wishkah, false);
 });
 
+test("a first album does not play a later Spotify hit when the catalog returns 500", async () => {
+  await catalogFailureDoesNotPlay("first", 500);
+});
+
+test("a latest album does not play a Spotify hit when the catalog times out", async () => {
+  await catalogFailureDoesNotPlay("latest", "timeout");
+});
+
+test("a first album does not play a later Spotify hit when the catalog returns 403", async () => {
+  await catalogFailureDoesNotPlay("first", 403);
+});
+
+async function catalogFailureDoesNotPlay(when: "first" | "latest", failure: 500 | 403 | "timeout"): Promise<void> {
+  const wishkah = `https://open.spotify.com/album/${"w".repeat(22)}`;
+  const queries: string[] = [];
+  const heard = await replyTo(`Play the ${when} Nirvana album`, config, 0, searchEnv, async (url) => {
+    if (url.includes("/chat/completions")) {
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify({ action: "album", artist: "Nirvana", when }) } }],
+        usage: { total_tokens: 4 },
+      });
+    }
+    const parsed = new URL(url);
+    if (parsed.hostname === "musicbrainz.org") {
+      if (failure === "timeout") throw new Error("timed out");
+      return new Response(null, { status: failure });
+    }
+    if (!url.includes("/search")) throw new Error("opened");
+    queries.push(parsed.searchParams.get("q") ?? "");
+    return Response.json({
+      results: [{ title: "From The Muddy Banks Of The Wishkah - Album by Nirvana", content: "Released in 1996.", url: wishkah }],
+    });
+  }, { playback: { spotifyApp: ready() }, lookupHost: publicHost });
+  assert.deepEqual(queries, []);
+  assert.equal(heard.startedUrl, undefined);
+  assert.equal(heard.text, "I could not find that on Spotify.");
+  assert.equal(heard.startedUrl === wishkah, false);
+}
+
 const NIRVANA = "5b11f4ce-a62d-471e-81fc-a69a8278c7da";
 const DYLAN = "72c536dc-7137-4477-a521-567eeb840fa8";
 const busyOnce = new Set<string>();

@@ -76,6 +76,19 @@ test("the house server logs the catalog search for a first album", async () => {
     scriptedHear,
     undefined,
     (session) => notingSearch(session, ["search-token"], (line) => lines.push(line)),
+    {
+      spotifyApp: {
+        async running() {
+          return true;
+        },
+        async play() {
+          return { text: "", subject: { title: "", artist: "" } };
+        },
+        async reachesRadio() {
+          return true;
+        },
+      },
+    },
   );
   await complete("Play the first album by Nas", 0);
   assert.equal(lines[0], 'Search: "Nas" album spotify (0)\n');
