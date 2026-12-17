@@ -10,6 +10,7 @@ import { isSilence } from "./audio.ts";
 import { AsyncQueue } from "./async-queue.ts";
 import type { DeviceFrame, ServerFrame } from "./device-loop.ts";
 import { Lamp } from "./lamp.ts";
+import { currentHouseLevel } from "./loudness.ts";
 import { LISTEN_TIMEOUT_MS, MAX_UTTERANCE_BYTES, MIN_SPEECH_BYTES, SILENCE_RMS } from "./listen.ts";
 import { isLocalWebSocketUrl, normalizeHost, resolvedAddressesAreLoopback } from "./local-url.ts";
 import { EN } from "./messages.ts";
@@ -128,10 +129,14 @@ export function decodeServerFrame(raw: string): ServerFrame | null {
     "sampleRateHz" in parsed &&
     typeof parsed.sampleRateHz === "number"
   ) {
-    return { type: "speech", pcmBase64: parsed.pcmBase64, sampleRateHz: parsed.sampleRateHz };
+    const volume = frameVolume(parsed);
+    return volume === undefined
+      ? { type: "speech", pcmBase64: parsed.pcmBase64, sampleRateHz: parsed.sampleRateHz }
+      : { type: "speech", pcmBase64: parsed.pcmBase64, sampleRateHz: parsed.sampleRateHz, volume };
   }
   if (type === "station" && "url" in parsed && typeof parsed.url === "string" && stationUrlAllowed(parsed.url)) {
-    return { type: "station", url: parsed.url };
+    const volume = frameVolume(parsed);
+    return volume === undefined ? { type: "station", url: parsed.url } : { type: "station", url: parsed.url, volume };
   }
   if (type === "stop") return { type: "stop" };
   return null;
@@ -140,6 +145,21 @@ export function decodeServerFrame(raw: string): ServerFrame | null {
 export function houseListeningLine(url: string): string {
   if (!isLocalWebSocketUrl(url)) throw new Error(EN.serverRemote);
   return `House server listening on ${url}`;
+}
+
+function frameVolume(parsed: object): number | undefined {
+  if (!("volume" in parsed) || typeof parsed.volume !== "number") return undefined;
+  if (!Number.isInteger(parsed.volume) || parsed.volume < 0 || parsed.volume > 100) return undefined;
+  return parsed.volume;
+}
+
+function speechFrame(audio: { pcm: Buffer; sampleRateHz: number }): ServerFrame {
+  return {
+    type: "speech",
+    pcmBase64: audio.pcm.toString("base64"),
+    sampleRateHz: audio.sampleRateHz,
+    volume: currentHouseLevel(),
+  };
 }
 
 function pcmFrom(base64: string): Buffer | null {
@@ -233,13 +253,9 @@ export async function acceptHouseSession(input: {
     armed = answered.armed;
     if (!armed) armedAt = null;
     if (answered.speech !== null) {
-      input.send({
-        type: "speech",
-        pcmBase64: answered.speech.pcm.toString("base64"),
-        sampleRateHz: answered.speech.sampleRateHz,
-      });
+      input.send(speechFrame(answered.speech));
       if (answered.stopped !== true && answered.stationUrl !== undefined && stationUrlAllowed(answered.stationUrl)) {
-        input.send({ type: "station", url: answered.stationUrl });
+        input.send({ type: "station", url: answered.stationUrl, volume: currentHouseLevel() });
         stationOn = true;
       } else if (answered.stopped !== true && answered.startedUrl !== undefined && answered.startedUrl.trim().length > 0) {
         input.send({ type: "stop" });
@@ -395,7 +411,7 @@ export async function acceptHouseSession(input: {
         return;
       }
       const id = `pattern-${randomUUID()}`;
-      input.send({ type: "speech", pcmBase64: audio.pcm.toString("base64"), sampleRateHz: audio.sampleRateHz });
+      input.send(speechFrame(audio));
       input.send({ type: "listening", answerId: id });
       const token = {};
       const timer = setTimeout(() => {

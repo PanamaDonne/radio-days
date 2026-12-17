@@ -13,6 +13,7 @@ export type DeviceState = {
   pending: Buffer;
   sent: number;
   voicedAfterWake: number;
+  quietBytes: number;
 };
 
 export type DeviceEffect =
@@ -22,7 +23,7 @@ export type DeviceEffect =
   | { kind: "cancel" };
 
 export function emptyDeviceState(): DeviceState {
-  return { phase: "idle", armedAt: null, pending: Buffer.alloc(0), sent: 0, voicedAfterWake: 0 };
+  return { phase: "idle", armedAt: null, pending: Buffer.alloc(0), sent: 0, voicedAfterWake: 0, quietBytes: 0 };
 }
 
 export function stepDevice(
@@ -66,17 +67,18 @@ export function stepDevice(
     const next = Buffer.concat([pending, input.frame]);
     const start = Math.max(0, next.length - PREROLL_BYTES);
     return {
-      state: { phase, armedAt, pending: Buffer.from(next.subarray(start)), sent: 0, voicedAfterWake: 0 },
+      state: { phase, armedAt, pending: Buffer.from(next.subarray(start)), sent: 0, voicedAfterWake: 0, quietBytes: 0 },
       woke: false,
       effect: { kind: "idle" },
     };
   }
   if (phase === "hold") {
-    return { state: { phase, armedAt, pending, sent, voicedAfterWake }, woke: false, effect: { kind: "idle" } };
+    return { state: { phase, armedAt, pending, sent, voicedAfterWake, quietBytes: 0 }, woke: false, effect: { kind: "idle" } };
   }
 
   if (!woke && !isSilence(input.frame, SILENCE_RMS)) voicedAfterWake += input.frame.length;
   pending = Buffer.concat([pending, input.frame]);
+  const quietBytes = isSilence(input.frame, SILENCE_RMS) ? (woke ? input.frame.length : state.quietBytes + input.frame.length) : 0;
   const decision = decideListen({
     armed: true,
     armedAt,
@@ -84,13 +86,14 @@ export function stepDevice(
     pending,
     frame: input.frame,
     awaitingRequest: voicedAfterWake < WAKE_TAIL_BYTES,
+    quietBytes,
   });
   if (decision === "disarm" || decision === "skip-silent") {
     return { state: emptyDeviceState(), woke, effect: { kind: "cancel" } };
   }
   if (decision === "transcribe") {
     return {
-      state: { phase: "hold", armedAt, pending: Buffer.alloc(0), sent: 0, voicedAfterWake: 0 },
+      state: { phase: "hold", armedAt, pending: Buffer.alloc(0), sent: 0, voicedAfterWake: 0, quietBytes: 0 },
       woke,
       effect: { kind: "end" },
     };
@@ -98,7 +101,7 @@ export function stepDevice(
   if (decision === "wait") {
     const forward = Buffer.from(pending.subarray(sent));
     return {
-      state: { phase: "collecting", armedAt, pending, sent: pending.length, voicedAfterWake },
+      state: { phase: "collecting", armedAt, pending, sent: pending.length, voicedAfterWake, quietBytes },
       woke,
       effect: forward.length > 0 ? { kind: "forward", pcm: forward } : { kind: "idle" },
     };
@@ -119,8 +122,8 @@ export type DeviceFrame =
   | { type: "ready"; answerId: string };
 
 export type ServerFrame =
-  | { type: "speech"; pcmBase64: string; sampleRateHz: number }
-  | { type: "station"; url: string }
+  | { type: "speech"; pcmBase64: string; sampleRateHz: number; volume?: number }
+  | { type: "station"; url: string; volume?: number }
   | { type: "stop" }
   | { type: "done"; latencyMs: number | null }
   | { type: "listening"; answerId?: string }
@@ -137,7 +140,10 @@ export async function runDeviceLoop(input: {
   onScore?: (probabilities: readonly number[]) => void;
   now?: () => number;
   play: (audio: { pcm: Buffer; sampleRateHz: number }) => Promise<number>;
-  onStation?: (url: string) => Promise<void> | void;
+  holdInput?: () => Promise<void> | void;
+  releaseInput?: () => Promise<void> | void;
+  onVolume?: (level: number) => Promise<void> | void;
+  onStation?: (url: string, volume?: number) => Promise<void> | void;
   onStop?: () => Promise<void> | void;
   send: (frame: DeviceFrame) => void;
   close: () => void;
@@ -212,18 +218,38 @@ export async function runDeviceLoop(input: {
         wakeAudio = emptyWakeAudio();
         await input.suspend();
         try {
+          if (reply.volume !== undefined) {
+            try {
+              await input.onVolume?.(reply.volume);
+            } catch {
+              // A missing stream player does not skip the spoken reply.
+            }
+          }
+          // The microphone is stopped first, so speech can use the speaker for the whole sentence.
+          try {
+            await input.holdInput?.();
+          } catch {
+            // Speech still plays if the microphone cannot be paused.
+          }
           const firstByteAt = await input.play({
             pcm: Buffer.from(reply.pcmBase64, "base64"),
             sampleRateHz: reply.sampleRateHz,
           });
           if (speechEndedAt !== 0) input.onLatency?.(firstByteAt - speechEndedAt);
+        } catch {
+          // A failed speaker does not end the session. The next wake still listens.
         } finally {
           playback.active = false;
+          try {
+            await input.releaseInput?.();
+          } catch {
+            // Listening resumes on the next frame.
+          }
         }
         continue;
       }
       if (reply.type === "station") {
-        await input.onStation?.(reply.url);
+        await input.onStation?.(reply.url, reply.volume);
         continue;
       }
       if (reply.type === "stop") {
@@ -234,7 +260,7 @@ export async function runDeviceLoop(input: {
         follow.up = true;
         if (reply.answerId !== undefined) {
           answerId = reply.answerId;
-          state = { phase: "hold", armedAt: now(), pending: Buffer.alloc(0), sent: 0, voicedAfterWake: 0 };
+          state = { phase: "hold", armedAt: now(), pending: Buffer.alloc(0), sent: 0, voicedAfterWake: 0, quietBytes: 0 };
         }
         continue;
       }

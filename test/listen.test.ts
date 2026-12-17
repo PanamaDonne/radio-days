@@ -7,6 +7,7 @@ import {
   decideListen,
   LISTEN_TIMEOUT_MS,
   overlapTail,
+  END_QUIET_BYTES,
   WAKE_PAUSE_MS,
   WAKE_WINDOW_BYTES,
 } from "../src/listen.ts";
@@ -64,17 +65,26 @@ test("silence after the wake pause sends the utterance", () => {
   assert.equal(decision, "transcribe");
 });
 
-test("silence after the request ends listening during the wake pause", () => {
+test("a short pause keeps the request and a quiet stretch ends it", () => {
   const armedAt = 1_000;
-  const decision = decideListen({
+  const pending = tone(WAKE_WINDOW_BYTES);
+  const brief = decideListen({
     armed: true,
     armedAt,
     now: armedAt + 400,
-    pending: tone(WAKE_WINDOW_BYTES),
+    pending,
     frame: Buffer.alloc(3_200),
   });
+  const ended = decideListen({
+    armed: true,
+    armedAt,
+    now: armedAt + 1_200,
+    pending,
+    frame: Buffer.alloc(END_QUIET_BYTES),
+  });
 
-  assert.equal(decision, "transcribe");
+  assert.equal(brief, "wait");
+  assert.equal(ended, "transcribe");
 });
 
 test("silence is not sent to speech recognition", () => {
@@ -106,7 +116,7 @@ test("a command longer than two seconds waits until the utterance ends", () => {
     armedAt: null,
     now: 0,
     pending: loud,
-    frame: Buffer.alloc(100),
+    frame: Buffer.alloc(END_QUIET_BYTES),
   });
   assert.equal(ended, "transcribe");
   assert.equal(overlapTail(loud).length, 16_000 * 2);

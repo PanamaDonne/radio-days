@@ -992,6 +992,9 @@ test("the station player uses the found URL and the child env has no search toke
   assert.equal(command.args.includes("--load-scripts=no"), true);
   assert.equal(command.args.includes("--access-references=no"), true);
   assert.equal(command.args[command.args.length - 1], STREAM);
+  assert.equal(command.args.includes("--volume=100"), true);
+  assert.equal(stationPlayCommand(STREAM, 40).args.includes("--volume=40"), true);
+  assert.equal(stationPlayCommand(STREAM, 40.5).args.includes("--volume=100"), true);
   const seen: { args: readonly string[]; env: NodeJS.ProcessEnv }[] = [];
   const started = startStationPlayer(STREAM, { RADIO_DAYS_SEARCH_TOKEN: "search-token", PATH: "/usr/bin" }, (cmd, args, env) => {
     assert.equal(cmd, "mpv");

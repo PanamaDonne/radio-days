@@ -428,6 +428,11 @@ test("a frame without a sample rate is not a reply", () => {
   assert.equal(decodeServerFrame('{"type":"speech","pcmBase64":"YQ=="}'), null);
   const speech = decodeServerFrame('{"type":"speech","pcmBase64":"YQ==","sampleRateHz":16000}');
   assert.equal(speech?.type, "speech");
+  const quieter = decodeServerFrame('{"type":"speech","pcmBase64":"YQ==","sampleRateHz":16000,"volume":80}');
+  assert.equal(quieter?.type === "speech" ? quieter.volume : undefined, 80);
+  const ignored = decodeServerFrame('{"type":"speech","pcmBase64":"YQ==","sampleRateHz":16000,"volume":400}');
+  assert.equal(ignored?.type, "speech");
+  assert.equal(ignored?.type === "speech" ? ignored.volume : undefined, undefined);
 });
 
 test("audio after the listen window is dropped", async () => {

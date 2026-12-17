@@ -11,10 +11,12 @@ import {
   isSilence,
   playbackArgs,
   playbackCommand,
+  playbackFileCommand,
   rms,
   watchMicrophone,
   whenPlayerExits,
 } from "../src/audio.ts";
+import { scalePcm } from "../src/loudness.ts";
 import { EN } from "../src/messages.ts";
 
 test("only the audio device changes between the home server and the radio", () => {
@@ -51,6 +53,20 @@ test("the Mac captures 16 kHz mono from CoreAudio and plays on its speaker", () 
   assert.equal(playbackCommand("darwin", "Built-in Microphone", 22050).args.at(-1), "Built-in Microphone");
   assert.equal(captureCommand("linux", "default").command, "arecord");
   assert.equal(playbackCommand("linux", "default", 22050).command, "aplay");
+  const filed = playbackFileCommand("darwin", "default", 22050, "/tmp/radio-days-speech.raw");
+  assert.equal(filed.command, "play");
+  assert.equal(filed.args.at(-1), "/tmp/radio-days-speech.raw");
+  assert.equal(filed.args.includes("-"), false);
+});
+
+test("a lower volume scales the spoken samples", () => {
+  const pcm = Buffer.alloc(4);
+  pcm.writeInt16LE(2_000, 0);
+  pcm.writeInt16LE(-2_000, 2);
+  const half = scalePcm(pcm, 50);
+  assert.equal(half.readInt16LE(0), 1_000);
+  assert.equal(half.readInt16LE(2), -1_000);
+  assert.equal(scalePcm(pcm, 100).readInt16LE(0), 2_000);
 });
 
 test("a microphone error ends listening", () => {

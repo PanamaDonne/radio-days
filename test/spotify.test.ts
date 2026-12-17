@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { AsyncQueue } from "../src/async-queue.ts";
 import { resolveConfig } from "../src/config.ts";
+import { currentHouseLevel, HOUSE_VOLUME_STEP, resetHouseLevel, spokenVolume } from "../src/loudness.ts";
 import { runDeviceLoop, type ServerFrame } from "../src/device-loop.ts";
 import { acceptHouseSession, decodeServerFrame } from "../src/house-server.ts";
 import { EN } from "../src/messages.ts";
@@ -15,6 +16,7 @@ import {
   defaultOutputDevice,
   localSpotifyApp,
   spotifyPlayCommand,
+  spotifyVolumeCommand,
   type SpotifySpawn,
   type SpotifyTarget,
 } from "../src/spotify-app.ts";
@@ -41,6 +43,33 @@ const searchEnv = {
   RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080",
   RADIO_DAYS_SEARCH_TOKEN: "search-token",
 };
+
+test("volume down sets Spotify's own sound volume", async () => {
+  resetHouseLevel();
+  const seen: string[] = [];
+  const env = { PATH: "/usr/bin" };
+  const level = await spokenVolume("down", env, async (_command, args) => {
+    seen.push(args.join("\n"));
+    return { code: 0, stdout: "" };
+  });
+  assert.equal(level, 100 - HOUSE_VOLUME_STEP);
+  assert.equal(currentHouseLevel(), level);
+  assert.equal(seen[0]?.includes(`set sound volume to ${level}`), true);
+  assert.equal(spotifyVolumeCommand(101), null);
+  assert.equal(spotifyVolumeCommand(1.5), null);
+  const closed = await spokenVolume("down", env, async () => {
+    throw new Error("Spotify is closed");
+  });
+  assert.equal(closed, level - HOUSE_VOLUME_STEP);
+  resetHouseLevel();
+  let floor = currentHouseLevel();
+  for (let step = 0; step < 8; step += 1) {
+    floor = await spokenVolume("down", env, async () => ({ code: 0, stdout: "" }));
+  }
+  assert.equal(floor, 0);
+  assert.equal(await spokenVolume("up", env, async () => ({ code: 0, stdout: "" })), HOUSE_VOLUME_STEP);
+  resetHouseLevel();
+});
 
 function ask(fields: Partial<CatalogAsk> & Pick<CatalogAsk, "kind">): CatalogAsk {
   return { title: "", artist: "", decade: null, edition: new Set<string>(), ...fields };

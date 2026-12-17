@@ -218,11 +218,11 @@ test("a failure to speak still returns the radio to idle", async () => {
   assert.equal(lamp.state, "idle");
 });
 
-test("the voice worker keeps audio in memory and listens in English", () => {
+test("the voice worker transcribes the whole clip with multilingual small whisper", () => {
   const source = readFileSync("scripts/voice-worker.py", "utf8");
-  assert.equal(source.includes("vad_filter=True"), true);
+  assert.equal(source.includes("vad_filter=False"), true);
   assert.equal(source.includes("local_files_only=offline"), true);
-  assert.equal(source.includes('language="en"'), true);
+  assert.equal(source.includes("language="), false);
   assert.equal(source.includes("en_US-amy-medium"), true);
-  assert.equal(source.includes("Systran/faster-whisper-base.en"), true);
+  assert.equal(source.includes("Systran/faster-whisper-small"), true);
 });

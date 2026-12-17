@@ -66,6 +66,35 @@ export function playbackCommand(platform: NodeJS.Platform, device: string, sampl
   return { command: "aplay", args: playbackArgs(device, sampleRate) };
 }
 
+export function playbackFileCommand(platform: NodeJS.Platform, device: string, sampleRate: number, file: string): AudioCommand {
+  assertDevice(device);
+  assertDevice(file);
+  if (platform === "darwin") {
+    const raw = ["-q", "-t", "raw", "-r", String(sampleRate), "-e", "signed-integer", "-b", "16", "-c", "1", "-L", file];
+    if (device === "default") return { command: "play", args: raw };
+    return { command: "sox", args: [...raw, "-t", "coreaudio", device] };
+  }
+  return { command: "aplay", args: [...playbackArgs(device, sampleRate), file] };
+}
+
+export function whenProcessExits(player: ChildProcess): Promise<void> {
+  return new Promise((resolveDone, reject) => {
+    let settled = false;
+    const fail = (): void => {
+      if (settled) return;
+      settled = true;
+      reject(new Error(EN.audioMissing));
+    };
+    player.on("error", fail);
+    player.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      if (code === 0) resolveDone();
+      else reject(new Error(EN.audioMissing));
+    });
+  });
+}
+
 export function rms(pcm: Buffer): number {
   const samples = Math.floor(pcm.length / 2);
   if (samples === 0) return 0;
