@@ -446,9 +446,9 @@ export function linkedArtistChart(html: string, baseUrl: string): string | null 
 
 // The chart link whose text is the artist. A different artist on the same page is not used.
 export function namedChartLink(html: string, baseUrl: string, artist: string): string | null {
-  const wanted = foldText(plainText(artist));
-  if (wanted.length === 0) return null;
-  return firstChartLink(html, baseUrl, wanted);
+  const name = plainText(artist);
+  if (name.length === 0) return null;
+  return firstChartLink(html, baseUrl, name);
 }
 
 // The chart site's own search form, filled with the artist. The address comes from the page.
@@ -486,7 +486,8 @@ function firstChartLink(html: string, baseUrl: string, artist: string | null): s
     }
     if (!isArtistChart(absolute)) continue;
     if (artist === null) return absolute;
-    if (foldText(plainText(decodeBasic(match[2] ?? ""))) === artist) return absolute;
+    const label = plainText(decodeBasic(match[2] ?? ""));
+    if (catalogArtistsMatch(artist, label)) return absolute;
   }
   return null;
 }
