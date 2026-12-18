@@ -207,17 +207,44 @@ export async function hearWithModel(input: {
       jsonObject: true,
     });
   } catch {
-    return { heard: emptyHeard("refuse"), calledModel: true, usedTokens: input.usedTokens, text: EN.failed };
+    const recovered = recoverHeardFromSpeech(input.utterance);
+    if (recovered === null) {
+      return { heard: emptyHeard("refuse"), calledModel: true, usedTokens: input.usedTokens, text: EN.failed };
+    }
+    const heard = withSpokenQuery(normalizeModelHeard(recovered, input.utterance), input.utterance);
+    return { heard, calledModel: true, usedTokens: input.usedTokens, text: "" };
   }
   if (!chat.calledModel) {
     return { heard: emptyHeard("refuse"), calledModel: false, usedTokens: chat.usedTokens, text: chat.text };
   }
   const parsed = parseHeard(chat.text);
   if (parsed === null) {
-    return { heard: emptyHeard("refuse"), calledModel: true, usedTokens: chat.usedTokens, text: EN.failed };
+    const recovered = recoverHeardFromSpeech(input.utterance);
+    if (recovered === null) {
+      return { heard: emptyHeard("refuse"), calledModel: true, usedTokens: chat.usedTokens, text: EN.failed };
+    }
+    const heard = withSpokenQuery(normalizeModelHeard(recovered, input.utterance), input.utterance);
+    return { heard, calledModel: true, usedTokens: chat.usedTokens, text: "" };
   }
   const heard = withSpokenQuery(normalizeModelHeard(parsed, input.utterance), input.utterance);
   return { heard, calledModel: true, usedTokens: chat.usedTokens, text: "" };
+}
+
+// When the local model returns invalid JSON, fixed playback phrases from HEARD_PROMPT can still be heard.
+export function recoverHeardFromSpeech(utterance: string): Heard | null {
+  const hinted = applySpokenPlaybackHints(emptyHeard("refuse"), utterance);
+  if (hinted.action !== "album" && hinted.action !== "track" && hinted.action !== "podcast") return null;
+  if (
+    hinted.contest.length === 0 &&
+    hinted.show.length === 0 &&
+    hinted.artist.length === 0 &&
+    hinted.title.length === 0 &&
+    hinted.decade.length === 0 &&
+    hinted.when === ""
+  ) {
+    return null;
+  }
+  return hinted;
 }
 
 // Deterministic cleanup of common model field mistakes. Does not replace the model's action choice from scratch.
@@ -272,6 +299,16 @@ export function normalizeModelHeard(heard: Heard, utterance: string): Heard {
   ) {
     next = { ...next, artist: "" };
   }
+  if (next.action === "album" && decadeBounds(next.decade) !== null && askTitle(next.title).length > 0 && !performerNamedInSpeech(next.title, utterance)) {
+    const by = /\balbum\s+by\s+(.+)$/iu.exec(utterance.trim().replace(/\.$/, ""));
+    const artist = by?.[1]?.trim() ?? next.artist.trim();
+    next = {
+      ...next,
+      title: "",
+      artist: artist.length > 0 ? artist : next.artist,
+      when: next.when === "" || next.when === "latest" ? "any" : next.when,
+    };
+  }
   const meta = metaTitleWords(next.title);
   if (meta === null) return applySpokenPlaybackHints(next, utterance);
   if (next.action === "album" && next.when === "") {
@@ -325,6 +362,19 @@ function applySpokenPlaybackHints(heard: Heard, utterance: string): Heard {
   if (firstBy?.[1] !== undefined) {
     const artist = firstBy[1].trim();
     if (artist.length > 0) next = { ...next, action: "album", artist, title: "", when: "first", show: "" };
+  }
+  const decadeAlbum = /\b(?:play\s+)?(?:an?\s+)?((?:19|20)?\d0)s\s+album\s+by\s+(.+)$/iu.exec(utterance.trim().replace(/\.$/, ""));
+  if (decadeAlbum?.[1] !== undefined && decadeAlbum[2] !== undefined) {
+    const decade = decadeAlbum[1].endsWith("s") ? decadeAlbum[1] : `${decadeAlbum[1]}s`;
+    const artist = decadeAlbum[2].trim();
+    if (artist.length > 0) {
+      next = { ...next, action: "album", decade, artist, title: "", when: "any", show: "" };
+    }
+  }
+  const episodeWith = /\blatest\s+episode\s+with\s+(.+)$/iu.exec(utterance.trim().replace(/\.$/, ""));
+  if (episodeWith?.[1] !== undefined) {
+    const show = episodeWith[1].trim();
+    if (show.length > 0) next = { ...next, action: "podcast", show, title: "", artist: "", when: "latest" };
   }
   return next;
 }

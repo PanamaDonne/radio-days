@@ -1833,6 +1833,9 @@ test("a decade, a loose title, and the latest episode play from Spotify", async 
         ],
       });
     }
+    if (query === '"MFF-podden" latest episode spotify' || query === '"MFF-podden" show spotify') {
+      return Response.json({ results: [] });
+    }
     assert.equal(query, '"MFF-podden" episode spotify');
     return Response.json({
       results: [
@@ -1853,7 +1856,13 @@ test("a decade, a loose title, and the latest episode play from Spotify", async 
   assert.equal(episode.startedUrl, newest);
   assert.equal(episode.text, "Playing Derbydagen by MFF-podden.");
   assert.equal(opened.includes(STREAM), false);
-  assert.deepEqual(queries, ['"the Fall" album spotify', '"halleluja" "Leonard Cohen" spotify', '"MFF-podden" episode spotify']);
+  assert.deepEqual(queries, [
+    '"the Fall" album spotify',
+    '"halleluja" "Leonard Cohen" spotify',
+    '"MFF-podden" episode spotify',
+    '"MFF-podden" latest episode spotify',
+    '"MFF-podden" show spotify',
+  ]);
 });
 
 test("a podcast episode plays from Spotify and a page or stream is not opened", async () => {

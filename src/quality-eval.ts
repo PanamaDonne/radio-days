@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { EN } from "./messages.ts";
 import { isRecord } from "./record.ts";
 import { safeWritePath } from "./safe-path.ts";
+import { catalogArtistsMatch } from "./music/catalog-artist.ts";
 import { calendarDayStamp, soloPerformance } from "./spotify-link.ts";
 import type { SearchHit } from "./web-search.ts";
 
@@ -576,7 +577,7 @@ function sourceHit(trace: TurnTrace): SearchHit | null {
 function expectMatches(item: QualityCase, hit: SearchHit, startedUrl: string, evidence: readonly SearchHit[]): boolean {
   const expect = item.expect;
   if (expect === undefined) return false;
-  if (expect.artist !== undefined && !sameName(hitArtist(hit.title), expect.artist)) return false;
+  if (expect.artist !== undefined && !artistsMatch(hitArtist(hit.title), expect.artist)) return false;
   if (expect.station !== undefined && !hasStationToken(hit.title, expect.station) && !hasStationToken(startedUrl, expect.station)) return false;
   if (expect.words !== undefined && !wordsMatchPlay(expect.words, hit, startedUrl, evidence)) return false;
   if (expect.decade !== undefined && !hitYearIn(hit, expect.decade, evidence)) return false;
@@ -805,6 +806,10 @@ function hasStationToken(text: string, station: string): boolean {
 
 function sameName(left: string, right: string): boolean {
   return words(left).join(" ") === words(right).join(" ");
+}
+
+function artistsMatch(left: string, right: string): boolean {
+  return sameName(left, right) || catalogArtistsMatch(left, right);
 }
 
 function phraseIn(text: string, phrase: string): boolean {
