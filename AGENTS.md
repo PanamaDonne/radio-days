@@ -55,3 +55,5 @@ Handoffs go through artifacts, not free chat: PO writes the issue with goal and 
 Vera labels each review finding with [pass 1], [pass 2], or [pass 3] and adds one row per finding in review-log.md, because we are measuring whether the extra passes find real defects or only noise.
 
 When Vera or Lazek posts a comment that asks for a change, fix that change on the same branch before calling the work done. An approved verdict, or a risk note with no requested change, is not a fix.
+
+For security reviews of PRs touching auth, RLS, Edge Functions, or user data: read the diff and code first, without the issue or PR description, because the stated rationale can normalize a vulnerability.

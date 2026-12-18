@@ -23,13 +23,13 @@
       ]
     },
     "mr-audit-code": {
-      "masterSha256": "f417affaae9df27cfe9170fccce00e34c3765b4334f28ddaff4c7d7162924b60",
+      "masterSha256": "81350fdb022b07e80323fdfeccbde89e4f1de5ede5432d093e102939181450ea",
       "files": [
         "SKILL.md"
       ]
     },
     "mrs-security": {
-      "masterSha256": "815f16ad774a8318acf7dd93295e491e45a7f9b4433f2eb1c9c669269a4fc0f8",
+      "masterSha256": "4ee5f68c17f90082ca59656e2ae85b65ee421d37f961a898eb8b381ea35c81b4",
       "files": [
         "SKILL.md"
       ]
