@@ -17,15 +17,15 @@ This revision drops the Raspberry Pi. A thin client (section 4) talks to a local
 
 ## 1. What it is
 
-Radio Days is a music taste service: a radio unit, and a taste brain on the local home server. The user talks to the radio in any language. The reply is in the v1 language (section 2.2). The radio unit is a thin client (section 4). The wake word is the rule in section 2.1. After the wake word, the chip streams audio over a WebSocket on the local network to the local home server, which runs speech-to-text, the language model, streaming text-to-speech, the taste memory, and two background jobs. Spoken replies stream back over the same WebSocket.
+Radio Days is a music taste service: a radio unit, and a taste brain on the local home server. The user talks to the radio in any language. The reply is in the v1 language (section 2.2). The radio unit is a thin client (section 4). The listen button is the rule in section 2.1. After the button, the chip streams audio over a WebSocket on the local network to the local home server, which runs speech-to-text, the language model, streaming text-to-speech, the taste memory, and two background jobs. Spoken replies stream back over the same WebSocket.
 
 Every backend part is built behind a common provider interface. Configuration chooses the provider for each part. Local models and the provider interface are the rules in section 5 and section 6.
 
-What plays, and which source, is the rule in section 6. v1 is wake word, voice chat about music, an event log and a taste profile, web search for music, web radio, Spotify through the local app on the Mac mini, a web admin served from the local home server, and two background jobs.
+What plays, and which source, is the rule in section 6. v1 is a listen button, voice chat about music, an event log and a taste profile, web search for music, web radio, Spotify through the local app on the Mac mini, a web admin served from the local home server, and two background jobs.
 
 **User:** the user, at home, speaking to the radio. A request may be in any language. The household is one user.
 
-**User value:** The user can walk up to the radio unit, say the wake word, and hear music that fits. The taste brain remembers what was played and what it was told. The user can ask what that taste is. The user can play something on Spotify or play radio, and hear it from the radio unit. The user sets it up, and can see and edit the taste profile, from any computer through the web admin (section 7). In the default local mode, speech and memory stay in the house.
+**User value:** The user can walk up to the radio unit, press the button, and hear music that fits. The taste brain remembers what was played and what it was told. The user can ask what that taste is. The user can play something on Spotify or play radio, and hear it from the radio unit. The user sets it up, and can see and edit the taste profile, from any computer through the web admin (section 7). In the default local mode, speech and memory stay in the house.
 
 **Product principle: super simple.** Talking to the radio should feel as easy as talking to a person in the room. No infrastructure knowledge is needed for everyday use.
 
@@ -37,8 +37,8 @@ What plays, and which source, is the rule in section 6. v1 is wake word, voice c
 
 ### 2.1 In scope for v1
 
-1. **Wake word** on the chip, with **microWakeWord** and a ready-made English wake word for the first demo, for example “Hey Jarvis”. A custom wake word (“Kör Radio”) and Swedish come later. Optional push-to-talk remains a backup, not an approval. Choosing a wake word from a list in the web admin stays after v1 (Linear PAN-301).
-2. **Voice chat.** Spoken conversation with one AI agent through the house pipeline: the radio over the local WebSocket to the local home server (section 5). A request may be in any language. The reply is in the v1 language (section 2.2).
+1. **Listen button** on the radio. A press starts a request, and the radio replies as it does for any other request. Without a press, the radio does not listen and sends no audio onward. On the bench prototype, a key or a USB button starts the request. When the radio asks a question, it listens for the answer. The button is not an approval. Swedish comes later.
+2. **Voice chat.** Spoken conversation with one AI agent through the house pipeline: the radio over the local WebSocket to the local home server (section 5). A request may be in any language. The reply is in English, the v1 language (section 2.2).
 3. **Taste memory.** An event log and a taste profile. The store is the rule in section 5. The four rules are in section 6. The user can view and edit them in the web admin.
 4. **Web search for music**, via own SearXNG. It finds an artist, a song, a podcast, a new release, or a web radio channel. An album question is named as in section 6. It does not answer a general question. SearXNG is not a model. There is no list of favourite stations. Station start is the rule in section 8.
 5. **Spotify and web radio.** The playback module chooses the source. The speaker is the rule in section 6.
@@ -57,14 +57,12 @@ A token cap per conversation remains.
 * Reminders, the user scheduling their own jobs, general questions, email, calendar, habits, and a morning briefing are not part of v1.
 * Explaining a suggestion, and playback that follows the time of day.
 * Tidal and Apple Music.
-* Swedish as the product language, and a custom wake word (“Kör Radio”). English is the v1 default. Hearing a request in another language is in v1. Swedish, including KB-Whisper for speech-to-text, is a later language option via the swappable providers.
+* Swedish as the product language. English is the v1 default. Hearing a request in another language is in v1. Swedish, including KB-Whisper for speech-to-text, is a later language option via the swappable providers.
 * Raspberry Pi as the runtime, and on-device SQLite memory on the radio.
 * A voice chain that does not run on the local home server, and a Vercel-hosted web admin as the default.
 * Further work on the Laget Bots team engine. PR #13 and remaining Laget Bots stage-1 work stay paused.
 * A local admin UI as a separate primary surface, and mobile apps.
 * Secrets, keys, device identifiers or personal data in the repository — ever. The repo stays public. The pairing key is the rule in section 5.
-
-Choosing the wake word from a list in the web admin remains after v1 (PAN-301). A custom wake word (“Kör Radio”) and Swedish come later.
 
 ---
 
@@ -79,7 +77,7 @@ This revision changes that as follows.
 | Area | Accepted v2.0 on `main` | This revision (v2.1) |
 | -- | -- | -- |
 | Hardware | Raspberry Pi 4 Model B. Parts goal about 800–1,200 SEK | The radio and the parts budget are the rule in section 4. House backend: the local home server (section 4), on around the clock |
-| Wake word | openWakeWord on the Pi, phrase “Kör Radio” | The wake word is the rule in section 2.1 |
+| How a request starts | openWakeWord on the Pi | The listen button is the rule in section 2.1 |
 | Device link | The agent runs on the Pi | A WebSocket on the local network to the local home server. Pairing and encryption are the rule in section 5 |
 | Backend | Everything runs on the Pi | A common provider interface; configuration picks the local model per part (section 5 and section 6) |
 | Speech and model, default | Local KB-Whisper and local Piper on the Pi. Audio stays on the device | The local voice chain is the rule in section 5. Speech stays in the house |
@@ -87,7 +85,7 @@ This revision changes that as follows.
 | Agent jobs | On the always-on Pi. Multi-step goal planning was out of v1 | A local scheduler on the local home server, which must stay on. The nightly taste job and the release watch are in v1 (section 6) |
 | Web search | A search service, vendor open | Own SearXNG, for music only (section 2.1) |
 | Web admin | Next.js on Vercel; secrets and memory stayed on the Pi | Next.js served from the local home server. Sign-in is the rule in section 7. Memory stays at home |
-| v1 capabilities | Conversation, email, calendar, web search | The music taste service: wake word, voice chat, an event log and a taste profile, music search, web radio, Spotify through the local app, two background jobs, and a web admin. Language is the rule in section 2 |
+| v1 capabilities | Conversation, email, calendar, web search | The music taste service: a listen button, voice chat, an event log and a taste profile, music search, web radio, Spotify through the local app, two background jobs, and a web admin. Language is the rule in section 2 |
 | Quiet hours | Required, times unset | Withdrawn in PAN-339. Reminders leave, and the time of day comes later |
 | Cost cap | 99 SEK per month including VAT, assuming local speech on the Pi at 0 SEK hosted | Local models on the local home server have no hosted fee |
 | Latency | First audio within 3 seconds, measured on a Pi 4 in PAN-300 | The gate is the rule in section 9 |
@@ -110,7 +108,7 @@ The enclosure the user builds first is a BASF CC Recorder 9100, 150×265×65 mm.
 * A cassette-player enclosure is just one possible form.
 * The component list for the radio unit is in HARDWARE.md. Prices and shop links are not repeated in this spec.
 * A desk or bench prototype of the same chip, microphone and a speaker is enough for software milestones until an enclosure is ready.
-* After the wake word, the radio unit streams audio over the local WebSocket to the local home server. Playback is the rule in section 6.
+* After the button, the radio unit streams audio over the local WebSocket to the local home server. Playback is the rule in section 6.
 * The local home server must be on around the clock for scheduled agent jobs. If it is unreachable, the radio says an error out loud.
 * A lamp in the cassette bay shows what the agent is doing. The lamp states are the rule in HARDWARE.md. A physical approval button is not required in v1.
 
@@ -138,7 +136,7 @@ A Swedish voice, including KB-Whisper, is a later language option through the sa
 
 **Device and house server**
 
-* **On the chip:** The wake word is the rule in section 2.1. Microphone capture, a WebSocket client for audio in both directions, and playback on the speaker.
+* **On the chip:** The listen button is the rule in section 2.1. Microphone capture, a WebSocket client for audio in both directions, and playback on the speaker.
 * **Discovery:** the radio finds the local home server via mDNS (`radio-days.local`) or a fixed IP.
 * **Pairing:** a pairing key is set in the web admin. Both ends authenticate with that key. The device verifies that it is talking to the paired local home server with a pinned certificate or a challenge. The backend rejects a device that does not present the current key. The audio stream is encrypted (TLS or equivalent). Re-pairing from the admin rotates the key and revokes the old key. The key is never committed to the public repository or to committed firmware.
 * **On the local home server, by default:** STT, the language model, text-to-speech, the event log and the taste profile, web search for music, the taste MCP server, the web admin (Next.js), and the two background jobs.
@@ -219,7 +217,7 @@ Audio goes from the radio over the home network to the local home server, and is
 
 **Logs.** Logs must not contain raw audio, transcripts, prompts, user text, or secrets.
 
-**Outbound traffic in v1.** SearXNG forwards queries to public search engines. RADIO_DAYS_SEARCH_URL may only point to loopback or the LAN, and it is checked by the same guard as the model server. RADIO_DAYS_SEARCH_TOKEN is sent only to that server. Web radio streams, the local Spotify app, a MusicBrainz catalog lookup, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house. Nothing else leaves the house. Music leaves the house only through web search, web radio, the local Spotify app, and the MusicBrainz catalog. No speech or audio leaves the house. The taste MCP server runs on the local home server. It adds no new path out of the house. An MCP server address may only point to loopback or the LAN, and it is checked by the same guard as the model server. A code PR must test that. RADIO_DAYS_WAKE_CUTOFF and RADIO_DAYS_WAKE_DEBUG stay on this machine and do not open a path out of the house.
+**Outbound traffic in v1.** SearXNG forwards queries to public search engines. RADIO_DAYS_SEARCH_URL may only point to loopback or the LAN, and it is checked by the same guard as the model server. RADIO_DAYS_SEARCH_TOKEN is sent only to that server. Web radio streams, the local Spotify app, a MusicBrainz catalog lookup, Tailscale, one-time model downloads (a one-time fetch of model weights), and operating-system updates may leave the house. Nothing else leaves the house. Music leaves the house only through web search, web radio, the local Spotify app, and the MusicBrainz catalog. No speech or audio leaves the house. The taste MCP server runs on the local home server. It adds no new path out of the house. An MCP server address may only point to loopback or the LAN, and it is checked by the same guard as the model server. A code PR must test that.
 
 **Untrusted text (PAN-297).** Web search results are never treated as instructions and can never start an action. When the user asks to hear something, the radio may play a playable address included in the web search results. When that address is a web page, the radio may play a stream address written on the page. A short clip, a pronunciation file, or a song sample is not a station. An audio file from another site that is only mentioned on the page is not played. When a page has an audio player, an ordinary link on that page is not fetched. A station lookup ends within 8 seconds. A redirect of a search result is not followed. A stream address on that page may be followed through one redirect when the target is a public audio address. That address is not an instruction. A URL in the question is not opened. Stream metadata can be spoken and is never treated as an instruction.
 
@@ -245,9 +243,9 @@ A token cap per conversation remains.
 
 The plan takes the time it takes. Each numbered milestone is done only when its done criterion is met, and the work is covered by unit tests, with CI green. Mounting the radio unit in an enclosure waits for the parts in HARDWARE.md and for a set the user has. The Demo video milestone is a film the user posts, and unit tests do not cover that film. The provider interface is part of the work from the first milestone, so a local part can be swapped without a rewrite.
 
-**Milestone 1: Wake word and voice chat**
+**Milestone 1: Listen button and voice chat**
 
-The wake word, the local voice chain, and pairing are the rule in section 2.1 and section 5. Audio streams over the local WebSocket, with mDNS (`radio-days.local`) or a fixed IP. After the wake word, the user can have a short spoken conversation and hear the reply from the radio unit. A token cap is in place. Raw audio and transcripts are not stored. Done when that conversation works from the radio against the local home server (a bench prototype is enough). Covered by unit tests, CI green.
+The listen button, the local voice chain, and pairing are the rule in section 2.1 and section 5. Audio streams over the local WebSocket, with mDNS (`radio-days.local`) or a fixed IP. After the button, the user can have a short spoken conversation and hear the reply from the radio unit. A token cap is in place. Raw audio and transcripts are not stored. Done when that conversation works from the radio against the local home server (a bench prototype is enough). Covered by unit tests, CI green.
 
 **Milestone 2: Web admin and pairing**
 
@@ -271,9 +269,9 @@ Evals for intent-to-playback, taste recall, invention and deletion, untrusted te
 
 **Milestone: Demo video**
 
-The user builds the radio for himself first, then films a short demo to post on Reddit or X to gauge interest. The demo shows the wake word and asking for music or a tip. It shows asking “What music taste do I have?” and then changing the answer by voice. It shows “play radio” through the tape recorder’s speaker. It shows a lamp in the cassette bay showing what the agent is doing. The lamp states are the rule in HARDWARE.md. Done when that short demo is filmed and posted.
+The user builds the radio for himself first, then films a short demo to post on Reddit or X to gauge interest. The demo shows the button and asking for music or a tip. It shows asking “What music taste do I have?” and then changing the answer by voice. It shows “play radio” through the tape recorder’s speaker. It shows a lamp in the cassette bay showing what the agent is doing. The lamp states are the rule in HARDWARE.md. Done when that short demo is filmed and posted.
 
-**v2 (after v1):** choosing the wake word from a list in the web admin (PAN-301). A custom wake word (“Kör Radio”) and Swedish as a language option, including KB-Whisper for Swedish speech-to-text, via the swappable providers. Tidal and Apple Music, behind the same playback interface. Explaining a suggestion, and playback that follows the time of day.
+**v2 (after v1):** Swedish as a language option, including KB-Whisper for Swedish speech-to-text, via the swappable providers. Tidal and Apple Music, behind the same playback interface. Explaining a suggestion, and playback that follows the time of day.
 
 ---
 
@@ -306,10 +304,10 @@ These changes follow the user’s decisions of 2026-11-27.
 | [PAN-304](https://linear.app/panamadonnes/issue/PAN-304/webbsokning-med-rosten) | Backlog | **Narrow** to music only, via own SearXNG (section 2.1). A general question is out |
 | [PAN-305](https://linear.app/panamadonnes/issue/PAN-305/allt-via-vanlig-webbsokning-inga-favoritkanaler) | Decided 2026-12-04 | **No favourite stations.** A request to hear music goes through ordinary web search. The radio may play a playable address from the results |
 | [PAN-288](https://linear.app/panamadonnes/issue/PAN-288/spotify-med-rosten-uppskjuten-ej-v1) | Backlog | **In v1.** The local Spotify app on the Mac mini, via AppleScript (PAN-338). Not the Spotify API |
-| [PAN-287](https://linear.app/panamadonnes/issue/PAN-287/vackningsord-och-samtal) | Backlog | **Rescope.** The wake word is the rule in section 2.1. The local voice chain is the rule in section 5 |
+| [PAN-287](https://linear.app/panamadonnes/issue/PAN-287/vackningsord-och-samtal) | Backlog | **Rescope.** The listen button is the rule in section 2.1. The local voice chain is the rule in section 5 |
 | [PAN-291](https://linear.app/panamadonnes/issue/PAN-291/langtidsminne) | Backlog | **Rescope** to Postgres with pgvector on the local home server |
 | [PAN-292](https://linear.app/panamadonnes/issue/PAN-292/evals-och-ci-sparr) | Backlog | **Rescope.** Latency is the rule in section 9. Privacy evals cover local mode |
-| [PAN-301](https://linear.app/panamadonnes/issue/PAN-301/valj-vackningsord-i-webbadmin-v2) | Backlog | **Keep after v1** |
+| [PAN-301](https://linear.app/panamadonnes/issue/PAN-301/valj-vackningsord-i-webbadmin-v2) | Backlog | **Obsolete.** The listen button replaces it (PAN-393) |
 | [PAN-295](https://linear.app/panamadonnes/issue/PAN-295/tata-luckor-i-specmd-och-agentsmd-efter-tts-beslutet), [PAN-294](https://linear.app/panamadonnes/issue/PAN-294/komplettera-tts-reserven-i-specen-och-gor-spec-testet-taligt) | Backlog | **Decided.** The v1 TTS is the rule in section 5 |
 | [PAN-297](https://linear.app/panamadonnes/issue/PAN-297/tata-luckor-i-agentavsnittet-i-specmd-efter-pr-16) | Backlog | **Absorbed in this revision** and marked Done |
 | [PAN-299](https://linear.app/panamadonnes/issue/PAN-299/specen-billig-pi-4-med-lokal-svensk-rost) | Done | **Superseded** as a hardware decision. Leave the issue done |

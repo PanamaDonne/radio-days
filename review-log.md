@@ -294,3 +294,7 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-17 | #77 | 0ffe0d2 | Risk: new eval graders take a decade year from a different hit and the earliest year among Spotify hits as the debut; not reproduced (src/quality-eval.ts:599-626, 677-690) | pass 1 | grok-4.7 | unknown | |
 | 2026-12-17 | #77 | 0ffe0d2 | Risk: a test reads scripts/voice-worker.py as text; pre-existing (test/turn.test.ts:221-227) | pass 1 | grok-4.7 | unknown | |
 | 2026-12-17 | #77 | 0ffe0d2 | Risk: MusicBrainz calls are not paced, the User-Agent has no contact, and paging stops at 300 release groups (src/discography.ts:18-19, 23, 117-126, 231-232) | pass 1 | grok-4.7 | unknown | |
+| 2026-12-18 | #79 | 117b037 | closeEar does not bump pauses; fast reopen kills captureFrames permanently (src/radio-main.ts:64-69,141-142) | pass 1 | grok-4.7 | | |
+| 2026-12-18 | #79 | 117b037 | benchPresses sends SIGINT before raw-mode finally; runDevice catch leaks captureGate.proc (src/radio-main.ts:99-107,350-356) | pass 1 + vera | grok-4.7 + vera | | |
+| 2026-12-18 | #79 | 117b037 | Follow-up question test does not assert ear closes after answer or silence timeout (test/device-loop.test.ts:180-215) | pass 1 | grok-4.7 | | |
+| 2026-12-18 | #79 | 117b037 | README.md:48 omits question follow-up exception to no-audio-without-press rule | pass 1 | grok-4.7 | | |

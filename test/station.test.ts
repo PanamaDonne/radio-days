@@ -1304,7 +1304,7 @@ test("a stop phrase stops the device stream before the confirmation", async () =
     send: (frame) => {
       frames.push(frame);
     },
-    transcribe: async () => "Hey Jarvis, stop the music.",
+    transcribe: async () => "stop the music.",
     complete: (command, usedTokens) =>
       replyTo(
         command,
@@ -1353,8 +1353,6 @@ test("the device loop starts the station URL and does not play it as speech", as
       yield Buffer.alloc(3_200);
     })(),
     replies,
-    score: () => [0.01],
-    suspend: () => undefined,
     play: async () => {
       speech += 1;
       return 0;

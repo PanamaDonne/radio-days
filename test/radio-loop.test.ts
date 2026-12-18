@@ -68,7 +68,7 @@ test("three conversations through the house server each get a full token cap", a
   await acceptHouseSession({
     messages: lines(frames),
     send: () => undefined,
-    transcribe: async () => "Hey Jarvis, what time is it?",
+    transcribe: async () => "what time is it?",
     complete: async (text, usedTokens) => {
       command = text;
       const result = await chat(() => {
@@ -89,8 +89,8 @@ test("three conversations through the house server each get a full token cap", a
   assert.equal(spoken.includes(EN.tokenCap), false);
 });
 
-test("text without a letter after the wake word is not sent", async () => {
-  const texts = ["Hey Jarvis", "-", "0", "...", "Hey Jarvis 2"];
+test("text without a letter is not sent", async () => {
+  const texts = ["-", "0", "..."];
   const frames = texts.flatMap(() => [audioFrame(tone(2)), END]);
   const heard: string[] = [];
   let sent = 0;
@@ -134,7 +134,7 @@ test("silence is not sent to speech recognition", async () => {
 });
 
 test("a failed turn returns to idle and the next question is sent", async () => {
-  const plan = ["throw", "Hey Jarvis what time is it"];
+  const plan = ["throw", "what time is it"];
   const heard: string[] = [];
   let sent = 0;
   const replies: ServerFrame[] = [];
@@ -174,7 +174,7 @@ test("the reply path keeps the settled token count", async () => {
     usedTokens: 4_500,
     transcribe: async () => {
       heard += 1;
-      return "Hey Jarvis what time is it";
+      return "what time is it";
     },
     complete: chat(() => {
       fetches += 1;
@@ -186,7 +186,7 @@ test("the reply path keeps the settled token count", async () => {
   assert.equal(fetches, 3);
 });
 
-test("a cancel after the wake word starts the token cap over", async () => {
+test("a cancel after an empty request starts the token cap over", async () => {
   let fetches = 0;
   const used: number[] = [];
   let transcripts = 0;
@@ -196,7 +196,7 @@ test("a cancel after the wake word starts the token cap over", async () => {
     usedTokens: 4_500,
     transcribe: async () => {
       transcripts += 1;
-      return transcripts === 1 ? "Hey Jarvis" : "what time is it";
+      return transcripts === 1 ? "..." : "what time is it";
     },
     complete: chat((usedTokens) => {
       fetches += 1;
@@ -215,7 +215,7 @@ test("streamed audio reaches the house server and the reply comes back", async (
     host: "127.0.0.1",
     port: 0,
     pairingKey: PAIRING_KEY,
-    transcribe: async () => "Hey Jarvis, what time is it?",
+    transcribe: async () => "what time is it?",
     complete: async (text) => {
       command = text;
       return { text: "It is three.", calledModel: true, usedTokens: 8 };
@@ -239,7 +239,6 @@ test("streamed audio reaches the house server and the reply comes back", async (
     const message = await speech;
     assert.equal(command, "what time is it?");
     assert.match(message, /"type":"speech"/);
-    assert.equal(message.includes("Hey Jarvis"), false);
     socket.close();
   } finally {
     await server.close();

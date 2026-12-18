@@ -30,11 +30,15 @@ The lamp sits in the cassette bay. It shows what the agent is doing.
 
 A GPIO pin drives the lamp with PWM. A MOSFET switches the lamp on the low side: the lamp is powered at 5 V, and the MOSFET connects the lamp to ground. The bulb is a 6 V part run at 5 V.
 
+## Listen button
+
+One button starts a request. The radio does not listen until that button is pressed, and it sends no audio onward without a press. On the bench prototype (a Mac mini), a key or a USB button starts the request while `npm run radio` is in the foreground. The ESP32-S3 uses one of its buttons the same way. The button is not an approval. When the radio asks a question, it listens for the answer.
+
 ## Lamp states
 
 The firmware sets the brightness with gamma-corrected PWM at about 1 kHz.
 
 * **Idle** is off, or a very dim glow.
-* **Listening**, after the wake word, is a steady medium glow.
+* **Listening**, after the button, is a steady medium glow.
 * **Thinking**, while speech-to-text and the language model run, is a slow pulse of 2–3 seconds.
 * **Speaking**, during text-to-speech, is full glow.

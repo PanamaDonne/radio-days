@@ -121,7 +121,7 @@ test("every spawned child gets an environment without secrets", () => {
   }
 });
 
-test("the voice and wake workers prefer the local virtualenv", () => {
+test("the voice worker prefers the local virtualenv", () => {
   assert.equal(pythonBin(() => false, "/work"), "python3");
   assert.equal(pythonBin(() => true, "/work"), "/work/.venv/bin/python3");
 });

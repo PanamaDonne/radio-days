@@ -591,7 +591,7 @@ test("a hear function that throws saves nothing", async () => {
   assert.equal(spoken.length, 1);
 });
 
-test("the radio unit collects a yes without the wake word", { timeout: 5_000 }, async () => {
+test("the radio unit collects a yes after it asks", { timeout: 5_000 }, async () => {
   const profile = createTasteProfile();
   const device = new AsyncQueue<string>();
   const replies = new AsyncQueue<ServerFrame>();
@@ -623,8 +623,6 @@ test("the radio unit collects a yes without the wake word", { timeout: 5_000 }, 
       yield Buffer.alloc(END_QUIET_BYTES);
     })(),
     replies,
-    score: () => [0.01],
-    suspend: () => undefined,
     play: async () => {
       played = true;
       return 0;

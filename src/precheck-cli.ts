@@ -9,7 +9,6 @@ import { buildPrecheckReport } from "./precheck.ts";
 import { EN } from "./messages.ts";
 import { PIPER_ENGLISH_VOICE } from "./speech.ts";
 import { envForLocalModels } from "./worker-env.ts";
-import { HEY_JARVIS_TRACE, hear } from "./wake.ts";
 
 const VOICE_FILE = "models/en_US-amy-medium.onnx";
 const UTTERANCE_FILE = "test/fixtures/utterance-16k-s16le.pcm";
@@ -19,11 +18,6 @@ export async function runPrecheck(): Promise<void> {
   const latencyMs = await measureLocalReplyLatency();
   if (latencyMs === null) {
     process.stderr.write(`${EN.voiceMissing}\n`);
-    process.exitCode = 1;
-    return;
-  }
-  if (latencyMs === "no-wake") {
-    process.stderr.write(`${EN.wakeMissed}\n`);
     process.exitCode = 1;
     return;
   }
@@ -53,10 +47,7 @@ function offlineEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-async function measureLocalReplyLatency(): Promise<number | "no-wake" | null> {
-  const wake = hear({ probabilities: HEY_JARVIS_TRACE, playbackActive: false });
-  const echoed = hear({ probabilities: HEY_JARVIS_TRACE, playbackActive: true });
-  if (!wake.woke || echoed.woke) return "no-wake";
+async function measureLocalReplyLatency(): Promise<number | null> {
   if (!existsSync(VOICE_FILE) || !existsSync(UTTERANCE_FILE)) return null;
   const utterance = readFileSync(UTTERANCE_FILE);
   if (utterance.length < 2) return null;

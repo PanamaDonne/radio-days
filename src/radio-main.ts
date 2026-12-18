@@ -12,7 +12,7 @@ import { HOUSE_PORT, DEFAULT_HOUSE_URL, loadConfigFile, resolveConfig, type Radi
 import { configuredEnv } from "./env.ts";
 import { parseRadioArgs, reportedFailure } from "./cli.ts";
 import { runDeviceLoop, type ServerFrame } from "./device-loop.ts";
-import { Lamp } from "./lamp.ts";
+import { benchPress, Lamp } from "./lamp.ts";
 import { currentHouseLevel, scalePcm } from "./loudness.ts";
 import { housePairingForServer } from "./admin/store.ts";
 import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseServer } from "./house-server.ts";
@@ -27,8 +27,6 @@ import { scrubSecrets } from "./secrets.ts";
 import type { SearchSession } from "./web-search.ts";
 import { playStationFrame, setStationVolume, stopStationPlayback } from "./station.ts";
 import { openHouseVoice, type VoiceReply } from "./voice-client.ts";
-import { startWake } from "./wake-client.ts";
-import { wakeCutoff, writeWakeDebug } from "./wake.ts";
 import { discardStderr } from "./worker-process.ts";
 import { envForCapture, envForLocalModels, secretValues } from "./worker-env.ts";
 
@@ -37,13 +35,60 @@ export function closeRadio(stop: () => void): { line: string; exitCode: 1 } {
   return { line: EN.audioMissing, exitCode: 1 };
 }
 
-type CaptureGate = {
+export type CaptureGate = {
   held: boolean;
+  ear: boolean;
   stopped: boolean;
   pauses: number;
   proc: ChildProcess | null;
   resume: (() => void) | null;
 };
+
+export type SignalHooks = {
+  on(signal: "SIGINT" | "SIGTERM", listener: () => void): void;
+  removeListener(signal: "SIGINT" | "SIGTERM", listener: () => void): void;
+};
+
+export function captureWanted(gate: { ear: boolean; held: boolean; stopped: boolean }): "wait" | "listen" | "stop" {
+  if (gate.stopped) return "stop";
+  if (!gate.ear || gate.held) return "wait";
+  return "listen";
+}
+
+function pokeCapture(gate: CaptureGate): void {
+  const resume = gate.resume;
+  gate.resume = null;
+  resume?.();
+}
+
+export function openEar(gate: CaptureGate): void {
+  gate.ear = true;
+  pokeCapture(gate);
+}
+
+export function closeEar(gate: CaptureGate): void {
+  gate.ear = false;
+  // An intentional stop counts as a pause. A reopen before the old child exits then starts again.
+  gate.pauses += 1;
+  const proc = gate.proc;
+  if (proc !== null && proc.exitCode === null && proc.signalCode === null) proc.kill("SIGTERM");
+  pokeCapture(gate);
+}
+
+export function releaseRawMode(input: NodeJS.ReadStream): void {
+  if (typeof input.setRawMode === "function") input.setRawMode(false);
+}
+
+function stopCaptureChild(gate: { stopped: boolean; proc: ChildProcess | null }): void {
+  gate.stopped = true;
+  const proc = gate.proc;
+  if (proc !== null && proc.exitCode === null && proc.signalCode === null) proc.kill("SIGTERM");
+}
+
+function shutRadioInput(gate: CaptureGate, input: NodeJS.ReadStream): void {
+  releaseRawMode(input);
+  stopCaptureChild(gate);
+}
 
 function holdCapture(gate: CaptureGate): Promise<void> {
   gate.pauses += 1;
@@ -62,34 +107,66 @@ function holdCapture(gate: CaptureGate): Promise<void> {
 
 function releaseCapture(gate: CaptureGate): void {
   gate.held = false;
-  const resume = gate.resume;
-  gate.resume = null;
-  resume?.();
+  pokeCapture(gate);
 }
 
-async function* captureFrames(device: string, env: NodeJS.ProcessEnv, gate: CaptureGate): AsyncGenerator<Buffer> {
+export async function* benchPresses(
+  input: NodeJS.ReadStream,
+  signal: (name: NodeJS.Signals) => void = (name) => {
+    process.kill(process.pid, name);
+  },
+): AsyncGenerator<void> {
+  if (!input.isTTY || typeof input.setRawMode !== "function") return;
+  input.setRawMode(true);
+  input.resume();
+  try {
+    for await (const chunk of input) {
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      const kind = benchPress(bytes);
+      if (kind === "stop") {
+        releaseRawMode(input);
+        signal("SIGINT");
+        return;
+      }
+      if (kind === "press") yield;
+    }
+  } finally {
+    releaseRawMode(input);
+  }
+}
+
+function startCapture(device: string, env: NodeJS.ProcessEnv): ChildProcess {
+  const capture = captureCommand(process.platform, device);
+  return spawn(capture.command, capture.args, {
+    stdio: ["ignore", "pipe", "pipe"],
+    env: envForCapture(env),
+  });
+}
+
+export async function* captureFrames(
+  device: string,
+  env: NodeJS.ProcessEnv,
+  gate: CaptureGate,
+  start: (device: string, env: NodeJS.ProcessEnv) => ChildProcess = startCapture,
+): AsyncGenerator<Buffer> {
   let failures = 0;
   while (!gate.stopped) {
-    while (gate.held && !gate.stopped) {
+    while (captureWanted(gate) === "wait") {
       await new Promise<void>((resolveHold) => {
         gate.resume = resolveHold;
       });
       gate.resume = null;
     }
-    if (gate.stopped) return;
+    if (captureWanted(gate) !== "listen") return;
     const seen = gate.pauses;
-    const capture = captureCommand(process.platform, device);
-    const mic = spawn(capture.command, capture.args, {
-      stdio: ["ignore", "pipe", "pipe"],
-      env: envForCapture(env),
-    });
+    const mic = start(device, env);
     gate.proc = mic;
     discardStderr(mic);
     if (mic.stdout === null) return;
     let yielded = false;
-    if (!gate.held && gate.pauses === seen) {
+    if (captureWanted(gate) === "listen" && gate.pauses === seen) {
       for await (const frame of framesFrom(mic.stdout)) {
-        if (gate.held || gate.stopped) break;
+        if (captureWanted(gate) !== "listen") break;
         yielded = true;
         failures = 0;
         yield frame;
@@ -98,7 +175,7 @@ async function* captureFrames(device: string, env: NodeJS.ProcessEnv, gate: Capt
     if (gate.proc === mic) gate.proc = null;
     if (mic.exitCode === null && mic.signalCode === null) mic.kill("SIGTERM");
     if (gate.stopped) return;
-    if (gate.held || gate.pauses !== seen) continue;
+    if (captureWanted(gate) !== "listen" || gate.pauses !== seen) continue;
     if (yielded) return;
     failures += 1;
     if (failures >= 3) return;
@@ -251,50 +328,42 @@ async function runServer(): Promise<void> {
 async function runDevice(audioDevice: string | null): Promise<void> {
   const config = loadRuntimeConfig(audioDevice);
   const url = radioServerUrl(process.env);
-  const cutoff = wakeCutoff(process.env);
-  const wake = await startWake();
-  let socket: Awaited<ReturnType<typeof connectLocalHouse>>;
-  try {
-    socket = await connectLocalHouse(url, process.env.RADIO_DAYS_PAIRING_KEY ?? "");
-  } catch (error) {
-    wake.stop();
-    throw error;
-  }
-  process.stderr.write(`${EN.listeningForWake}\n`);
+  const socket = await connectLocalHouse(url, process.env.RADIO_DAYS_PAIRING_KEY ?? "");
+  process.stderr.write(`${EN.pressTheButton}\n`);
   const lamp = new Lamp();
-  const captureGate: CaptureGate = { held: false, stopped: false, pauses: 0, proc: null, resume: null };
+  const captureGate: CaptureGate = { held: false, ear: false, stopped: false, pauses: 0, proc: null, resume: null };
   let microphoneClosed = false;
   const endMicrophone = (): void => {
     if (microphoneClosed) return;
     microphoneClosed = true;
-    captureGate.stopped = true;
-    if (captureGate.proc !== null && captureGate.proc.exitCode === null && captureGate.proc.signalCode === null) {
-      captureGate.proc.kill("SIGTERM");
-    }
+    stopCaptureChild(captureGate);
     releaseCapture(captureGate);
     const closed = closeRadio(() => {
-      wake.stop();
       socket.close();
     });
     process.stderr.write(`${closed.line}\n`);
     process.exitCode = closed.exitCode;
   };
   const replies = socketFrames(socket);
-  try {
-    await runDeviceLoop({
+  await guardDevice({
+    gate: captureGate,
+    raw: process.stdin,
+    closeSocket: () => {
+      if (microphoneClosed) return;
+      microphoneClosed = true;
+      socket.close();
+    },
+    run: () => runDeviceLoop({
       frames: captureFrames(config.audioDevice, process.env, captureGate),
       replies,
-      score: (pcm) => wake.score(pcm),
-      suspend: () => wake.suspend(),
-      cutoff,
+      presses: benchPresses(process.stdin),
       lamp,
-      onWake: (line) => {
+      onListen: (line) => {
         process.stderr.write(`${line}\n`);
       },
-      onScore: (probabilities) => {
-        writeWakeDebug(process.env, probabilities, (line) => {
-          process.stderr.write(`${line}\n`);
-        });
+      setEar: (open) => {
+        if (open) openEar(captureGate);
+        else closeEar(captureGate);
       },
       play: (audio) => playPcm(config.audioDevice, audio),
       holdInput: () => holdCapture(captureGate),
@@ -317,15 +386,48 @@ async function runDevice(audioDevice: string | null): Promise<void> {
       onLatency: (latencyMs) => {
         process.stderr.write(`${latencyMs}\n`);
       },
-    });
-    endMicrophone();
+    }),
+  });
+  endMicrophone();
+}
+
+export async function guardDevice(input: {
+  gate: CaptureGate;
+  raw: NodeJS.ReadStream;
+  run: () => Promise<void>;
+  closeSocket: () => void;
+  signals?: SignalHooks;
+  raise?: (name: NodeJS.Signals) => void;
+}): Promise<void> {
+  const signals = input.signals ?? process;
+  const raise = input.raise ?? ((name: NodeJS.Signals) => {
+    process.kill(process.pid, name);
+  });
+  const onSignal = (name: NodeJS.Signals): void => {
+    signals.removeListener("SIGINT", onSigint);
+    signals.removeListener("SIGTERM", onSigterm);
+    shutRadioInput(input.gate, input.raw);
+    raise(name);
+  };
+  const onSigint = (): void => {
+    onSignal("SIGINT");
+  };
+  const onSigterm = (): void => {
+    onSignal("SIGTERM");
+  };
+  signals.on("SIGINT", onSigint);
+  signals.on("SIGTERM", onSigterm);
+  try {
+    await input.run();
   } catch (error) {
-    if (!microphoneClosed) {
-      microphoneClosed = true;
-      wake.stop();
-      socket.close();
-    }
+    signals.removeListener("SIGINT", onSigint);
+    signals.removeListener("SIGTERM", onSigterm);
+    shutRadioInput(input.gate, input.raw);
+    input.closeSocket();
     throw error;
+  } finally {
+    signals.removeListener("SIGINT", onSigint);
+    signals.removeListener("SIGTERM", onSigterm);
   }
 }
 

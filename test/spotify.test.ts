@@ -903,8 +903,6 @@ test("Spotify stops the device stream across the server frame", async () => {
       });
     })(),
     replies,
-    score: () => [0.01],
-    suspend: () => undefined,
     play: async () => 0,
     onStation: (url) => {
       stations.push(url);

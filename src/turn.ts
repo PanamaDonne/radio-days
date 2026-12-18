@@ -81,10 +81,6 @@ export function settleAfterTurn(state: ListenFields, outcome: TurnSettlement, no
   return unreachable;
 }
 
-export function commandFromTranscript(text: string): string {
-  return text.replace(/^\s*hey[\s,.:;!?]*jarvis\b[\s,.:;!?]*/iu, "").trim();
-}
-
 export async function handleHeard(input: HeardInput): Promise<HeardResult> {
   const quiet = {
     armed: input.armed,
@@ -98,8 +94,7 @@ export async function handleHeard(input: HeardInput): Promise<HeardResult> {
     return quiet;
   }
 
-  const command =
-    input.pushToTalk || input.armed ? commandFromTranscript(input.text) : null;
+  const command = input.pushToTalk || input.armed ? input.text.trim() : null;
   if (command === null) {
     return { ...quiet, armed: false };
   }

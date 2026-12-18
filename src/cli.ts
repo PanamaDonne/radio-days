@@ -5,8 +5,6 @@ const REPORTED = new Set<string>([
   EN.audioMissing,
   EN.serverUnreachable,
   EN.serverRemote,
-  EN.wakeMissing,
-  EN.wakeCutoff,
   EN.voiceMissing,
   EN.memoryRemote,
   EN.memoryFailed,

@@ -12,6 +12,12 @@ export class Lamp {
   }
 }
 
+export function benchPress(chunk: Buffer): "press" | "stop" | "ignore" {
+  if (chunk.length === 0) return "ignore";
+  if (chunk.includes(0x03) || chunk.includes(0x04)) return "stop";
+  return "press";
+}
+
 export function pressButton(state: LampState): { effect: ButtonEffect; ranOutsideAction: boolean } {
   switch (state) {
     case "idle":

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { Readable } from "node:stream";
 
 import { AsyncQueue } from "../src/async-queue.ts";
-import { emptyDeviceState, runDeviceLoop, stepDevice, type ServerFrame } from "../src/device-loop.ts";
-import { Lamp } from "../src/lamp.ts";
+import { armFromButton, emptyDeviceState, runDeviceLoop, stepDevice, type DeviceState, type ServerFrame } from "../src/device-loop.ts";
+import { benchPress, Lamp } from "../src/lamp.ts";
 import { BYTES_PER_SECOND, END_QUIET_BYTES, WAKE_PAUSE_MS, WAKE_TAIL_BYTES } from "../src/listen.ts";
 import { EN } from "../src/messages.ts";
-import { WAKE_SCORE_STRIDE_BYTES } from "../src/wake.ts";
+import { benchPresses, captureWanted } from "../src/radio-main.ts";
 
 function tone(bytes: number): Buffer {
   const pcm = Buffer.alloc(bytes);
@@ -14,121 +15,84 @@ function tone(bytes: number): Buffer {
   return pcm;
 }
 
-function wakeScore(pcm: Buffer): number[] {
-  return pcm.length >= BYTES_PER_SECOND ? [0.99] : [0.01];
+function step(state: DeviceState, frame: Buffer, now: number, followUp = false, playbackActive = false) {
+  return stepDevice(state, { frame, now, followUp, playbackActive });
 }
 
-test("ordinary speech is not streamed and Hey Jarvis audio is", () => {
-  let state = emptyDeviceState();
-  const room = stepDevice(state, {
-    frame: tone(BYTES_PER_SECOND),
-    probabilities: [0.2, 0.4, 0.97],
-    now: 1_000,
-    playbackActive: false,
-    followUp: false,
+function tick(): Promise<void> {
+  return new Promise((resolve) => {
+    setImmediate(resolve);
   });
-  assert.equal(room.effect.kind, "idle");
-  assert.equal(room.woke, false);
-  state = room.state;
+}
 
-  const loud = tone(BYTES_PER_SECOND);
-  const woke = stepDevice(state, {
-    frame: loud,
-    probabilities: [0.99],
-    now: 2_000,
-    playbackActive: false,
-    followUp: false,
-  });
-  assert.equal(woke.woke, true);
-  assert.equal(woke.effect.kind, "forward");
-  if (woke.effect.kind === "forward") assert.ok(woke.effect.pcm.length >= loud.length);
+async function* onePress(): AsyncGenerator<void> {
+  yield;
+}
 
-  const ended = stepDevice(woke.state, {
-    frame: Buffer.alloc(3_200),
-    probabilities: [0.01],
-    now: 2_000 + WAKE_PAUSE_MS,
-    playbackActive: false,
-    followUp: false,
-  });
-  assert.equal(ended.effect.kind, "end");
-  assert.equal(ended.state.phase, "hold");
+test("speech without a button is not streamed", () => {
+  const ignored = step(emptyDeviceState(), tone(BYTES_PER_SECOND), 1_000);
+  assert.equal(ignored.effect.kind, "idle");
+  assert.equal(ignored.state.phase, "idle");
+  assert.equal(ignored.state.pending.length, 0);
 
-  const duringReply = stepDevice(ended.state, {
-    frame: tone(BYTES_PER_SECOND),
-    probabilities: [0.99],
-    now: 3_100,
-    playbackActive: true,
-    followUp: false,
-  });
+  const duringReply = step(
+    { phase: "hold", armedAt: 1_000, pending: Buffer.alloc(0), sent: 0, voicedAfterWake: 0, quietBytes: 0 },
+    tone(BYTES_PER_SECOND),
+    3_100,
+    false,
+    true,
+  );
   assert.equal(duringReply.effect.kind, "idle");
-  assert.equal(duringReply.woke, false);
   assert.equal(duringReply.state.phase, "hold");
 });
 
-test("eleven seconds after the wake word the radio returns to idle", () => {
-  let state = emptyDeviceState();
-  const woke = stepDevice(state, {
-    frame: tone(BYTES_PER_SECOND * 2),
-    probabilities: [0.99],
-    now: 1_000,
-    playbackActive: false,
-    followUp: false,
-  });
-  state = woke.state;
-  const ended = stepDevice(state, {
-    frame: Buffer.alloc(3_200),
-    probabilities: [0],
-    now: 1_000 + WAKE_PAUSE_MS,
-    playbackActive: false,
-    followUp: false,
-  });
-  assert.equal(ended.effect.kind, "end");
-  assert.equal(ended.state.phase, "hold");
-  const cancelled = stepDevice(ended.state, {
-    frame: Buffer.alloc(320),
-    probabilities: [0.99],
-    now: 1_000 + 11_000,
-    playbackActive: false,
-    followUp: true,
-  });
+test("a button press streams the request and leaves out audio from before the press", () => {
+  const before = step(emptyDeviceState(), tone(BYTES_PER_SECOND), 1_000);
+  const armed = armFromButton(before.state, 2_000);
+  assert.equal(armed.started, true);
+  const heard = step(armed.state, tone(BYTES_PER_SECOND), 2_100);
+  assert.equal(heard.effect.kind, "forward");
+  if (heard.effect.kind === "forward") assert.equal(heard.effect.pcm.length, BYTES_PER_SECOND);
+
+  const extra = step(heard.state, tone(3_200), 2_200);
+  assert.equal(extra.effect.kind, "forward");
+  if (extra.effect.kind === "forward") assert.equal(extra.effect.pcm.length, 3_200);
+
+  const again = armFromButton(extra.state, 2_300);
+  assert.equal(again.started, false);
+});
+
+test("eleven seconds after the button the radio returns to idle", () => {
+  const talking = armFromButton(emptyDeviceState(), 1_000);
+  const request = step(talking.state, tone(BYTES_PER_SECOND * 2), 1_200);
+  const finished = step(request.state, Buffer.alloc(END_QUIET_BYTES), 2_200);
+  assert.equal(finished.effect.kind, "end");
+  assert.equal(finished.state.phase, "hold");
+  const cancelled = step(finished.state, Buffer.alloc(320), 1_000 + 11_000, true);
   assert.equal(cancelled.effect.kind, "cancel");
   assert.equal(cancelled.state.phase, "idle");
 });
 
-test("playback audio is not scored and does not wake the radio", async () => {
+test("a button press then speech is sent, and later speech is not", async () => {
   const replies = new AsyncQueue<ServerFrame>();
-  const scored: number[] = [];
-  let playing = false;
-  let release = (): void => undefined;
-  const started = new Promise<void>((resolveStarted) => {
-    release = resolveStarted;
-  });
   const sent: string[] = [];
+  const ear: boolean[] = [];
   await withTimeout(
     runDeviceLoop({
       frames: (async function* generate() {
-        yield tone(BYTES_PER_SECOND * 2);
-        yield tone(WAKE_TAIL_BYTES);
+        yield tone(BYTES_PER_SECOND);
+        await tick();
+        yield tone(BYTES_PER_SECOND);
         yield Buffer.alloc(END_QUIET_BYTES);
-        await started;
+        await tick();
         yield tone(BYTES_PER_SECOND * 2);
       })(),
+      presses: onePress(),
       replies,
-      score: (pcm) => {
-        if (playing) throw new Error("scored during playback");
-        scored.push(pcm.length);
-        return wakeScore(pcm);
+      setEar: (open) => {
+        ear.push(open);
       },
-      suspend: () => undefined,
-      play: async () => {
-        playing = true;
-        release();
-        await new Promise((resolveWait) => {
-          setImmediate(resolveWait);
-        });
-        playing = false;
-        return 20;
-      },
+      play: async () => 20,
       send: (frame) => {
         sent.push(frame.type);
         if (frame.type === "end") {
@@ -143,14 +107,13 @@ test("playback audio is not scored and does not wake the radio", async () => {
   );
 
   assert.equal(sent.includes("audio"), true);
-  assert.equal(sent.includes("end"), true);
   assert.equal(sent.filter((type) => type === "end").length, 1);
-  assert.ok(scored.length >= 1);
+  assert.deepEqual(ear, [true, false, false]);
 });
 
-test("a failed speech playback does not stop listening", async () => {
+test("without a button the loop sends no audio", async () => {
   const replies = new AsyncQueue<ServerFrame>();
-  const order: string[] = [];
+  const sent: string[] = [];
   await withTimeout(
     runDeviceLoop({
       frames: (async function* generate() {
@@ -159,8 +122,110 @@ test("a failed speech playback does not stop listening", async () => {
         yield Buffer.alloc(END_QUIET_BYTES);
       })(),
       replies,
-      score: (pcm) => wakeScore(pcm),
-      suspend: () => undefined,
+      play: async () => 0,
+      send: (frame) => {
+        sent.push(frame.type);
+      },
+      close: () => {
+        replies.close();
+      },
+    }),
+  );
+  assert.deepEqual(sent, []);
+});
+
+test("a press during playback does not start another request", async () => {
+  const replies = new AsyncQueue<ServerFrame>();
+  const sent: string[] = [];
+  let release = (): void => undefined;
+  const playing = new Promise<void>((resolveStarted) => {
+    release = resolveStarted;
+  });
+  await withTimeout(
+    runDeviceLoop({
+      frames: (async function* generate() {
+        await tick();
+        yield tone(BYTES_PER_SECOND);
+        yield Buffer.alloc(END_QUIET_BYTES);
+        await playing;
+        yield tone(BYTES_PER_SECOND * 2);
+        yield Buffer.alloc(END_QUIET_BYTES);
+      })(),
+      presses: (async function* generate() {
+        yield;
+        await playing;
+        yield;
+      })(),
+      replies,
+      play: async () => {
+        release();
+        await tick();
+        return 20;
+      },
+      send: (frame) => {
+        sent.push(frame.type);
+        if (frame.type === "end") {
+          replies.push({ type: "speech", pcmBase64: Buffer.from([1, 0]).toString("base64"), sampleRateHz: 16_000 });
+          replies.push({ type: "done", latencyMs: 20 });
+        }
+      },
+      close: () => {
+        replies.close();
+      },
+    }),
+  );
+  assert.equal(sent.filter((type) => type === "end").length, 1);
+});
+
+test("the radio listens for an answer after it asks, without another press", async () => {
+  const replies = new AsyncQueue<ServerFrame>();
+  const sent: string[] = [];
+  const ear: boolean[] = [];
+  let played = false;
+  const loop = runDeviceLoop({
+    frames: (async function* generate() {
+      yield Buffer.alloc(3_200);
+      while (!played) await tick();
+      await tick();
+      yield tone(BYTES_PER_SECOND);
+      yield Buffer.alloc(END_QUIET_BYTES);
+    })(),
+    replies,
+    setEar: (open) => {
+      ear.push(open);
+    },
+    play: async () => {
+      played = true;
+      return 0;
+    },
+    send: (frame) => {
+      sent.push(frame.type);
+      if (frame.type === "end") replies.close();
+    },
+    close: () => {
+      replies.close();
+    },
+  });
+  replies.push({ type: "speech", pcmBase64: Buffer.from([1, 0]).toString("base64"), sampleRateHz: 16_000 });
+  replies.push({ type: "listening", answerId: "pattern-1" });
+  await withTimeout(loop);
+  assert.equal(sent.includes("audio"), true);
+  assert.equal(sent.includes("end"), true);
+  assert.equal(ear.includes(true), true);
+});
+
+test("a failed speech playback does not stop the session", async () => {
+  const replies = new AsyncQueue<ServerFrame>();
+  const order: string[] = [];
+  await withTimeout(
+    runDeviceLoop({
+      frames: (async function* generate() {
+        await tick();
+        yield tone(BYTES_PER_SECOND);
+        yield Buffer.alloc(END_QUIET_BYTES);
+      })(),
+      presses: onePress(),
+      replies,
       holdInput: async () => {
         order.push("hold");
       },
@@ -189,220 +254,48 @@ test("a failed speech playback does not stop listening", async () => {
   assert.deepEqual(order, ["volume 80", "hold", "play", "release"]);
 });
 
-test("a wake phrase split across short frames is scored as one clip", async () => {
-  const replies = new AsyncQueue<ServerFrame>();
-  const scored: number[] = [];
-  const frames: Buffer[] = [];
-  for (let index = 0; index < 21; index += 1) {
-    const frame = Buffer.alloc(WAKE_SCORE_STRIDE_BYTES);
-    if (index === 0) {
-      frame[0] = 0x7e;
-      frame[1] = 0x01;
-    }
-    if (index === 20) {
-      frame[0] = 0x7e;
-      frame[1] = 0x02;
-    }
-    frames.push(frame);
-  }
-  await withTimeout(
-    runDeviceLoop({
-      frames: (async function* generate() {
-        for (const frame of frames) yield frame;
-      })(),
-      replies,
-      score: (pcm) => {
-        scored.push(pcm.length);
-        return hasPair(pcm, 0x7e, 0x01) && hasPair(pcm, 0x7e, 0x02) ? [0.82] : [0.01];
-      },
-      suspend: () => undefined,
-      cutoff: 0.5,
-      play: async () => 0,
-      send: (frame) => {
-        if (frame.type === "audio") replies.close();
-      },
-      close: () => {
-        replies.close();
-      },
-    }),
-  );
-  assert.ok(scored.length >= 1);
-  assert.ok(scored.every((length) => length > WAKE_SCORE_STRIDE_BYTES));
-  assert.ok(scored.some((length) => length >= BYTES_PER_SECOND));
-});
-
-test("0.82 wakes only when the cutoff is lowered", async () => {
-  const quiet = await runScore([0.82]);
-  assert.equal(quiet.includes("audio"), false);
-  const heard = await runScore([0.82], 0.5);
-  assert.equal(heard.includes("audio"), true);
-});
-
-test("the wake frame keeps the previous second and later frames are not sent twice", () => {
-  const first = tone(BYTES_PER_SECOND);
-  const idle = stepDevice(emptyDeviceState(), {
-    frame: first,
-    probabilities: [0.1],
-    now: 1_000,
-    playbackActive: false,
-    followUp: false,
-  });
-  assert.equal(idle.state.pending.length, first.length);
-  const second = tone(BYTES_PER_SECOND);
-  const woke = stepDevice(idle.state, {
-    frame: second,
-    probabilities: [0.99],
-    now: 2_000,
-    playbackActive: false,
-    followUp: false,
-  });
-  assert.equal(woke.effect.kind, "forward");
-  if (woke.effect.kind === "forward") assert.equal(woke.effect.pcm.length, first.length + second.length);
-  const extra = tone(3_200);
-  const more = stepDevice(woke.state, {
-    frame: extra,
-    probabilities: [0.1],
-    now: 2_100,
-    playbackActive: false,
-    followUp: false,
-  });
-  assert.equal(more.effect.kind, "forward");
-  if (more.effect.kind === "forward") assert.equal(more.effect.pcm.length, extra.length);
-});
-
-test("a two second pause after Hey Jarvis keeps the request", () => {
-  let state = emptyDeviceState();
-  state = stepDevice(state, {
-    frame: tone(BYTES_PER_SECOND),
-    probabilities: [0.2],
-    now: 1_000,
-    playbackActive: false,
-    followUp: false,
-  }).state;
-
-  const woke = stepDevice(state, {
-    frame: tone(BYTES_PER_SECOND),
-    probabilities: [0.984],
-    now: 2_000,
-    playbackActive: false,
-    followUp: false,
-  });
-  assert.equal(woke.woke, true);
-
-  const paused = stepDevice(woke.state, {
-    frame: Buffer.alloc(BYTES_PER_SECOND),
-    probabilities: [0.01],
-    now: 4_000,
-    playbackActive: false,
-    followUp: false,
-  });
+test("a two second pause after the button keeps the request", () => {
+  const armed = armFromButton(emptyDeviceState(), 2_000);
+  const paused = step(armed.state, Buffer.alloc(BYTES_PER_SECOND), 4_000);
   assert.equal(paused.state.phase, "collecting");
   assert.equal(paused.effect.kind, "forward");
 
-  const request = stepDevice(paused.state, {
-    frame: tone(BYTES_PER_SECOND),
-    probabilities: [0.01],
-    now: 4_200,
-    playbackActive: false,
-    followUp: false,
-  });
+  const request = step(paused.state, tone(BYTES_PER_SECOND), 4_200);
   assert.equal(request.effect.kind, "forward");
   assert.equal(request.state.phase, "collecting");
 
-  const ended = stepDevice(request.state, {
-    frame: Buffer.alloc(END_QUIET_BYTES),
-    probabilities: [0],
-    now: 4_400,
-    playbackActive: false,
-    followUp: false,
-  });
+  const ended = step(request.state, Buffer.alloc(END_QUIET_BYTES), 4_400);
   assert.equal(ended.effect.kind, "end");
 });
 
-test("silence after the wake pause ends listening when no request started", () => {
-  const woke = stepDevice(emptyDeviceState(), {
-    frame: tone(BYTES_PER_SECOND * 2),
-    probabilities: [0.984],
-    now: 1_000,
-    playbackActive: false,
-    followUp: false,
-  });
-  const ended = stepDevice(woke.state, {
-    frame: Buffer.alloc(3_200),
-    probabilities: [0],
-    now: 1_000 + WAKE_PAUSE_MS,
-    playbackActive: false,
-    followUp: false,
-  });
-
-  assert.equal(ended.effect.kind, "end");
-  assert.equal(ended.state.phase, "hold");
+test("silence after the pause sends nothing when no request started", () => {
+  const armed = armFromButton(emptyDeviceState(), 1_000);
+  const quiet = step(armed.state, Buffer.alloc(BYTES_PER_SECOND), 2_000);
+  const ended = step(quiet.state, Buffer.alloc(3_200), 1_000 + WAKE_PAUSE_MS);
+  assert.equal(ended.effect.kind, "cancel");
+  assert.equal(ended.state.phase, "idle");
 });
 
 test("a short pause keeps a request that already started", () => {
-  const woke = stepDevice(emptyDeviceState(), {
-    frame: tone(BYTES_PER_SECOND * 2),
-    probabilities: [0.984],
-    now: 2_000,
-    playbackActive: false,
-    followUp: false,
-  });
-  const request = stepDevice(woke.state, {
-    frame: tone(WAKE_TAIL_BYTES),
-    probabilities: [0.01],
-    now: 2_100,
-    playbackActive: false,
-    followUp: false,
-  });
-  const brief = stepDevice(request.state, {
-    frame: Buffer.alloc(3_200),
-    probabilities: [0],
-    now: 2_400,
-    playbackActive: false,
-    followUp: false,
-  });
-  const ended = stepDevice(brief.state, {
-    frame: Buffer.alloc(END_QUIET_BYTES - 3_200),
-    probabilities: [0],
-    now: 3_200,
-    playbackActive: false,
-    followUp: false,
-  });
-
+  const armed = armFromButton(emptyDeviceState(), 2_000);
+  const request = step(armed.state, tone(WAKE_TAIL_BYTES), 2_100);
+  const brief = step(request.state, Buffer.alloc(3_200), 2_400);
+  const ended = step(brief.state, Buffer.alloc(END_QUIET_BYTES - 3_200), 3_200);
   assert.equal(request.state.phase, "collecting");
   assert.equal(brief.effect.kind, "forward");
   assert.equal(brief.state.phase, "collecting");
   assert.equal(ended.effect.kind, "end");
 });
 
-test("a short tail of the wake word does not turn the pause into the end", () => {
-  const woke = stepDevice(emptyDeviceState(), {
-    frame: tone(BYTES_PER_SECOND),
-    probabilities: [0.984],
-    now: 2_000,
-    playbackActive: false,
-    followUp: false,
-  });
-  const tail = stepDevice(woke.state, {
-    frame: tone(3_200),
-    probabilities: [0.01],
-    now: 2_100,
-    playbackActive: false,
-    followUp: false,
-  });
-  const paused = stepDevice(tail.state, {
-    frame: Buffer.alloc(BYTES_PER_SECOND),
-    probabilities: [0],
-    now: 4_000,
-    playbackActive: false,
-    followUp: false,
-  });
-
+test("a short tail after the button does not turn the pause into the end", () => {
+  const armed = armFromButton(emptyDeviceState(), 2_000);
+  const tail = step(armed.state, tone(3_200), 2_100);
+  const paused = step(tail.state, Buffer.alloc(BYTES_PER_SECOND), 4_000);
   assert.equal(paused.state.phase, "collecting");
   assert.equal(paused.effect.kind, "forward");
 });
 
-test("Hey Jarvis lights the lamp and silence until the timeout turns it off", async () => {
+test("the button lights the lamp and silence until the timeout turns it off", async () => {
   const lamp = new Lamp();
   const lines: string[] = [];
   const replies = new AsyncQueue<ServerFrame>();
@@ -410,17 +303,17 @@ test("Hey Jarvis lights the lamp and silence until the timeout turns it off", as
   await withTimeout(
     runDeviceLoop({
       frames: (async function* generate() {
+        await tick();
         clock = 1_000;
-        yield tone(BYTES_PER_SECOND * 2);
+        yield tone(BYTES_PER_SECOND);
         clock = 1_000 + 11_000;
         yield Buffer.alloc(3_200);
       })(),
+      presses: onePress(),
       replies,
-      score: () => [0.99],
-      suspend: () => undefined,
       now: () => clock,
       lamp,
-      onWake: (line) => {
+      onListen: (line) => {
         lines.push(line);
       },
       play: async () => 0,
@@ -439,58 +332,94 @@ test("Hey Jarvis lights the lamp and silence until the timeout turns it off", as
 });
 
 test("a follow-up does not start on silence", () => {
-  const ended = stepDevice(
-    {
-      phase: "hold",
-      armedAt: 1_000,
-      pending: Buffer.alloc(0),
-      sent: 0,
-      voicedAfterWake: 0,
-      quietBytes: 0,
-    },
-    {
-      frame: Buffer.alloc(3_200),
-      probabilities: [0.99],
-      now: 2_000,
-      playbackActive: false,
-      followUp: true,
-    },
+  const ended = step(
+    { phase: "hold", armedAt: 1_000, pending: Buffer.alloc(0), sent: 0, voicedAfterWake: 0, quietBytes: 0 },
+    Buffer.alloc(3_200),
+    2_000,
+    true,
   );
   assert.equal(ended.effect.kind, "idle");
   assert.equal(ended.state.phase, "hold");
 });
 
-function hasPair(pcm: Buffer, first: number, second: number): boolean {
-  for (let index = 0; index < pcm.length - 1; index += 1) {
-    if (pcm[index] === first && pcm[index + 1] === second) return true;
-  }
-  return false;
-}
+test("the microphone stays closed until the button or a question", () => {
+  assert.equal(captureWanted({ ear: false, held: false, stopped: false }), "wait");
+  assert.equal(captureWanted({ ear: true, held: false, stopped: false }), "listen");
+  assert.equal(captureWanted({ ear: true, held: true, stopped: false }), "wait");
+  assert.equal(captureWanted({ ear: true, held: false, stopped: true }), "stop");
+});
 
-async function runScore(probabilities: number[], cutoff?: number): Promise<string[]> {
+test("a key or a USB button byte is a press, and ctrl-c is not", () => {
+  assert.equal(benchPress(Buffer.from("b")), "press");
+  assert.equal(benchPress(Buffer.from("\r")), "press");
+  assert.equal(benchPress(Buffer.from(" ")), "press");
+  assert.equal(benchPress(Buffer.alloc(0)), "ignore");
+  assert.equal(benchPress(Buffer.from([0x03])), "stop");
+  assert.equal(benchPress(Buffer.from([0x04])), "stop");
+});
+
+test("a foreground key is delivered as one press", async () => {
+  const input = new Readable({
+    read() {
+      return undefined;
+    },
+  }) as NodeJS.ReadStream;
+  let raw = false;
+  input.isTTY = true;
+  input.setRawMode = (mode: boolean) => {
+    raw = mode;
+    return input;
+  };
+  const presses = benchPresses(input)[Symbol.asyncIterator]();
+  const pending = presses.next();
+  await tick();
+  input.push(Buffer.from("\r"));
+  input.push(null);
+  const first = await pending;
+  const rest = await presses.next();
+  assert.equal(first.done, false);
+  assert.equal(rest.done, true);
+  assert.equal(raw, false);
+});
+
+test("the loop stops waiting for a button when the microphone ends", async () => {
   const replies = new AsyncQueue<ServerFrame>();
-  const sent: string[] = [];
+  let returned = false;
+  let release = (): void => undefined;
+  const hung = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const presses = {
+    [Symbol.asyncIterator]() {
+      return {
+        async next() {
+          await hung;
+          return { done: true as const, value: undefined };
+        },
+        async return() {
+          returned = true;
+          release();
+          return { done: true as const, value: undefined };
+        },
+      };
+    },
+  };
   await withTimeout(
     runDeviceLoop({
       frames: (async function* generate() {
-        yield tone(BYTES_PER_SECOND * 2);
+        yield tone(320);
       })(),
+      presses,
       replies,
-      score: () => probabilities,
-      suspend: () => undefined,
-      cutoff,
       play: async () => 0,
-      send: (frame) => {
-        sent.push(frame.type);
-        if (frame.type === "audio") replies.close();
-      },
+      send: () => undefined,
       close: () => {
         replies.close();
       },
     }),
   );
-  return sent;
-}
+  assert.equal(returned, true);
+});
 
 function withTimeout<T>(promise: Promise<T>): Promise<T> {
   return new Promise((resolveDone, reject) => {
