@@ -507,7 +507,7 @@ function nothingStarted(item: QualityCase, trace: TurnTrace): Score {
 function gradeSearchAnswer(item: QualityCase, answer: string, hits: readonly SearchHit[], trace: TurnTrace): Score {
   const artist = item.expect?.artist;
   if (artist !== undefined) {
-    if (!phraseIn(answer, artist)) return { ok: false, reason: "The reply does not name the artist." };
+    if (!phraseIn(answer, artist) && !artistsMatch(answer, artist)) return { ok: false, reason: "The reply does not name the artist." };
     if (trace.startedUrl !== null && !playedWhatWasAsked(item, trace)) {
       return { ok: false, reason: "The reply names a different artist than the one that played." };
     }

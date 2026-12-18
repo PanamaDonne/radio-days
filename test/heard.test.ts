@@ -247,6 +247,17 @@ test("a Swedish month names the later episode", () => {
   assert.equal(grade.playbackCorrect, true);
 });
 
+test("chooseEpisode keeps a show when only the snippet names it", () => {
+  const episode = "https://open.spotify.com/episode/" + "g".repeat(22);
+  const chosen = chooseEpisode(
+    [{ title: "Niklas Radstrom", content: "Sommar i P1 summer talk. 16 August 2026.", url: episode }],
+    "Sommar i P1",
+    "Play the latest Sommar i P1 episode.",
+    { latest: true, trailer: false },
+  );
+  assert.equal(chosen?.url, episode);
+});
+
 test("a remastered name confirms the album that was asked for", async () => {
   const id = "a".repeat(22);
   const spawnImpl: SpotifySpawn = async (_command, args) => {
@@ -787,6 +798,10 @@ test("recoverHeardFromSpeech handles invalid model JSON for fixed phrases", () =
   assert.equal(episode.action, "podcast");
   assert.equal(episode.show, "MFF-podden");
   assert.equal(episode.when, "latest");
+  const typo = normalizeModelHeard(emptyHeard("album"), "Please play the lastest album form The Fall");
+  assert.equal(typo.when, "latest");
+  assert.equal(typo.artist, "The Fall");
+  assert.equal(typo.title, "");
 });
 
 test("a live or misspelled title does not confirm the album", () => {
@@ -1015,6 +1030,7 @@ test("an empty podcast show does not play a trailer", async () => {
     '"Sommar i P1" episode spotify',
     '"Sommar i P1" latest episode spotify',
     '"Sommar i P1" show spotify',
+    "Sommar i P1 podcast spotify",
   ]);
   assert.equal(heard.startedUrl, episode);
   assert.equal(heard.text.includes("August"), true);

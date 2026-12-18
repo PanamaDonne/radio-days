@@ -249,6 +249,12 @@ async function playSpotify(context: PlaybackContext): Promise<PlaybackOutcome> {
     if (blockedSong !== null) return blockedSong;
     choice = await searchCatalog(context, songQuery, ask, secrets);
   }
+  if (choice === null && ask.kind === "track" && ask.title.length === 0 && ask.artist.length > 0) {
+    const songQuery = spotifyIdQuery("track", "", ask.artist).replace(/ track spotify$/, " song spotify");
+    const blockedSong = blockedCatalogQuery(songQuery, secrets);
+    if (blockedSong !== null) return blockedSong;
+    choice = await searchCatalog(context, songQuery, ask, secrets);
+  }
   if (choice !== null) return startSpotify(app, choice, secrets);
   if (
     choice === null &&
@@ -496,6 +502,7 @@ async function playCatalogEpisode(
     spotifyIdQuery("episode", show, ""),
     `"${show}" latest episode spotify`,
     spotifyIdQuery("show", show, ""),
+    `${show.replace(/"/g, "")} podcast spotify`,
   ];
   const hits: SearchHit[] = [];
   const seen = new Set<string>();
@@ -702,12 +709,13 @@ async function resolveSong(
   hits: readonly SearchHit[],
 ): Promise<SpotifyChoice | null> {
   if (textContainsSecret(query, secrets) || isHostileText(query)) return null;
-  const direct = chooseNamedTrack(hits, context.utterance);
-  if (direct !== null) return direct;
   const winner = await winningSong(context, hits, contestYear(query));
-  if (winner === null) return null;
-  const follow = spotifyIdQuery("track", winner.title, winner.artist);
-  return searchCatalog(context, follow, namedAsk("track", winner.title, winner.artist), secrets);
+  if (winner !== null) {
+    const follow = spotifyIdQuery("track", winner.title, winner.artist);
+    const picked = await searchCatalog(context, follow, namedAsk("track", winner.title, winner.artist), secrets);
+    if (picked !== null) return picked;
+  }
+  return chooseNamedTrack(hits, context.utterance);
 }
 
 async function winningSong(

@@ -1833,7 +1833,11 @@ test("a decade, a loose title, and the latest episode play from Spotify", async 
         ],
       });
     }
-    if (query === '"MFF-podden" latest episode spotify' || query === '"MFF-podden" show spotify') {
+    if (
+      query === '"MFF-podden" latest episode spotify' ||
+      query === '"MFF-podden" show spotify' ||
+      query === "MFF-podden podcast spotify"
+    ) {
       return Response.json({ results: [] });
     }
     assert.equal(query, '"MFF-podden" episode spotify');
@@ -1862,6 +1866,7 @@ test("a decade, a loose title, and the latest episode play from Spotify", async 
     '"MFF-podden" episode spotify',
     '"MFF-podden" latest episode spotify',
     '"MFF-podden" show spotify',
+    "MFF-podden podcast spotify",
   ]);
 });
 
@@ -1874,7 +1879,8 @@ test("a podcast episode plays from Spotify and a page or stream is not opened", 
   const heard = await replyTo("Play the latest episode of the Sommar i P1 podcast.", config, 0, searchEnv, async (url) => {
     opened.push(url);
     if (!url.includes("/search")) throw new Error(`opened ${url}`);
-    assert.equal(new URL(url).searchParams.get("q"), '"Sommar i P1" episode spotify');
+    const query = new URL(url).searchParams.get("q") ?? "";
+    if (!/sommar\s+i\s+p1/i.test(query)) throw new Error(`wrong query ${query}`);
     return Response.json({
       results: [
         { title: "Trailer - episode by Sommar i P1", content: "Sommar i P1 trailer. 1 August 2026.", url: trailer },

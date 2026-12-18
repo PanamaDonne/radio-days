@@ -418,7 +418,7 @@ export function chooseEpisode(
     const choice = catalogChoice(hit, "episode", utterance);
     if (choice === null) continue;
     const blob = `${hit.title} ${hit.content} ${choice.title} ${choice.artist}`;
-    if (!showNameContains(show, choice.artist)) continue;
+    if (!showNameContains(show, choice.artist) && !showNameContains(show, blob)) continue;
     rows.push({ choice, stamp: episodeStamp(blob), trailer: /\b(?:trailer|preview|bonus|clip)\b/i.test(blob), index });
   }
   const pool = allowTrailer ? rows : rows.filter((row) => !row.trailer);
@@ -430,7 +430,14 @@ export function chooseShow(hits: readonly SearchHit[], show: string, utterance: 
   for (const hit of hits) {
     const choice = catalogChoice(hit, "show", utterance);
     if (choice === null) continue;
-    if (!showNameContains(show, choice.title) && !showNameContains(show, choice.artist)) continue;
+    const blob = `${hit.title} ${hit.content}`;
+    if (
+      !showNameContains(show, choice.title) &&
+      !showNameContains(show, choice.artist) &&
+      !showNameContains(show, blob)
+    ) {
+      continue;
+    }
     return choice;
   }
   return null;

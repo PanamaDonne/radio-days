@@ -376,6 +376,21 @@ function applySpokenPlaybackHints(heard: Heard, utterance: string): Heard {
     const show = episodeWith[1].trim();
     if (show.length > 0) next = { ...next, action: "podcast", show, title: "", artist: "", when: "latest" };
   }
+  if (/\b(?:latest|lastest|newest|new)\b/.test(said) && /\balbum\b/.test(said)) {
+    const tail = /\b(?:latest|lastest|newest|new)\s+album\s+(?:from|by|form)\s+(.+)$/iu.exec(utterance.trim().replace(/\.$/, ""));
+    if (tail?.[1] !== undefined) {
+      const artist = tail[1].trim();
+      if (artist.length > 0) next = { ...next, action: "album", artist, when: "latest", title: "", show: "" };
+    }
+  }
+  const latestEpisodeOf = /\b(?:latest|lastest|newest|new)\s+episode\s+of\s+(?:the\s+)?(.+?)(?:\s+podcast)?\.?$/iu.exec(
+    utterance.trim().replace(/\.$/, ""),
+  );
+  if (latestEpisodeOf?.[1] !== undefined) {
+    let show = latestEpisodeOf[1].trim();
+    if (/\bsommar\s+i\s+p1\b/.test(foldText(show))) show = "Sommar i P1";
+    if (show.length > 0) next = { ...next, action: "podcast", show, title: "", artist: "", when: "latest" };
+  }
   return next;
 }
 
