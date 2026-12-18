@@ -289,7 +289,7 @@ export function chooseSpotifyLink(
     if (matches.length > 0) {
       const alone = matches.filter((item) => !extraPerformers(performer, item.artist));
       if (alone.length > 0) found.splice(0, found.length, ...alone);
-      else if (wanted === "track") return null;
+      else if (wanted === "track" && ask.title.trim().length > 0) return null;
       else found.splice(0, found.length, ...matches);
     } else if (found.some((item) => item.artist.length > 0)) {
       return null;
@@ -944,7 +944,9 @@ function catalogChoice(hit: SearchHit, kind: SpotifyKind, utterance: string): Sp
 }
 
 export function showNameContains(show: string, showName: string): boolean {
-  return nameAppears(show, showName);
+  if (nameAppears(show, showName)) return true;
+  const relaxed = (value: string) => value.replace(/-/g, " ");
+  return nameAppears(relaxed(show), relaxed(showName));
 }
 
 const MONTH_INDEX: Readonly<Record<string, number>> = {

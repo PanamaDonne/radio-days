@@ -818,7 +818,14 @@ function phraseIn(text: string, phrase: string): boolean {
 }
 
 function urlKey(value: string): string {
-  return value.trim().toLowerCase().replace(/\/+$/, "");
+  const trimmed = value.trim().toLowerCase().replace(/\/+$/, "");
+  const spotify = /^(?:https?:\/\/)?(?:open|play)\.spotify\.com\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(album|artist|track|episode|show)\/([a-z0-9]{22})(?:[/?#]|$)/i.exec(
+    trimmed,
+  );
+  if (spotify?.[1] !== undefined && spotify[2] !== undefined) {
+    return `https://open.spotify.com/${spotify[1]}/${spotify[2]}`;
+  }
+  return trimmed;
 }
 
 function statesFact(answer: string): boolean {

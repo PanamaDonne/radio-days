@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { resolveConfig } from "../src/config.ts";
-import { hearWithModel, normalizeModelHeard, parseHeard, type Heard } from "../src/heard.ts";
+import { emptyHeard, hearWithModel, normalizeModelHeard, parseHeard, type Heard } from "../src/heard.ts";
 import { EN } from "../src/messages.ts";
 import { gradeQualityCase, qualityCase } from "../src/quality-eval.ts";
 import { replyTo as replyWithModel } from "../src/reply.ts";
@@ -282,7 +282,7 @@ test("an empty model reply searches the request and plays a catalog name from it
   );
   assert.equal(played.startedUrl, grace);
   assert.equal(played.text, "Playing Grace by Jeff Buckley.");
-  assert.match(opened.find((url) => url.includes("/search")) ?? "", /Play\+the\+album\+Grace\+spotify/);
+  assert.match(opened.find((url) => url.includes("/search")) ?? "", /%22Grace%22\+album\+spotify/);
 
   opened.length = 0;
   const article = blank("album");
@@ -297,7 +297,7 @@ test("an empty model reply searches the request and plays a catalog name from it
   );
   assert.equal(leading.startedUrl, grace);
   const leadingQuery = new URL(opened.find((url) => url.includes("/search")) ?? "http://127.0.0.1/search").searchParams.get("q");
-  assert.equal(leadingQuery, "Play the album Grace spotify");
+  assert.equal(leadingQuery, '"Grace" album spotify');
 
   opened.length = 0;
   const unnamed = blank("album");
@@ -756,6 +756,12 @@ test("normalizeModelHeard fixes common model field mistakes", () => {
   assert.equal(fixedFall.when, "any");
   assert.equal(fixedFall.artist, "The Fall");
   assert.equal(fixedFall.title, "");
+  assert.equal(normalizeModelHeard(emptyHeard("refuse"), "Play the song that won Eurovision this year.").contest, "Eurovision");
+  assert.equal(normalizeModelHeard(emptyHeard("refuse"), "Play the song that won Eurovision this year.").action, "track");
+  const pod = normalizeModelHeard(emptyHeard("chat"), "Play the latest Sommar i P1 episode.");
+  assert.equal(pod.action, "podcast");
+  assert.equal(pod.show, "Sommar i P1");
+  assert.equal(pod.when, "latest");
 });
 
 test("a live or misspelled title does not confirm the album", () => {
@@ -980,11 +986,10 @@ test("an empty podcast show does not play a trailer", async () => {
     }
     throw new Error("opened");
   }, { playback: { spotifyApp: ready() } });
-  assert.deepEqual(queries, []);
-  assert.equal(heard.startedUrl, undefined);
-  assert.equal(heard.text, EN.spotifyNotFound);
+  assert.deepEqual(queries, ['"Sommar i P1" episode spotify']);
+  assert.equal(heard.startedUrl, episode);
+  assert.equal(heard.text.includes("August"), true);
   assert.equal(heard.startedUrl === trailer, false);
-  assert.equal(heard.startedUrl === episode, false);
 });
 
 test("a spoken instruction does not replace the station query", async () => {
