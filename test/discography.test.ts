@@ -452,6 +452,7 @@ test("catalog artist names match dotted speech spellings but not near-collisions
     ["Tool.", "Tool"],
     ["!!!", "!!!"],
     ["R.E.M.", "REM"],
+    ["AC/DC", "AC-DC"],
   ] as const) {
     assert.deepEqual(readCatalogArtist(artists(catalog), asked), { id, name: catalog }, `${catalog} / ${asked}`);
   }

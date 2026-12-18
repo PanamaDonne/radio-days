@@ -58,8 +58,8 @@ function sameCatalogArtist(asked: string, named: string): boolean {
   if (leftAlnum.length === 0 && rightAlnum.length === 0) return left === right;
   if (leftAlnum.length === 0 || rightAlnum.length === 0) return false;
 
-  const leftKey = left.replaceAll(".", "").replaceAll("-", "");
-  const rightKey = right.replaceAll(".", "").replaceAll("-", "");
+  const leftKey = left.replaceAll(".", "").replaceAll("-", "").replaceAll("/", "");
+  const rightKey = right.replaceAll(".", "").replaceAll("-", "").replaceAll("/", "");
   if (leftKey.length === 0 || rightKey.length === 0) return false;
   if (rightAlnum.length > leftAlnum.length && rightAlnum.startsWith(leftAlnum)) return false;
   if (leftAlnum.length > rightAlnum.length && leftAlnum.startsWith(rightAlnum)) return false;
