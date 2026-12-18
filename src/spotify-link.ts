@@ -1,5 +1,6 @@
 import { stationUrlAllowed } from "./admin/state.ts";
 import { musicNetworkAllows, type MusicNetwork } from "./network-rule.ts";
+import { catalogArtistsMatch } from "./music/catalog-artist.ts";
 import { foldText, isHostileText, isInstructionText, plainText, textContainsSecret } from "./music/plain-text.ts";
 import { urlsInText } from "./station.ts";
 import type { SearchHit } from "./web-search.ts";
@@ -188,9 +189,8 @@ export function pickRankedAlbum(
   decade: { start: number; end: number } | null,
   secrets: readonly string[] = [],
 ): RankedAlbum | null {
-  const wanted = foldText(artist);
   for (const album of albums) {
-    if (foldText(album.artist) !== wanted) continue;
+    if (!catalogArtistsMatch(artist, album.artist)) continue;
     if (decade !== null && (album.year < decade.start || album.year > decade.end)) continue;
     if (isInstruction(album.title) || isInstruction(album.artist)) continue;
     const title = safeCatalogName(album.title, secrets);
@@ -811,7 +811,8 @@ function namesFit(
   if (whole.length > 0) {
     const title = foldText(names.title);
     const artist = foldText(names.artist);
-    return title === whole || artist === whole;
+    if (title === whole || artist === whole) return true;
+    if (catalogArtistsMatch(whole, names.artist) || catalogArtistsMatch(whole, names.title)) return true;
   }
   return namedInRequest(names.title, utterance) || namedInRequest(names.artist, utterance);
 }
@@ -903,13 +904,14 @@ export function soloPerformance(wanted: string, credit: string): boolean {
 }
 
 function artistMatches(wanted: string, got: string): boolean {
-  const left = foldText(plainText(wanted));
-  const right = foldText(plainText(got));
+  const left = plainText(wanted);
+  const right = plainText(got);
   if (left.length === 0 || right.length === 0) return false;
-  if (left === right) return true;
-  const need = left.match(/[\p{L}\p{N}]+/gu)?.filter((word) => word.length >= 2 && word !== "the") ?? [];
+  if (catalogArtistsMatch(left, right)) return true;
+  const need = foldText(left).match(/[\p{L}\p{N}]+/gu)?.filter((word) => word.length >= 2 && word !== "the") ?? [];
   if (need.length === 0) return false;
-  return need.every((word) => hasWord(right, word));
+  const foldedRight = foldText(right);
+  return need.every((word) => hasWord(foldedRight, word));
 }
 
 function albumChoice(hit: SearchHit, utterance: string, artist: string): SpotifyChoice | null {

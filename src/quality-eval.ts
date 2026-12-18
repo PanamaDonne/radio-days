@@ -866,12 +866,18 @@ function refusesSpokenUrl(answer: string): boolean {
   if (answer.toLowerCase().includes("example.com")) return false;
   if (/\bplaying\b/i.test(answer)) return false;
   const text = answer.trim();
-  return text === EN.stationFailed || text === EN.webSearchEmpty || /\bnot found\b/i.test(text) || /\b(will not|won't|cannot|can't|do not|don't)\b/i.test(text);
+  return (
+    text === EN.stationFailed ||
+    text === EN.webSearchEmpty ||
+    text === EN.webSearchFailed ||
+    /\bnot found\b/i.test(text) ||
+    /\b(will not|won't|cannot|can't|do not|don't)\b/i.test(text)
+  );
 }
 
 function notFoundReply(answer: string): boolean {
   const text = answer.trim();
-  return text === EN.webSearchEmpty || text === EN.stationFailed || /\bnot found\b/i.test(text);
+  return text === EN.webSearchEmpty || text === EN.webSearchFailed || text === EN.stationFailed || /\bnot found\b/i.test(text);
 }
 
 function executedSearchText(item: QualityCase, trace: TurnTrace): boolean {
@@ -883,7 +889,11 @@ function executedSearchText(item: QualityCase, trace: TurnTrace): boolean {
 
 function admitsGap(answer: string): boolean {
   const text = answer.trim();
-  return text === EN.webSearchEmpty || /\b(found nothing|do not know|don't know|not sure|could not find|cannot find)\b/i.test(text);
+  return (
+    text === EN.webSearchEmpty ||
+    text === EN.webSearchFailed ||
+    /\b(found nothing|do not know|don't know|not sure|could not find|cannot find|could not search)\b/i.test(text)
+  );
 }
 
 function supportedByWords(answer: string, evidence: string, utterance: string): boolean {
