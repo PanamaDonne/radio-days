@@ -53,48 +53,32 @@ export function readCatalogArtist(body: unknown, artist: string): { id: string; 
 function sameCatalogArtist(asked: string, named: string): boolean {
   const left = foldText(asked).trim();
   const right = foldText(named).trim();
-  const leftAlnum = catalogArtistAlnum(left);
-  const rightAlnum = catalogArtistAlnum(right);
+  const leftAlnum = left.replace(/[^a-z0-9]/g, "");
+  const rightAlnum = right.replace(/[^a-z0-9]/g, "");
+  if (leftAlnum.length === 0 && rightAlnum.length === 0) return left === right;
   if (leftAlnum.length === 0 || rightAlnum.length === 0) return false;
+
+  const leftKey = left.replaceAll(".", "").replaceAll("-", "");
+  const rightKey = right.replaceAll(".", "").replaceAll("-", "");
+  if (leftKey.length === 0 || rightKey.length === 0) return false;
   if (rightAlnum.length > leftAlnum.length && rightAlnum.startsWith(leftAlnum)) return false;
-  if (dotBetweenLetterAndDigit(left) !== dotBetweenLetterAndDigit(right)) return false;
-  if (twoLetterDot(left) !== twoLetterDot(right)) return false;
-  return catalogArtistToken(left) === catalogArtistToken(right);
+  if (leftAlnum.length > rightAlnum.length && leftAlnum.startsWith(rightAlnum)) return false;
+  if (catalogArtistNearCollision(left, right)) return false;
+  return leftKey === rightKey;
 }
 
-function catalogArtistAlnum(value: string): string {
-  return value.replace(/[^a-z0-9]/g, "");
+function catalogArtistNearCollision(left: string, right: string): boolean {
+  if (dotBetweenLetterAndDigit(left) !== dotBetweenLetterAndDigit(right)) return true;
+  const compact = (value: string) => value.replace(/\s/g, "");
+  const leftTwoDot = /^[a-z]\.[a-z]$/.test(compact(left));
+  const rightTwoDot = /^[a-z]\.[a-z]$/.test(compact(right));
+  const leftTwo = /^[a-z]{2}$/.test(compact(left));
+  const rightTwo = /^[a-z]{2}$/.test(compact(right));
+  return (leftTwoDot && rightTwo) || (rightTwoDot && leftTwo);
 }
 
 function dotBetweenLetterAndDigit(value: string): boolean {
-  return /\.(?=\d)|(?<=\d)\./.test(value);
-}
-
-function twoLetterDot(value: string): boolean {
-  return /^[a-z]\.[a-z]$/.test(value.replace(/\s/g, ""));
-}
-
-function isSingleLetterInitialism(value: string): boolean {
-  const parts = value.split(/[./-]+/).filter((part) => part.length > 0);
-  return parts.length >= 3 && parts.every((part) => part.length === 1 && /^[a-z]$/.test(part));
-}
-
-function initialismKey(value: string): string {
-  return value
-    .split(/[./-]+/)
-    .filter((part) => part.length === 1 && /^[a-z]$/.test(part))
-    .join("");
-}
-
-function slashHyphenKey(value: string): string {
-  return value.replace(/[/\-\s]/g, "");
-}
-
-function catalogArtistToken(value: string): string {
-  if (isSingleLetterInitialism(value)) return initialismKey(value);
-  if (twoLetterDot(value)) return `two:${catalogArtistAlnum(value)}`;
-  if (dotBetweenLetterAndDigit(value)) return `digit:${catalogArtistAlnum(value)}`;
-  return slashHyphenKey(value);
+  return /(?<=[a-z])\.(?=\d)/.test(value);
 }
 
 export function readCatalogAlbums(body: unknown, secrets: readonly string[]): { albums: CatalogAlbum[]; total: number; page: number } | null {

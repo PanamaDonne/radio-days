@@ -301,3 +301,9 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-18 | #84 | 411214c | `AGENTS.md:26` `"U.2" vs "U2"` / `"a.b" vs "ab"` called near-collisions even though `sameCatalogArtist` matches them | pass 1 | claude-sonnet-5-5 | — | |
 | 2026-12-18 | #84 | 411214c | `AGENTS.md:26` `"artist matching"` broader than current scope (only catalog artist matching strips punctuation) | pass 1 | claude-sonnet-5-5 | — | |
 | 2026-12-18 | #84 | 411214c | `AGENTS.md:26` `test/discography.test.ts` on `main` lacks `"..."`/`"---"` and prefix tests yet (out of scope here) | pass 1 | claude-sonnet-5-5 | — | |
+| 2026-12-18 | #85 | fffc310 | `src/discography.ts:53-63,93-98` regresses dotted artists (`Dr. Dre`, `Mr. Big`, `St. Vincent`, `B.B. King`) and `"!!!"` | pass 1 | claude-sonnet-5-5 | — | |
+| 2026-12-18 | #85 | fffc310 | `test/discography.test.ts:443-452` & `src/discography.ts:58-61` guard tests don't fail when guards are removed; lines 59-61 redundant | pass 1 | claude-sonnet-5-5 | — | |
+| 2026-12-18 | #85 | fffc310 | `test/request-fixtures.test.ts:147-183` playback test injects `hear` override (violates `AGENTS.md:26`) | pass 1 | claude-sonnet-5-5 | — | |
+| 2026-12-18 | #85 | fffc310 | `src/heard.ts:194-196` bare `catch {}` swallows unexpected bugs silently | pass 1 | claude-sonnet-5-5 | — | |
+| 2026-12-18 | #85 | fffc310 | `test/request-fixtures.test.ts:108-126` timeout test uses plain `Error` and omits `calledModel`/`usedTokens` assertions | pass 1 | claude-sonnet-5-5 | — | |
+| 2026-12-18 | #85 | fffc310 | `test/discography.test.ts:443-452` whitespace stripping (`U 2`/`U2`, `Hot Chip`/`Hotchip`) unpinned by tests | pass 1 | claude-sonnet-5-5 | — | |

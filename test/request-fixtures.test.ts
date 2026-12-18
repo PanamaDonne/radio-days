@@ -116,12 +116,16 @@ test("model HTTP 500, 429, and a timeout through hearWithModel become the failed
     async () => new Response("no", { status: 500 }),
     async () => new Response("no", { status: 429 }),
     async () => {
-      throw new Error("timed out");
+      const error = new Error("The operation was aborted");
+      error.name = "AbortError";
+      throw error;
     },
   ]) {
     const result = await hearWithModel({ ...base, fetchImpl });
-    assert.equal(result.text, EN.failed, String(fetchImpl));
+    assert.equal(result.text, EN.failed);
     assert.equal(result.heard.action, "refuse");
+    assert.equal(result.calledModel, true);
+    assert.equal(result.usedTokens, 0);
   }
 });
 
@@ -153,31 +157,16 @@ test("Spotify stays quiet when the app is not running", async () => {
     searchEnv,
     async (url) => {
       urls.push(url);
+      if (url.includes("/chat/completions")) {
+        return Response.json({
+          choices: [{ message: { content: heardJson({ action: "album", artist: "Stevie Wonder", when: "best", decade: "1970s" }) } }],
+          usage: { total_tokens: 4 },
+        });
+      }
       return Response.json({ results: [{ title: "Innervisions", content: "1973.", url: "https://open.spotify.com/album/" + "a".repeat(22) }] });
     },
-    {
-      hear: async () => ({
-        heard: {
-          action: "album",
-          title: "",
-          artist: "Stevie Wonder",
-          show: "",
-          name: "",
-          query: "",
-          when: "best",
-          decade: "1970s",
-          year: "",
-          direction: "",
-          contest: "",
-          edition: "",
-        },
-        calledModel: true,
-        usedTokens: 1,
-        text: "",
-      }),
-      playback: { spotifyApp: { async running() { return false; } } },
-    },
+    { playback: { spotifyApp: { async running() { return false; } } } },
   );
   assert.equal(heard.text, EN.spotifyNotRunning);
-  assert.equal(urls.length, 0);
+  assert.equal(urls.some((url) => url.includes("/search")), false);
 });
