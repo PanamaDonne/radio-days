@@ -792,6 +792,17 @@ test("a compilation title confirms the album Spotify is playing", async () => {
   assert.equal(seen.some((args) => args.includes("to pause")), false);
 });
 
+test("a song-by request confirms when only the artist was asked for", async () => {
+  const spawnImpl: SpotifySpawn = async (_command, args) => {
+    if (args.includes("on run argv")) return { code: 0, stdout: "" };
+    return { code: 0, stdout: `playing\u001fN.Y. State of Mind\u001fIllmatic\u001fNas\u001fspotify:track:${TRACK}` };
+  };
+  const app = localSpotifyApp({ PATH: "/usr/bin" }, spawnImpl);
+  const played = await app.play?.({ uri: `spotify:track:${TRACK}`, title: "", artist: "Nas" });
+  assert.equal(played?.subject.title, "N.Y. State of Mind");
+  assert.equal(played?.subject.artist, "Nas");
+});
+
 test("a reissue title matches the album Spotify is playing", async () => {
   const spawnImpl: SpotifySpawn = async (_command, args) => {
     if (args.includes("on run argv")) return { code: 0, stdout: "" };

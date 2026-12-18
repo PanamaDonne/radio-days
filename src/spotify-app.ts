@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 
+import { catalogArtistsMatch } from "./music/catalog-artist.ts";
 import { foldText, plainText, textContainsSecret } from "./music/plain-text.ts";
 import { catalogTitlesMatch } from "./spotify-link.ts";
 import { envForLocalModels, secretValues } from "./worker-env.ts";
@@ -258,7 +259,12 @@ function confirmedSubject(
 
 function sameItem(target: SpotifyTarget, now: { track: string; album: string; artist: string; id: string }): boolean {
   const kind = target.uri.split(":")[1];
-  if (kind === "track" || kind === "episode") return sameId(now.id, target.uri) || sameName(now.track, target.title);
+  if (kind === "track" || kind === "episode") {
+    if (target.title.trim().length === 0 && target.artist.trim().length > 0) {
+      return sameId(now.id, target.uri) || catalogArtistsMatch(target.artist, now.artist);
+    }
+    return sameId(now.id, target.uri) || sameName(now.track, target.title);
+  }
   if (kind === "artist") return sameName(now.artist, target.artist) || sameName(now.artist, target.title);
   if (kind === "show") {
     return (
