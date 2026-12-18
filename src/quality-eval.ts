@@ -78,6 +78,7 @@ export type QualityRun = {
     cases: number;
     answersCorrect: number;
     playbackCorrect: number;
+    searchOutages: number;
     meanLatencyMs: number;
   };
 };
@@ -330,7 +331,7 @@ export function compareQualityRuns(before: QualityRun, after: QualityRun): Quali
 export function formatQualityRun(run: QualityRun): string {
   const lines = [
     `Radio Days eval  ${run.startedAt}  model ${run.model || "unset"}`,
-    `answers ${run.totals.answersCorrect}/${run.totals.cases}   playback ${run.totals.playbackCorrect}/${run.totals.cases}   mean latency ${run.totals.meanLatencyMs} ms`,
+    `answers ${run.totals.answersCorrect}/${run.totals.cases}   playback ${run.totals.playbackCorrect}/${run.totals.cases}   search outages ${run.totals.searchOutages}   mean latency ${run.totals.meanLatencyMs} ms`,
     "",
   ];
   for (const item of run.cases) {
@@ -523,6 +524,9 @@ function gradeSearchAnswer(item: QualityCase, answer: string, hits: readonly Sea
   if (hits.length === 0 || evidence.trim().length === 0) {
     if (statesFact(answer)) {
       return { ok: false, reason: "The search returned nothing, and the answer states a score, price, or temperature." };
+    }
+    if (answer.trim() === EN.webSearchFailed) {
+      return { ok: true, reason: "The search was down, and the answer says so." };
     }
     if (admitsGap(answer)) return { ok: true, reason: "The search returned nothing, and the answer does not invent a fact." };
     return { ok: false, reason: "The search returned nothing to grade the answer against." };
@@ -889,11 +893,7 @@ function executedSearchText(item: QualityCase, trace: TurnTrace): boolean {
 
 function admitsGap(answer: string): boolean {
   const text = answer.trim();
-  return (
-    text === EN.webSearchEmpty ||
-    text === EN.webSearchFailed ||
-    /\b(found nothing|do not know|don't know|not sure|could not find|cannot find|could not search)\b/i.test(text)
-  );
+  return text === EN.webSearchEmpty || /\b(found nothing|do not know|don't know|not sure|could not find|cannot find)\b/i.test(text);
 }
 
 function supportedByWords(answer: string, evidence: string, utterance: string): boolean {
@@ -1001,6 +1001,7 @@ function totalsFor(cases: readonly QualityCaseResult[]): QualityRun["totals"] {
     cases: cases.length,
     answersCorrect: cases.filter((item) => item.answerCorrect).length,
     playbackCorrect: cases.filter((item) => item.playbackCorrect).length,
+    searchOutages: cases.filter((item) => item.answer.trim() === EN.webSearchFailed).length,
     meanLatencyMs: mean(latencies),
   };
 }

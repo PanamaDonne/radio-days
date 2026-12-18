@@ -1330,6 +1330,6 @@ function sampleRun(correct: boolean, latencyMs: number): QualityRun {
         note: "scored",
       },
     ],
-    totals: { cases: 1, answersCorrect: correct ? 1 : 0, playbackCorrect: 1, meanLatencyMs: latencyMs },
+    totals: { cases: 1, answersCorrect: correct ? 1 : 0, playbackCorrect: 1, searchOutages: 0, meanLatencyMs: latencyMs },
   };
 }
