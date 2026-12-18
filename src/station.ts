@@ -181,7 +181,11 @@ export async function answerStation(input: {
 }): Promise<{ text: string; calledModel: false; usedTokens: number; stationUrl?: string; subject?: MusicSubject }> {
   const checked = checkedStationQuery(input.query, input.protectedText);
   if (!checked.ok) {
-    const text = checked.reason === "protected" ? EN.failed : EN.stationFailed;
+    const query = input.query.trim();
+    const text =
+      checked.reason === "protected" && !/https?:\/\//i.test(query) && !/spotify:(?:album|artist|track|episode|show):/i.test(query)
+        ? EN.failed
+        : EN.stationFailed;
     return { text, calledModel: false, usedTokens: input.usedTokens };
   }
   const stationQuery = checked.query;

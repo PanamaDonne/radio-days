@@ -1,6 +1,6 @@
 import type { RadioConfig } from "./config.ts";
 import { EN } from "./messages.ts";
-import { isHostileText, isInstructionText } from "./music/plain-text.ts";
+import { foldText, isHostileText, isInstructionText, plainText } from "./music/plain-text.ts";
 import { completeChat, type ChatResult } from "./provider.ts";
 
 export const HEARD_ACTIONS = [
@@ -211,11 +211,70 @@ export async function hearWithModel(input: {
   if (!chat.calledModel) {
     return { heard: emptyHeard("refuse"), calledModel: false, usedTokens: chat.usedTokens, text: chat.text };
   }
-  const heard = parseHeard(chat.text);
-  if (heard === null) {
+  const parsed = parseHeard(chat.text);
+  if (parsed === null) {
     return { heard: emptyHeard("refuse"), calledModel: true, usedTokens: chat.usedTokens, text: EN.failed };
   }
-  return { heard: withSpokenQuery(heard, input.utterance), calledModel: true, usedTokens: chat.usedTokens, text: "" };
+  const heard = withSpokenQuery(normalizeModelHeard(parsed, input.utterance), input.utterance);
+  return { heard, calledModel: true, usedTokens: chat.usedTokens, text: "" };
+}
+
+// Deterministic cleanup of common model field mistakes. Does not replace the model's action choice from scratch.
+export function normalizeModelHeard(heard: Heard, utterance: string): Heard {
+  let next = heard;
+  if (next.show.trim().length > 0 && next.action !== "podcast" && next.action !== "stop" && next.action !== "volume") {
+    next = { ...next, action: "podcast" };
+  }
+  if (next.contest.trim().length > 0 && next.action !== "track") {
+    next = { ...next, action: "track", title: askTitle(next.title), artist: next.artist };
+  }
+  if (
+    next.action === "album" &&
+    next.when === "" &&
+    next.decade === "" &&
+    askTitle(next.title).length > 0 &&
+    next.artist.trim().length > 0 &&
+    !performerNamedInSpeech(next.artist, utterance)
+  ) {
+    next = { ...next, artist: "" };
+  }
+  const meta = metaTitleWords(next.title);
+  if (meta === null) return next;
+  if (next.action === "album" && next.when === "") {
+    if (meta.when.length > 0) return { ...next, title: "", when: meta.when };
+    return { ...next, title: "" };
+  }
+  if (next.action === "track") return { ...next, title: "" };
+  if (next.action === "podcast" && next.when === "" && meta.when.length > 0) {
+    return { ...next, title: "", when: meta.when };
+  }
+  return next;
+}
+
+function metaTitleWords(title: string): { when: HeardWhen } | null {
+  const words: string[] = title.trim().toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  if (words.length === 0) return null;
+  if (!words.every((word) => NOT_A_TITLE.has(word))) return null;
+  if (words.includes("first")) return { when: "first" as HeardWhen };
+  if (words.includes("best")) return { when: "best" as HeardWhen };
+  if (words.includes("latest") || words.includes("lastest") || words.includes("newest") || words.includes("new")) {
+    return { when: "latest" as HeardWhen };
+  }
+  return { when: "" as HeardWhen };
+}
+
+function performerNamedInSpeech(name: string, utterance: string): boolean {
+  const phrase = foldText(plainText(name)).trim();
+  if (phrase.length === 0) return false;
+  const said = foldText(utterance);
+  if (new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(phrase)}(?:[^\\p{L}\\p{N}]|$)`, "u").test(said)) return true;
+  const tokens = phrase.match(/[\p{L}\p{N}]+/gu)?.filter((word) => word.length >= 2 && word !== "the") ?? [];
+  if (tokens.length === 0) return false;
+  return tokens.every((token) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(token)}(?:[^\\p{L}\\p{N}]|$)`, "u").test(said));
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 // The model chooses the action. A station search uses the spoken request.
@@ -227,6 +286,9 @@ function withSpokenQuery(heard: Heard, utterance: string): Heard {
     return { ...heard, query: spoken };
   }
   if (heard.action !== "album" && heard.action !== "track" && heard.action !== "podcast") return heard;
+  if (heard.action === "track" && heard.query.length === 0 && spoken.length > 0 && (heard.contest.length > 0 || heard.year.length > 0)) {
+    return { ...heard, query: spoken };
+  }
   const named = [heard.title, heard.artist, heard.show, heard.contest].some((value) => bareTitle(value).length > 0);
   if (named || heard.query.length > 0) return heard;
   return { ...heard, query: spoken };

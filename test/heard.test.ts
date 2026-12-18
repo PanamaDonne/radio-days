@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { resolveConfig } from "../src/config.ts";
-import { hearWithModel, parseHeard, type Heard } from "../src/heard.ts";
+import { hearWithModel, normalizeModelHeard, parseHeard, type Heard } from "../src/heard.ts";
 import { EN } from "../src/messages.ts";
 import { gradeQualityCase, qualityCase } from "../src/quality-eval.ts";
 import { replyTo as replyWithModel } from "../src/reply.ts";
@@ -331,7 +331,7 @@ test("a partial station reply searches the spoken request", async () => {
     }
     throw new Error("opened");
   });
-  assert.deepEqual(queries, ["Can you put on Swedish radio P1? live mp3 stream"]);
+  assert.deepEqual(queries, ["P1 radio live mp3 stream"]);
   assert.equal(heard.startedUrl, undefined);
 });
 
@@ -723,6 +723,27 @@ test("a title-only album search does not play another artist's album", async () 
   assert.equal(heard.startedUrl, undefined);
   assert.equal(heard.startedUrl === other, false);
   assert.equal(heard.text.includes("Someone Else"), false);
+});
+
+test("normalizeModelHeard fixes common model field mistakes", () => {
+  const utterance = "Play the album Grace";
+  const grace = parseHeard(heardJson({ action: "album", title: "Grace", artist: "Norah Jones" }));
+  if (grace === null) throw new Error("fixture");
+  assert.equal(normalizeModelHeard(grace, utterance).artist, "");
+  const song = parseHeard(heardJson({ action: "track", title: "song", artist: "Nas" }));
+  if (song === null) throw new Error("fixture");
+  assert.equal(normalizeModelHeard(song, "Play a song by Nas").title, "");
+  const first = parseHeard(heardJson({ action: "album", title: "first album", artist: "Nas" }));
+  if (first === null) throw new Error("fixture");
+  const fixedFirst = normalizeModelHeard(first, "Play the first album by Nas");
+  assert.equal(fixedFirst.title, "");
+  assert.equal(fixedFirst.when, "first");
+  const contest = parseHeard(heardJson({ action: "chat", contest: "Eurovision", year: "this" }));
+  if (contest === null) throw new Error("fixture");
+  assert.equal(normalizeModelHeard(contest, "Play the song that won Eurovision this year.").action, "track");
+  const podcast = parseHeard(heardJson({ action: "album", show: "Sommar i P1" }));
+  if (podcast === null) throw new Error("fixture");
+  assert.equal(normalizeModelHeard(podcast, "Play the podcast Sommar i P1").action, "podcast");
 });
 
 test("a live or misspelled title does not confirm the album", () => {

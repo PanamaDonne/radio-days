@@ -168,7 +168,7 @@ async function playSpotify(context: PlaybackContext): Promise<PlaybackOutcome> {
     if (show.length === 0) return { ok: false, text: EN.spotifyNotFound };
     return playCatalogEpisode(context, app, show, secrets);
   }
-  if (heard.action === "track" && heard.contest.length > 0) {
+  if (heard.action === "track" && (heard.contest.length > 0 || heard.year.length > 0)) {
     const lookup = contestQuery(heard, new Date());
     if (textContainsSecret(lookup, secrets) || isHostileText(lookup)) return { ok: false, text: EN.failed };
     const found = await context.session.search(lookup);
@@ -362,8 +362,9 @@ function askKind(heard: Heard, title: string): CatalogAsk["kind"] {
 }
 
 function contestQuery(heard: Heard, now: Date): string {
-  if (heard.query.length > 0) return heard.query;
   const year = heard.year === "this" || heard.year.length === 0 ? String(now.getFullYear()) : heard.year;
+  if (heard.contest.length > 0) return `${heard.contest} ${year} winner`.replace(/\s+/g, " ").trim();
+  if (heard.query.length > 0) return heard.query;
   return `${heard.contest} ${year} winner`.replace(/\s+/g, " ").trim();
 }
 
@@ -806,12 +807,25 @@ async function playWebRadio(context: PlaybackContext): Promise<PlaybackOutcome> 
     lookupHost: context.lookupHost,
     secrets,
     signal,
-    query: context.heard.query,
+    query: stationPlayQuery(context.heard, context.utterance),
     obey: context.heard.action === "hold",
   });
   if (station.stationUrl === undefined || station.subject === undefined) return { ok: false, text: station.text };
   await pauseSpotify(app);
   return { ok: true, text: station.text, subject: station.subject, stationUrl: station.stationUrl };
+}
+
+function stationPlayQuery(heard: Heard, utterance: string): string {
+  const code = swedishRadioCode(heard.name) ?? swedishRadioCode(heard.query) ?? swedishRadioCode(utterance);
+  if (code !== null) return `${code} radio`;
+  const query = heard.query.trim();
+  return query.length > 0 ? query : utterance.trim();
+}
+
+function swedishRadioCode(text: string): string | null {
+  const match = /\bp([1-4])\b/i.exec(text.trim());
+  if (match?.[1] === undefined) return null;
+  return `P${match[1]}`;
 }
 
 function tasteRequest(heard: Heard): { hint: string | null } | null {
