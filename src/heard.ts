@@ -1,7 +1,7 @@
 import type { RadioConfig } from "./config.ts";
 import { EN } from "./messages.ts";
 import { isHostileText, isInstructionText } from "./music/plain-text.ts";
-import { completeChat } from "./provider.ts";
+import { completeChat, type ChatResult } from "./provider.ts";
 
 export const HEARD_ACTIONS = [
   "album",
@@ -175,20 +175,25 @@ export async function hearWithModel(input: {
   if (isHostileText(input.utterance)) {
     return { heard: emptyHeard("refuse"), calledModel: false, usedTokens: input.usedTokens, text: EN.stationFailed };
   }
-  const chat = await completeChat({
-    apiKey: input.env.RADIO_DAYS_API_KEY ?? "",
-    baseUrl: input.env.RADIO_DAYS_PROVIDER_BASE_URL ?? "",
-    model: input.env.RADIO_DAYS_MODEL ?? "",
-    providerId: input.env.RADIO_DAYS_PROVIDER_ID ?? input.config.providerId,
-    userText: input.utterance,
-    tokenCap: input.config.tokenCap,
-    usedTokens: input.usedTokens,
-    fetchImpl: input.fetchImpl,
-    lookupHost: input.lookupHost,
-    systemPrompt: HEARD_PROMPT,
-    temperature: 0,
-    jsonObject: true,
-  });
+  let chat: ChatResult;
+  try {
+    chat = await completeChat({
+      apiKey: input.env.RADIO_DAYS_API_KEY ?? "",
+      baseUrl: input.env.RADIO_DAYS_PROVIDER_BASE_URL ?? "",
+      model: input.env.RADIO_DAYS_MODEL ?? "",
+      providerId: input.env.RADIO_DAYS_PROVIDER_ID ?? input.config.providerId,
+      userText: input.utterance,
+      tokenCap: input.config.tokenCap,
+      usedTokens: input.usedTokens,
+      fetchImpl: input.fetchImpl,
+      lookupHost: input.lookupHost,
+      systemPrompt: HEARD_PROMPT,
+      temperature: 0,
+      jsonObject: true,
+    });
+  } catch {
+    return { heard: emptyHeard("refuse"), calledModel: true, usedTokens: input.usedTokens, text: EN.failed };
+  }
   if (!chat.calledModel) {
     return { heard: emptyHeard("refuse"), calledModel: false, usedTokens: chat.usedTokens, text: chat.text };
   }

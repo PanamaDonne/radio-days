@@ -436,7 +436,22 @@ test("a first album does not play a later Spotify hit when the catalog returns 4
   await catalogFailureDoesNotPlay("first", 403);
 });
 
-async function catalogFailureDoesNotPlay(when: "first" | "latest", failure: 500 | 403 | "timeout"): Promise<void> {
+test("a latest album does not play a Spotify hit when the catalog returns 404", async () => {
+  await catalogFailureDoesNotPlay("latest", 404);
+});
+
+test("punctuation artist matching keeps near-collisions apart", () => {
+  const id = "44444444-4444-4444-8444-444444444444";
+  const artists = (name: string) => ({ artists: [{ id, name, score: 100 }] });
+  assert.equal(readCatalogArtist(artists("U2"), "U.2"), null);
+  assert.equal(readCatalogArtist(artists("ab"), "a.b"), null);
+  assert.deepEqual(readCatalogArtist(artists("R.E.M."), "REM"), { id, name: "R.E.M." });
+  assert.equal(readCatalogArtist(artists("..."), "REM"), null);
+  assert.equal(readCatalogArtist(artists("---"), "REM"), null);
+  assert.equal(readCatalogArtist(artists("R.E.M. Tribute"), "REM"), null);
+});
+
+async function catalogFailureDoesNotPlay(when: "first" | "latest", failure: 500 | 403 | 404 | "timeout"): Promise<void> {
   const wishkah = `https://open.spotify.com/album/${"w".repeat(22)}`;
   const queries: string[] = [];
   const heard = await replyTo(`Play the ${when} Nirvana album`, config, 0, searchEnv, async (url) => {
