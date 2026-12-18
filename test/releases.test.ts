@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 
-import { createMusicLog, notePlayedToEnd, recordPlay, recordSkip, type MusicLog } from "../src/music/log.ts";
+import { createMusicLog, notePlayedToEnd, recordSkip, type MusicLog } from "../src/music/log.ts";
 import { createTasteProfile, type TasteProfile, type TasteStatement } from "../src/music/taste.ts";
 import { readyTip, releaseCandidate, watchNewReleases, type ReleaseWatchProfile } from "../src/music/releases.ts";
 import type { SearchHit, SearchSession } from "../src/web-search.ts";
@@ -344,7 +344,7 @@ test("a played release is not tipped again and one artist keeps one unheard tip"
   const profile = createTasteProfile();
   assert.equal((await profile.add({ text: "You like Kraftwerk", dimension: "artist" })).ok, true);
   const log = createMusicLog({ now: () => NOW });
-  const played = await recordPlay(log, { title: "Computer World", artist: "Kraftwerk" }, "request", NOW);
+  const played = await log.append({ kind: "play", origin: "request", subject: { title: "Computer World", artist: "Kraftwerk" }, at: NOW });
   assert.equal(played.ok, true);
   const queries: string[] = [];
   const saved = await watchNewReleases({
@@ -535,7 +535,7 @@ async function likedProfile(rows: readonly (readonly [string, string])[]): Promi
   const log = createMusicLog({ now: () => NOW });
   const profile = createTasteProfile();
   for (const [title, artist] of rows) {
-    const started = await recordPlay(log, { title, artist }, "request", NOW);
+    const started = await log.append({ kind: "play", origin: "request", subject: { title, artist }, at: NOW });
     assert.equal(started.ok, true);
     const ended = await notePlayedToEnd(log, { title, artist }, "request");
     assert.equal(ended.ok, true);

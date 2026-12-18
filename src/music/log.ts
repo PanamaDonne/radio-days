@@ -4,7 +4,8 @@ import { openBytes, sealBytes } from "../admin/crypto.ts";
 import { EN } from "../messages.ts";
 import { scrubError } from "../secrets.ts";
 import type { QueryResult, SqlQuery } from "../memory/store.ts";
-import { hasControlText, isHostileText, plainText, textContainsSecret } from "./plain-text.ts";
+import { isDataRecord } from "../record.ts";
+import { foldText, hasControlText, isHostileText, plainText, textContainsSecret } from "./plain-text.ts";
 
 export const MUSIC_EVENT_KINDS = ["play", "skip", "request", "tip"] as const;
 export const MUSIC_ORIGINS = ["request", "tip"] as const;
@@ -153,15 +154,6 @@ export async function notePlayedToEnd(
   return log.notePlayedToEnd({ subject, origin });
 }
 
-export async function recordPlay(
-  log: MusicLog,
-  subject: MusicSubject,
-  origin: MusicOrigin,
-  at?: Date,
-): Promise<{ ok: true; event: MusicEvent } | { ok: false; error: string }> {
-  return log.append({ kind: "play", origin, subject, at });
-}
-
 export async function recordSkip(
   log: MusicLog,
   subject: MusicSubject,
@@ -169,14 +161,6 @@ export async function recordSkip(
   at?: Date,
 ): Promise<{ ok: true; event: MusicEvent } | { ok: false; error: string }> {
   return log.append({ kind: "skip", origin, subject, at });
-}
-
-export async function recordRequest(
-  log: MusicLog,
-  subject: MusicSubject,
-  at?: Date,
-): Promise<{ ok: true; event: MusicEvent } | { ok: false; error: string }> {
-  return log.append({ kind: "request", origin: "request", subject, at });
 }
 
 export async function recordTip(
@@ -192,9 +176,21 @@ export async function noteRequestedPlay(log: MusicLog, input: { title: string; a
   const artist = musicLabel(input.artist);
   const subject = { title: title ?? "", artist: artist ?? "" };
   if (subject.title.length === 0 && subject.artist.length === 0) return;
-  const requested = await recordRequest(log, subject);
+  const requested = await log.append({ kind: "request", origin: "request", subject });
   if (!requested.ok) return;
-  await recordPlay(log, subject, "request");
+  await log.append({ kind: "play", origin: "request", subject });
+}
+
+export function subjectKey(subject: MusicSubject): string {
+  return `${foldText(subject.title)}\n${foldText(subject.artist)}`;
+}
+
+export function hasOpenTip(events: readonly MusicEvent[], pending: (event: MusicEvent) => boolean): boolean {
+  const heard = new Set<string>();
+  for (const event of events) {
+    if (event.kind === "play" || event.kind === "skip") heard.add(subjectKey(event.subject));
+  }
+  return events.some((event) => pending(event) && !heard.has(subjectKey(event.subject)));
 }
 
 async function finishPlay(
@@ -214,7 +210,7 @@ async function finishPlay(
 }
 
 function planFinish(input: unknown, secrets: readonly string[]): { subject: MusicSubject; origin: MusicOrigin } | null {
-  if (!isRecord(input) || !exactKeys(input, FINISH_KEYS)) return null;
+  if (!isDataRecord(input) || !exactKeys(input, FINISH_KEYS)) return null;
   const origin = readOrigin(input.origin);
   const subject = catalogSubject(input.subject, secrets);
   if (origin === null || subject === null) return null;
@@ -256,7 +252,7 @@ function openPlay(events: readonly MusicEvent[], subject: MusicSubject, origin: 
 }
 
 function planMusicEvent(input: unknown, now: () => Date, secrets: readonly string[], id: string): MusicEvent | null {
-  if (!isRecord(input) || !exactKeys(input, DRAFT_KEYS)) return null;
+  if (!isDataRecord(input) || !exactKeys(input, DRAFT_KEYS)) return null;
   const kind = readKind(input.kind);
   const origin = readOrigin(input.origin);
   if (kind === null || origin === null || !originFits(kind, origin)) return null;
@@ -268,7 +264,7 @@ function planMusicEvent(input: unknown, now: () => Date, secrets: readonly strin
 }
 
 function catalogSubject(value: unknown, secrets: readonly string[]): MusicSubject | null {
-  if (!isRecord(value) || !exactKeys(value, SUBJECT_KEYS)) return null;
+  if (!isDataRecord(value) || !exactKeys(value, SUBJECT_KEYS)) return null;
   if (typeof value.title !== "string" || typeof value.artist !== "string") return null;
   const title = catalogLabel(value.title, secrets);
   const artist = catalogLabel(value.artist, secrets);
@@ -352,7 +348,7 @@ function clipLabel(value: string): string {
 }
 
 function readStoredEvent(row: unknown, key: Buffer): StoredEvent | null {
-  if (!isRecord(row)) return null;
+  if (!isDataRecord(row)) return null;
   const kind = readKind(row.kind);
   const origin = readOrigin(row.origin);
   const seq = readSeq(row.seq);
@@ -398,10 +394,6 @@ function readSeq(value: unknown): number | null {
 function exactKeys(record: Record<string, unknown>, allowed: readonly string[]): boolean {
   const keys = Object.keys(record);
   return keys.every((key) => allowed.includes(key));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date);
 }
 
 function copyEvent(event: MusicEvent): MusicEvent {

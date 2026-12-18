@@ -1,7 +1,7 @@
 import { EN } from "../messages.ts";
 import { checkPlayableStream, spokenStationLine, STATION_DEADLINE_MS, type StationLookup } from "../station.ts";
-import { searchFailureText, type SearchFailure, type SearchHit, type SearchSession } from "../web-search.ts";
-import { recordTip, type MusicEvent, type MusicEventKind, type MusicLog, type MusicSubject } from "./log.ts";
+import { searchFailureText, stopSearch, type SearchHit, type SearchSession } from "../web-search.ts";
+import { hasOpenTip, recordTip, type MusicEvent, type MusicEventKind, type MusicLog, type MusicSubject } from "./log.ts";
 import { foldText, isInstructionText, speakableLabel, textContainsSecret } from "./plain-text.ts";
 import {
   blocked,
@@ -38,7 +38,14 @@ export async function findTasteStations(input: {
   let searches = 0;
   for (const cue of cuesFrom(await input.profile.cues(), input.secrets, tombstones)) {
     if (searches >= MAX_SEARCHES) break;
-    if (hasOpenTip(known, cue)) continue;
+    if (
+      hasOpenTip(
+        known,
+        (event) => event.kind === "tip" && event.subject.artist.length === 0 && foldText(event.subject.label ?? "") === foldText(cue),
+      )
+    ) {
+      continue;
+    }
     searches += 1;
     const found = await input.session.search(`${cue} web radio`);
     if (!found.ok) {
@@ -70,6 +77,9 @@ export async function playStoredStation(input: {
   hint: string | null;
   signal?: AbortSignal;
 }): Promise<StoredStationPlay> {
+  if (input.hint !== null && textContainsSecret(input.hint, input.secrets)) {
+    return { ok: false, fallThrough: false, text: EN.failed };
+  }
   let cues: TasteCue[];
   let tombstones: TasteTombstone[];
   let events: MusicEvent[];
@@ -329,36 +339,5 @@ function words(value: string): string[] {
 function knownStation(events: readonly MusicEvent[], title: string): boolean {
   const key = foldText(title);
   return events.some((event) => event.kind !== "request" && foldText(event.subject.title) === key);
-}
-
-function hasOpenTip(events: readonly MusicEvent[], cue: string): boolean {
-  const heard = new Set<string>();
-  for (const event of events) {
-    if (event.kind === "play" || event.kind === "skip") heard.add(subjectKey(event.subject));
-  }
-  const label = foldText(cue);
-  return events.some((event) => {
-    if (event.kind !== "tip" || event.subject.artist.length > 0) return false;
-    if (foldText(event.subject.label ?? "") !== label) return false;
-    return !heard.has(subjectKey(event.subject));
-  });
-}
-
-function subjectKey(subject: MusicSubject): string {
-  return `${foldText(subject.title)}\n${foldText(subject.artist)}`;
-}
-
-function stopSearch(reason: SearchFailure): boolean {
-  switch (reason) {
-    case "key":
-    case "remote":
-      return true;
-    case "failed":
-      return false;
-    default: {
-      const unreachable: never = reason;
-      return unreachable;
-    }
-  }
 }
 

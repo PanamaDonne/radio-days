@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import { EN } from "./messages.ts";
+import { isRecord } from "./record.ts";
 import { safeWritePath } from "./safe-path.ts";
 import { calendarDayStamp, soloPerformance } from "./spotify-link.ts";
 import type { SearchHit } from "./web-search.ts";
@@ -1065,6 +1066,3 @@ function readHitUrls(value: unknown): { hitUrls: string[] } | Record<string, nev
   return { hitUrls: value };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { resolveConfig } from "../src/config.ts";
-import { lookupStudioAlbum, matchCatalogTitle, pickStudioAlbum, readAlbumForSong, readStudioAlbums, type CatalogAlbum } from "../src/discography.ts";
+import { lookupDiscography, matchCatalogTitle, pickStudioAlbum, readAlbumForSong, readCatalogAlbums, type CatalogAlbum } from "../src/discography.ts";
+import type { StationLookup } from "../src/station.ts";
 import { replyTo } from "../src/reply.ts";
 
 const config = resolveConfig("default");
@@ -57,23 +58,41 @@ function model(when: "first" | "latest") {
 }
 
 test("a compilation and a live album do not become the first or latest studio album", () => {
-  const read = readStudioAlbums(GROUPS, []);
+  const read = readCatalogAlbums(GROUPS, []);
+  const studio = (read?.albums ?? []).filter((album) => album.studio);
   assert.deepEqual(
-    read?.albums.map((album) => album.title),
+    studio.map((album) => album.title),
     ["Hounds of Love", "The Kick Inside", "Aerial"],
   );
-  assert.equal(pickStudioAlbum(read?.albums ?? [], "first")?.title, "The Kick Inside");
-  assert.equal(pickStudioAlbum(read?.albums ?? [], "latest")?.title, "Aerial");
+  assert.equal(pickStudioAlbum(studio, "first")?.title, "The Kick Inside");
+  assert.equal(pickStudioAlbum(studio, "latest")?.title, "Aerial");
 });
 
+async function studioAlbum(
+  artist: string,
+  which: "first" | "latest",
+  fetchImpl: (url: string, init?: RequestInit) => Promise<Response>,
+  lookupHost: StationLookup,
+  secrets: readonly string[],
+): Promise<{ title: string; artist: string } | null> {
+  const discography = await lookupDiscography(artist, fetchImpl, lookupHost, secrets);
+  if (discography === null || discography === "unavailable") return null;
+  const picked = pickStudioAlbum(
+    discography.albums.filter((album) => album.studio),
+    which,
+  );
+  if (picked === null) return null;
+  return { title: picked.title, artist: discography.artist };
+}
+
 test("the debut on a later catalog page is the first album", async () => {
-  const first = await lookupStudioAlbum("Kate Bush", "first", async (url) => page(url), publicHost, []);
+  const first = await studioAlbum("Kate Bush", "first", async (url) => page(url), publicHost, []);
   assert.equal(first?.title, "The Kick Inside");
 });
 
 test("a catalog lookup stays on the MusicBrainz JSON API and ignores a private address", async () => {
   let calls = 0;
-  const named = await lookupStudioAlbum(
+  const named = await studioAlbum(
     "Kate Bush",
     "first",
     async () => {
@@ -86,7 +105,7 @@ test("a catalog lookup stays on the MusicBrainz JSON API and ignores a private a
   assert.equal(named, null);
   assert.equal(calls, 0);
 
-  const low = await lookupStudioAlbum(
+  const low = await studioAlbum(
     "Kate Bush",
     "first",
     async (url) => {

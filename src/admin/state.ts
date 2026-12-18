@@ -1,4 +1,5 @@
 import { isHouseAddress } from "../local-url.ts";
+import { isRecord } from "../record.ts";
 import { ADMIN } from "./errors.ts";
 
 export type AdminState = {
@@ -124,6 +125,3 @@ function stringOrEmpty(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}

@@ -3,7 +3,7 @@ import { askTitle, bareTitle, decadeBounds, type Heard } from "./heard.ts";
 import { EN } from "./messages.ts";
 import { noteRequestedPlay, type MusicLog, type MusicSubject } from "./music/log.ts";
 import { isHostileText, isInstructionText, textContainsSecret } from "./music/plain-text.ts";
-import { pickTasteStation } from "./music/station-choice.ts";
+import { playStoredStation } from "./music/stations.ts";
 import type { TasteProfile } from "./music/taste.ts";
 import { musicNetworkAllows } from "./network-rule.ts";
 import {
@@ -70,8 +70,7 @@ export type PlaybackContext = {
 
 export type PlaybackModule = {
   readonly id: string;
-  accepts(utterance: string): boolean;
-  acceptsHeard?(heard: Heard): boolean;
+  acceptsHeard(heard: Heard): boolean;
   play(context: PlaybackContext): Promise<PlaybackOutcome>;
 };
 
@@ -96,9 +95,6 @@ export type PlayRequest = {
 
 const spotifyModule: PlaybackModule = {
   id: "spotify",
-  accepts() {
-    return false;
-  },
   acceptsHeard(heard) {
     return heard.action === "album" || heard.action === "track" || heard.action === "podcast";
   },
@@ -107,17 +103,14 @@ const spotifyModule: PlaybackModule = {
 
 const webRadioModule: PlaybackModule = {
   id: "web-radio",
-  accepts() {
-    return false;
-  },
   acceptsHeard(heard) {
     return heard.action === "station" || heard.action === "search" || heard.action === "hold";
   },
   play: playWebRadio,
 };
 
-export function playbackModules(extra: readonly PlaybackModule[] = []): readonly PlaybackModule[] {
-  return [...extra, spotifyModule, webRadioModule];
+export function playbackModules(): readonly PlaybackModule[] {
+  return [spotifyModule, webRadioModule];
 }
 
 export async function stopMusicPlayback(input: { env: NodeJS.ProcessEnv; spotifyApp?: SpotifyApp }): Promise<void> {
@@ -128,7 +121,7 @@ export async function stopMusicPlayback(input: { env: NodeJS.ProcessEnv; spotify
 
 export async function playRequest(input: PlayRequest): Promise<PlayReply> {
   const modules = input.setup?.modules ?? playbackModules();
-  const chosen = modules.find((source) => (source.acceptsHeard !== undefined ? source.acceptsHeard(input.heard) : source.accepts(input.utterance)));
+  const chosen = modules.find((source) => source.acceptsHeard(input.heard));
   if (chosen === undefined) return missed(input.usedTokens);
   const played = await chosen.play(contextFrom(input));
   if (!played.ok) return { text: played.text, calledModel: false, usedTokens: input.usedTokens };
@@ -762,15 +755,14 @@ async function playWebRadio(context: PlaybackContext): Promise<PlaybackOutcome> 
   const signal = AbortSignal.timeout(STATION_DEADLINE_MS);
   const taste = tasteRequest(context.heard);
   if (context.taste !== undefined && context.taste !== null && taste !== null) {
-    const picked = await pickTasteStation({
-      request: taste,
+    const picked = await playStoredStation({
       profile: context.taste,
-      log: context.musicLog ?? null,
       session: context.session,
+      log: context.musicLog ?? null,
+      secrets,
       fetchImpl: context.fetchImpl,
       lookupHost: context.lookupHost,
-      protectedText: context.protectedText,
-      env: context.env,
+      hint: taste.hint,
       signal,
     });
     if (picked.ok) {

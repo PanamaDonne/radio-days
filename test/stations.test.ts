@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createMusicLog, notePlayedToEnd, recordPlay, recordTip, type MusicLog } from "../src/music/log.ts";
+import { createMusicLog, notePlayedToEnd, recordTip, type MusicLog } from "../src/music/log.ts";
 import { watchNewReleases } from "../src/music/releases.ts";
 import { findTasteStations } from "../src/music/stations.ts";
 import { createTasteProfile, type TasteCue, type TasteDimension, type TasteProfile, type TasteStatement, type TasteTombstone } from "../src/music/taste.ts";
@@ -335,7 +335,7 @@ test("a remote or key failure stops the run and a failed search does not", async
 
   const queries: string[] = [];
   const log = createMusicLog({ now: () => WHEN });
-  await recordPlay(log, { title: "Blue", artist: "Joni Mitchell" }, "request", WHEN);
+  await log.append({ kind: "play", origin: "request", subject: { title: "Blue", artist: "Joni Mitchell" }, at: WHEN });
   await findTasteStations({
     profile: await threeCues(),
     log,
@@ -565,7 +565,7 @@ test("a station tip does not block the release watch and a played station reopen
   });
   assert.deepEqual(afterRelease, ["kraftwerk web radio"]);
 
-  assert.equal((await recordPlay(log, { title: "NTS", artist: "" }, "request", WHEN)).ok, true);
+  assert.equal((await log.append({ kind: "play", origin: "request", subject: { title: "NTS", artist: "" }, at: WHEN })).ok, true);
   const reopened: string[] = [];
   await findTasteStations({
     profile,
@@ -694,7 +694,7 @@ function statements(lines: { text: string; dimension: TasteDimension; label?: st
 }
 
 async function finish(log: MusicLog, title: string, artist: string): Promise<void> {
-  await recordPlay(log, { title, artist }, "request", WHEN);
+  await log.append({ kind: "play", origin: "request", subject: { title, artist }, at: WHEN });
   await notePlayedToEnd(log, { title, artist }, "request");
 }
 

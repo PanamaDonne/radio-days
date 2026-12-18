@@ -16,8 +16,6 @@ import {
   musicLogSchemaStatements,
   notePlayedToEnd,
   noteRequestedPlay,
-  recordPlay,
-  recordRequest,
   recordSkip,
   recordTip,
   type MusicEvent,
@@ -47,9 +45,9 @@ const publicLookup = async (): Promise<readonly string[]> => ["203.0.113.10"];
 
 test("each play, skip, request, and tip is a row with the time and what it was about", async () => {
   const log = createMusicLog();
-  const played = await recordPlay(log, { title: "Autobahn", artist: "Kraftwerk" }, "request", WHEN);
+  const played = await log.append({ kind: "play", origin: "request", subject: { title: "Autobahn", artist: "Kraftwerk" }, at: WHEN });
   const skipped = await recordSkip(log, { title: "Autobahn", artist: "Kraftwerk" }, "tip", LATER);
-  const asked = await recordRequest(log, { title: "P1", artist: "" }, WHEN);
+  const asked = await log.append({ kind: "request", origin: "request", subject: { title: "P1", artist: "" }, at: WHEN });
   const tipped = await recordTip(log, { title: "Innervisions", artist: "Stevie Wonder" }, LATER);
   assert.equal(played.ok, true);
   assert.equal(skipped.ok, true);
@@ -72,8 +70,8 @@ test("each play, skip, request, and tip is a row with the time and what it was a
 
 test("a play or a skip records whether the user asked for it or it came from a tip", async () => {
   const log = createMusicLog({ now: () => WHEN });
-  await recordPlay(log, { title: "Autobahn", artist: "Kraftwerk" }, "request");
-  await recordPlay(log, { title: "Innervisions", artist: "Stevie Wonder" }, "tip");
+  await log.append({ kind: "play", origin: "request", subject: { title: "Autobahn", artist: "Kraftwerk" } });
+  await log.append({ kind: "play", origin: "tip", subject: { title: "Innervisions", artist: "Stevie Wonder" } });
   await recordSkip(log, { title: "Autobahn", artist: "Kraftwerk" }, "request");
   await recordSkip(log, { title: "Innervisions", artist: "Stevie Wonder" }, "tip");
   const events = await log.list();
@@ -90,7 +88,7 @@ test("a play or a skip records whether the user asked for it or it came from a t
 
 test("a song that played to the end is marked liked on its play", async () => {
   const log = createMusicLog({ now: () => WHEN });
-  const started = await recordPlay(log, { title: "Autobahn", artist: "Kraftwerk" }, "request", WHEN);
+  const started = await log.append({ kind: "play", origin: "request", subject: { title: "Autobahn", artist: "Kraftwerk" }, at: WHEN });
   assert.equal(started.ok, true);
   if (!started.ok) return;
   assert.equal(started.event.liked, false);
@@ -117,7 +115,7 @@ test("a song that played to the end is marked liked on its play", async () => {
 
 test("a skipped song is not marked liked", async () => {
   const log = createMusicLog({ now: () => WHEN });
-  await recordPlay(log, { title: "Autobahn", artist: "Kraftwerk" }, "request", WHEN);
+  await log.append({ kind: "play", origin: "request", subject: { title: "Autobahn", artist: "Kraftwerk" }, at: WHEN });
   const skipped = await recordSkip(log, { title: "Autobahn", artist: "Kraftwerk" }, "request", LATER);
   assert.equal(skipped.ok, true);
   if (skipped.ok) assert.equal(skipped.event.liked, false);
@@ -128,7 +126,7 @@ test("a skipped song is not marked liked", async () => {
   assert.equal(events.length, 2);
   assert.equal(events.every((event) => event.liked === false), true);
 
-  await recordPlay(log, { title: "Blue", artist: "Joni Mitchell" }, "tip", WHEN);
+  await log.append({ kind: "play", origin: "tip", subject: { title: "Blue", artist: "Joni Mitchell" }, at: WHEN });
   await recordSkip(log, { title: "Blue", artist: "Someone Else" }, "tip", LATER);
   const otherArtist = await notePlayedToEnd(log, { title: "Blue", artist: "Joni Mitchell" }, "tip");
   assert.equal(otherArtist.ok, true);
@@ -140,10 +138,10 @@ test("a skipped song is not marked liked", async () => {
 
 test("a song the user asked for and a song from a tip are liked the same way", async () => {
   const log = createMusicLog({ now: () => WHEN });
-  await recordPlay(log, { title: "Autobahn", artist: "Kraftwerk" }, "request", WHEN);
-  await recordPlay(log, { title: "Innervisions", artist: "Stevie Wonder" }, "tip", WHEN);
-  await recordPlay(log, { title: "Blue", artist: "Joni Mitchell" }, "request", WHEN);
-  await recordPlay(log, { title: "Blue", artist: "Joni Mitchell" }, "tip", WHEN);
+  await log.append({ kind: "play", origin: "request", subject: { title: "Autobahn", artist: "Kraftwerk" }, at: WHEN });
+  await log.append({ kind: "play", origin: "tip", subject: { title: "Innervisions", artist: "Stevie Wonder" }, at: WHEN });
+  await log.append({ kind: "play", origin: "request", subject: { title: "Blue", artist: "Joni Mitchell" }, at: WHEN });
+  await log.append({ kind: "play", origin: "tip", subject: { title: "Blue", artist: "Joni Mitchell" }, at: WHEN });
   await recordSkip(log, { title: "Blue", artist: "Joni Mitchell" }, "request", LATER);
   await recordSkip(log, { title: "Blue", artist: "Joni Mitchell" }, "tip", LATER);
 
@@ -171,9 +169,9 @@ test("a later play of a skipped song can be liked, and a skip does not clear a f
   const log = createMusicLog({ now: () => WHEN });
   const later = new Date("2026-12-09T07:17:00.000Z");
   const after = new Date("2026-12-09T07:18:00.000Z");
-  await recordPlay(log, { title: "Autobahn", artist: "Kraftwerk" }, "tip", WHEN);
+  await log.append({ kind: "play", origin: "tip", subject: { title: "Autobahn", artist: "Kraftwerk" }, at: WHEN });
   await recordSkip(log, { title: "Autobahn", artist: "Kraftwerk" }, "tip", LATER);
-  await recordPlay(log, { title: "Autobahn", artist: "Kraftwerk" }, "tip", later);
+  await log.append({ kind: "play", origin: "tip", subject: { title: "Autobahn", artist: "Kraftwerk" }, at: later });
   const finished = await notePlayedToEnd(log, { title: "Autobahn", artist: "Kraftwerk" }, "tip");
   assert.equal(finished.ok, true);
   await recordSkip(log, { title: "Autobahn", artist: "Kraftwerk" }, "tip", after);
@@ -185,9 +183,9 @@ test("a later play of a skipped song can be liked, and a skip does not clear a f
 
 test("a request, a tip, and a play that has only started are not liked", async () => {
   const log = createMusicLog({ now: () => WHEN });
-  await recordRequest(log, { title: "Autobahn", artist: "Kraftwerk" }, WHEN);
+  await log.append({ kind: "request", origin: "request", subject: { title: "Autobahn", artist: "Kraftwerk" }, at: WHEN });
   await recordTip(log, { title: "Innervisions", artist: "Stevie Wonder" }, WHEN);
-  await recordPlay(log, { title: "Blue", artist: "Joni Mitchell" }, "request", WHEN);
+  await log.append({ kind: "play", origin: "request", subject: { title: "Blue", artist: "Joni Mitchell" }, at: WHEN });
   const asked = await notePlayedToEnd(log, { title: "Autobahn", artist: "Kraftwerk" }, "request");
   const tipped = await notePlayedToEnd(log, { title: "Innervisions", artist: "Stevie Wonder" }, "tip");
   assert.equal(asked.ok, false);
@@ -202,7 +200,7 @@ test("a finish with nothing playing, a secret, or an extra field is refused", as
   assert.equal(missing.ok, false);
   if (!missing.ok) assert.equal(missing.error, EN.musicRefused);
 
-  await recordPlay(log, { title: "Autobahn", artist: "Kraftwerk" }, "request", WHEN);
+  await log.append({ kind: "play", origin: "request", subject: { title: "Autobahn", artist: "Kraftwerk" }, at: WHEN });
   const leaked = await notePlayedToEnd(log, { title: "secret-db", artist: "Kraftwerk" }, "request");
   assert.equal(leaked.ok, false);
   if (!leaked.ok) {
@@ -298,7 +296,7 @@ test("raw audio, conversation text, and a secret are not stored", async () => {
       assert.equal(saved.error.includes(pcm), false);
     }
   }
-  const kept = await recordPlay(log, { title: "A".repeat(80), artist: "Björk" }, "request", WHEN);
+  const kept = await log.append({ kind: "play", origin: "request", subject: { title: "A".repeat(80), artist: "Björk" }, at: WHEN });
   assert.equal(kept.ok, true);
   const events = await log.list();
   assert.equal(events.length, 1);
@@ -372,9 +370,9 @@ test("a saved music event is sealed on the local table and a database error keep
   };
   const opened = await openMusicLog(env, () => table.query, undefined, { now: () => WHEN });
   assert.ok(opened);
-  const saved = await recordPlay(opened, { title: "Autobahn", artist: "Kraftwerk" }, "tip", WHEN);
+  const saved = await opened.append({ kind: "play", origin: "tip", subject: { title: "Autobahn", artist: "Kraftwerk" }, at: WHEN });
   assert.equal(saved.ok, true);
-  const leaked = await recordPlay(opened, { title: "secret-db", artist: "Kraftwerk" }, "request", WHEN);
+  const leaked = await opened.append({ kind: "play", origin: "request", subject: { title: "secret-db", artist: "Kraftwerk" }, at: WHEN });
   assert.equal(leaked.ok, false);
   if (!leaked.ok) assert.equal(leaked.error, EN.musicRefused);
   const listed = await opened.list();
@@ -438,7 +436,7 @@ test("a finished song is marked liked on the local table and a skipped song is n
   };
   const opened = await openMusicLog(env, () => table.query, undefined, { now: () => WHEN, secrets: ["secret-db"] });
   assert.ok(opened);
-  const started = await recordPlay(opened, { title: "Autobahn", artist: "Kraftwerk" }, "request", WHEN);
+  const started = await opened.append({ kind: "play", origin: "request", subject: { title: "Autobahn", artist: "Kraftwerk" }, at: WHEN });
   assert.equal(started.ok, true);
   const sealedBefore = table.rows[0]?.sealed;
   const finished = await notePlayedToEnd(opened, { title: "Autobahn", artist: "Kraftwerk" }, "request");
@@ -449,10 +447,10 @@ test("a finished song is marked liked on the local table and a skipped song is n
     assert.equal(finished.event.origin, "request");
     assert.equal(finished.event.id, started.ok ? started.event.id : "");
   }
-  await recordPlay(opened, { title: "Innervisions", artist: "Stevie Wonder" }, "tip", LATER);
+  await opened.append({ kind: "play", origin: "tip", subject: { title: "Innervisions", artist: "Stevie Wonder" }, at: LATER });
   const tipped = await notePlayedToEnd(opened, { title: "Innervisions", artist: "Stevie Wonder" }, "tip");
   assert.equal(tipped.ok, true);
-  await recordPlay(opened, { title: "Blue", artist: "Joni Mitchell" }, "tip", LATER);
+  await opened.append({ kind: "play", origin: "tip", subject: { title: "Blue", artist: "Joni Mitchell" }, at: LATER });
   await recordSkip(opened, { title: "Blue", artist: "Joni Mitchell" }, "tip", LATER);
   const skipped = await notePlayedToEnd(opened, { title: "Blue", artist: "Joni Mitchell" }, "tip");
   assert.equal(skipped.ok, false);
@@ -575,14 +573,14 @@ test("the opened music log refuses a title that is an env secret", async () => {
     "Night mail-token-value mix",
     "http://127.0.0.1:8098/mail",
   ]) {
-    const saved = await recordPlay(opened, { title, artist: "Kraftwerk" }, "request", WHEN);
+    const saved = await opened.append({ kind: "play", origin: "request", subject: { title, artist: "Kraftwerk" }, at: WHEN });
     assert.equal(saved.ok, false);
     if (!saved.ok) {
       assert.equal(saved.error, EN.musicRefused);
       assert.equal(saved.error.includes(title), false);
     }
   }
-  const kept = await recordPlay(opened, { title: "Autobahn", artist: "Kraftwerk" }, "request", WHEN);
+  const kept = await opened.append({ kind: "play", origin: "request", subject: { title: "Autobahn", artist: "Kraftwerk" }, at: WHEN });
   assert.equal(kept.ok, true);
   const stored = JSON.stringify(table.rows);
   assert.equal(stored.includes(searchToken), false);

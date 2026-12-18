@@ -3,9 +3,14 @@ import { randomUUID } from "node:crypto";
 import { openBytes, sealBytes } from "../admin/crypto.ts";
 import { EN } from "../messages.ts";
 import type { QueryResult, SqlQuery } from "../memory/store.ts";
+import { isDataRecord } from "../record.ts";
 import { scrubError } from "../secrets.ts";
+import type { StationLookup } from "../station.ts";
+import type { SearchSession } from "../web-search.ts";
 import { playStillOpen, type MusicEvent, type MusicLog } from "./log.ts";
 import { hasControlText, isHostileText, textContainsSecret } from "./plain-text.ts";
+import { watchNewReleases } from "./releases.ts";
+import { findTasteStations } from "./stations.ts";
 import {
   TASTE_DIMENSIONS,
   cleanTasteText,
@@ -46,6 +51,14 @@ export type TasteProposalOptions = {
   ranAt?: Date | null;
 };
 
+type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
+
+export type NightlyWatch = {
+  session: SearchSession;
+  fetchImpl: FetchImpl;
+  lookupHost?: StationLookup;
+};
+
 export type NightlyTasteDeps = {
   log: MusicLog;
   profile: TasteProfile;
@@ -53,6 +66,7 @@ export type NightlyTasteDeps = {
   now?: () => Date;
   timeZone?: string;
   secrets?: readonly string[];
+  watch?: NightlyWatch;
   // A test can pass this to prove the job never speaks. Do not pass the radio voice.
   speak?: (text: string) => void;
   warn?: (line: string) => void;
@@ -198,6 +212,26 @@ export async function runNightlyTasteJob(deps: NightlyTasteDeps): Promise<{ prop
   const existing = await deps.proposals.list();
   const drafts = await draftsFrom(fresh, existing, deps.profile, secrets);
   const added = drafts.length === 0 ? [] : await deps.proposals.add(drafts);
+  const watch = deps.watch;
+  if (watch !== undefined) {
+    const clock = (): Date => now;
+    await watchNewReleases({
+      profile: deps.profile,
+      session: watch.session,
+      log: deps.log,
+      secrets,
+      now: clock,
+    });
+    await findTasteStations({
+      profile: deps.profile,
+      session: watch.session,
+      log: deps.log,
+      secrets,
+      fetchImpl: watch.fetchImpl,
+      ...(watch.lookupHost !== undefined ? { lookupHost: watch.lookupHost } : {}),
+      now: clock,
+    });
+  }
   await deps.proposals.mark(cursorBeforeOpenPlay(events, fresh, cursor, now), now);
   return { proposals: added };
 }
@@ -389,7 +423,7 @@ function eventsAfter(events: readonly MusicEvent[], cursor: NightlyCursor | null
 }
 
 function prepareDraft(input: unknown, secrets: readonly string[]): ProposalDraft | null {
-  if (!isRecord(input)) return null;
+  if (!isDataRecord(input)) return null;
   const dimension = readDimension(input.dimension);
   const text = cleanTasteText(input.text, secrets);
   const basis = readTasteBasis(input.basis);
@@ -496,7 +530,7 @@ function sealProposal(proposal: ProposalDraft, key: Buffer): string {
 }
 
 function readStoredProposal(row: unknown, key: Buffer, secrets: readonly string[]): StoredProposal | null {
-  if (!isRecord(row) || typeof row.sealed !== "string") return null;
+  if (!isDataRecord(row) || typeof row.sealed !== "string") return null;
   const seq = readSeq(row.seq);
   const id = readProposalId(row.id);
   if (seq === null || id === null) return null;
@@ -518,12 +552,12 @@ function unsealProposal(sealed: string, key: Buffer, secrets: readonly string[])
   } catch {
     return null;
   }
-  if (!isRecord(parsed) || !exactKeys(parsed, SEALED_KEYS)) return null;
+  if (!isDataRecord(parsed) || !exactKeys(parsed, SEALED_KEYS)) return null;
   return prepareDraft(parsed, secrets);
 }
 
 function readNightlyRow(row: unknown): { ranAt: Date | null; cursor: NightlyCursor | null } {
-  if (!isRecord(row)) return { ranAt: null, cursor: null };
+  if (!isDataRecord(row)) return { ranAt: null, cursor: null };
   return { ranAt: readDate(row.ran_at), cursor: readCursorFields(row.cursor_at, row.cursor_id) };
 }
 
@@ -564,10 +598,6 @@ function bySeq(left: StoredProposal, right: StoredProposal): number {
 function exactKeys(record: Record<string, unknown>, allowed: readonly string[]): boolean {
   const keys = Object.keys(record);
   return keys.length === allowed.length && keys.every((key) => allowed.includes(key));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date);
 }
 
 function stringParams(params: readonly unknown[]): string[] {

@@ -1,4 +1,5 @@
 import { foldText, isHostileText, isInstructionText, textContainsSecret } from "./music/plain-text.ts";
+import { isCatalogRecord } from "./record.ts";
 import { musicNetworkAllows } from "./network-rule.ts";
 import { catalogTitlesMatch, safeCatalogName } from "./spotify-link.ts";
 import { readLimitedBody, stationResolvesPublic, STREAM_TIMEOUT_MS, type StationLookup } from "./station.ts";
@@ -34,11 +35,11 @@ export function musicBrainzArtistUrl(artist: string): string | null {
 }
 
 export function readCatalogArtist(body: unknown, artist: string): { id: string; name: string } | null {
-  if (!isRecord(body) || !Array.isArray(body.artists)) return null;
+  if (!isCatalogRecord(body) || !Array.isArray(body.artists)) return null;
   const wanted = foldText(artist);
   let best: { id: string; name: string; score: number } | null = null;
   for (const row of body.artists) {
-    if (!isRecord(row) || typeof row.name !== "string" || typeof row.id !== "string") continue;
+    if (!isCatalogRecord(row) || typeof row.name !== "string" || typeof row.id !== "string") continue;
     if (!ARTIST_ID.test(row.id) || typeof row.score !== "number" || row.score < MIN_ARTIST_SCORE) continue;
     if (foldText(row.name) !== wanted) continue;
     if (best === null || row.score > best.score) best = { id: row.id, name: row.name, score: row.score };
@@ -47,18 +48,8 @@ export function readCatalogArtist(body: unknown, artist: string): { id: string; 
   return { id: best.id, name: best.name };
 }
 
-export function readStudioAlbums(body: unknown, secrets: readonly string[]): { albums: StudioAlbum[]; total: number; page: number } | null {
-  const page = readCatalogAlbums(body, secrets);
-  if (page === null) return null;
-  return {
-    albums: page.albums.filter((album) => album.studio).map((album) => ({ title: album.title, released: album.released })),
-    total: page.total,
-    page: page.page,
-  };
-}
-
 export function readCatalogAlbums(body: unknown, secrets: readonly string[]): { albums: CatalogAlbum[]; total: number; page: number } | null {
-  if (!isRecord(body) || !Array.isArray(body["release-groups"])) return null;
+  if (!isCatalogRecord(body) || !Array.isArray(body["release-groups"])) return null;
   const rows = body["release-groups"];
   const counted = body["release-group-count"];
   const total = typeof counted === "number" && counted >= rows.length ? counted : rows.length;
@@ -127,25 +118,8 @@ export async function lookupDiscography(
   return { artist: catalogArtist, albums };
 }
 
-export async function lookupStudioAlbum(
-  artist: string,
-  which: "first" | "latest",
-  fetchImpl: FetchImpl,
-  lookupHost: StationLookup | undefined,
-  secrets: readonly string[],
-): Promise<{ title: string; artist: string } | null> {
-  const discography = await lookupDiscography(artist, fetchImpl, lookupHost, secrets);
-  if (discography === null || discography === "unavailable") return null;
-  const picked = pickStudioAlbum(
-    discography.albums.filter((album) => album.studio),
-    which,
-  );
-  if (picked === null) return null;
-  return { title: picked.title, artist: discography.artist };
-}
-
 export function readAlbumForSong(body: unknown, song: string, artist: string, secrets: readonly string[]): { title: string; artist: string } | null {
-  if (!isRecord(body) || !Array.isArray(body.recordings)) return null;
+  if (!isCatalogRecord(body) || !Array.isArray(body.recordings)) return null;
   const wantedArtist = foldText(artist);
   let cover: { title: string; artist: string } | null = null;
   for (const row of body.recordings) {
@@ -256,7 +230,7 @@ function waitForCatalog(): Promise<void> {
 }
 
 function catalogAlbum(row: unknown, secrets: readonly string[]): CatalogAlbum | null {
-  if (!isRecord(row) || row["primary-type"] !== "Album" || !Array.isArray(row["secondary-types"])) return null;
+  if (!isCatalogRecord(row) || row["primary-type"] !== "Album" || !Array.isArray(row["secondary-types"])) return null;
   if (typeof row.title !== "string") return null;
   const title = safeCatalogName(row.title, secrets);
   if (title.length === 0 || isInstructionText(title)) return null;
@@ -272,7 +246,7 @@ function albumOnRecording(
   artist: string,
   secrets: readonly string[],
 ): { title: string; artist: string; studio: boolean } | null {
-  if (!isRecord(row) || typeof row.title !== "string" || typeof row.score !== "number" || row.score < MIN_ARTIST_SCORE) return null;
+  if (!isCatalogRecord(row) || typeof row.title !== "string" || typeof row.score !== "number" || row.score < MIN_ARTIST_SCORE) return null;
   if (!catalogTitlesMatch(row.title, song)) return null;
   const credit = creditedArtist(row, artist, secrets);
   if (credit === null) return null;
@@ -292,7 +266,7 @@ function creditedArtist(row: Record<string, unknown>, artist: string, secrets: r
   const credit = row["artist-credit"];
   if (!Array.isArray(credit)) return null;
   for (const part of credit) {
-    if (!isRecord(part) || typeof part.name !== "string") continue;
+    if (!isCatalogRecord(part) || typeof part.name !== "string") continue;
     const name = safeCatalogName(part.name, secrets);
     if (name.length > 0 && foldText(name) === artist) return name;
   }
@@ -300,8 +274,8 @@ function creditedArtist(row: Record<string, unknown>, artist: string, secrets: r
 }
 
 function releaseAlbum(release: unknown, secrets: readonly string[]): { title: string; studio: boolean } | null {
-  if (!isRecord(release)) return null;
-  const group = isRecord(release["release-group"]) ? release["release-group"] : null;
+  if (!isCatalogRecord(release)) return null;
+  const group = isCatalogRecord(release["release-group"]) ? release["release-group"] : null;
   const raw = group !== null && typeof group.title === "string" ? group.title : typeof release.title === "string" ? release.title : "";
   const title = safeCatalogName(raw, secrets);
   if (title.length === 0 || isInstructionText(title)) return null;
@@ -321,6 +295,3 @@ function releasedOn(value: string): string | null {
   return `${match[1]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}

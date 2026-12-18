@@ -5,6 +5,7 @@ import { EN } from "../messages.ts";
 import type { QueryResult, SqlQuery } from "../memory/store.ts";
 import { scrubError } from "../secrets.ts";
 import type { MusicEvent, MusicEventKind, MusicOrigin } from "./log.ts";
+import { isDataRecord } from "../record.ts";
 import { foldText, hasControlText, isHostileText, textContainsSecret } from "./plain-text.ts";
 
 export const TASTE_SOURCES = ["log", "user"] as const;
@@ -311,7 +312,7 @@ function applyAdd(book: Book, input: unknown, secrets: readonly string[], nextId
 }
 
 function readAdd(input: unknown, secrets: readonly string[]): { text: string; dimension: TasteDimension; label: string | null } | null {
-  if (!isRecord(input) || !keysFit(input, ADD_REQUIRED, ADD_OPTIONAL)) return null;
+  if (!isDataRecord(input) || !keysFit(input, ADD_REQUIRED, ADD_OPTIONAL)) return null;
   const dimension = readDimension(input.dimension);
   const text = cleanStatement(input.text, secrets);
   if (dimension === null || text === null) return null;
@@ -321,7 +322,7 @@ function readAdd(input: unknown, secrets: readonly string[]): { text: string; di
 }
 
 function applyEdit(book: Book, input: unknown, secrets: readonly string[]): Applied<TasteWriteResult> {
-  if (!isRecord(input) || !keysFit(input, EDIT_REQUIRED, EDIT_OPTIONAL) || typeof input.id !== "string") return rejectWrite(book);
+  if (!isDataRecord(input) || !keysFit(input, EDIT_REQUIRED, EDIT_OPTIONAL) || typeof input.id !== "string") return rejectWrite(book);
   const text = cleanStatement(input.text, secrets);
   if (text === null) return rejectWrite(book);
   const current = book.claims.find((claim) => claim.id === input.id && !claim.dismissed);
@@ -338,7 +339,7 @@ function applyEdit(book: Book, input: unknown, secrets: readonly string[]): Appl
 }
 
 function applyRemove(book: Book, input: unknown): Applied<TasteRemoveResult> {
-  if (!isRecord(input) || !exactKeys(input, REMOVE_KEYS) || typeof input.id !== "string") return rejectRemove(book);
+  if (!isDataRecord(input) || !exactKeys(input, REMOVE_KEYS) || typeof input.id !== "string") return rejectRemove(book);
   const current = book.claims.find((claim) => claim.id === input.id && !claim.dismissed);
   if (current === undefined) return rejectRemove(book);
   const next: StoredClaim = { ...current, dismissed: true };
@@ -453,7 +454,7 @@ function readProposal(
   secrets: readonly string[],
   exact = false,
 ): { text: string; dimension: TasteDimension; label: string | null; basis: string } | null {
-  if (!isRecord(input)) return null;
+  if (!isDataRecord(input)) return null;
   if (exact) {
     if (!exactKeys(input, CONFIRM_KEYS)) return null;
   } else if (!keysFit(input, PROPOSAL_KEYS, PROPOSAL_OPTIONAL) || !readProposalId(input.id, secrets)) {
@@ -517,15 +518,6 @@ export function tasteBasisPrefix(dimension: TasteDimension): string {
 
 export function tasteBasis(dimension: TasteDimension, label: string): string {
   return `${tasteBasisPrefix(dimension)}${fold(label)}`;
-}
-
-export function tasteSubject(claim: {
-  text: string;
-  dimension: TasteDimension;
-  label: string | null;
-  basis?: string | null;
-}): string | null {
-  return tasteSubjects(claim)[0] ?? null;
 }
 
 export function tasteSubjects(claim: {
@@ -893,7 +885,7 @@ function sealClaim(claim: StoredClaim, key: Buffer): string {
 }
 
 function readStored(row: unknown, key: Buffer, secrets: readonly string[]): StoredClaim | null {
-  if (!isRecord(row) || typeof row.sealed !== "string") return null;
+  if (!isDataRecord(row) || typeof row.sealed !== "string") return null;
   const seq = readSeq(row.seq);
   const id = readId(row.id);
   if (seq === null || id === null) return null;
@@ -919,7 +911,7 @@ function unsealClaim(
   } catch {
     return null;
   }
-  if (!isRecord(parsed) || !exactKeys(parsed, SEALED_KEYS) || typeof parsed.dismissed !== "boolean") return null;
+  if (!isDataRecord(parsed) || !exactKeys(parsed, SEALED_KEYS) || typeof parsed.dismissed !== "boolean") return null;
   const source = readSource(parsed.source);
   const dimension = readDimension(parsed.dimension);
   const statement = cleanStatement(parsed.text, secrets);
@@ -1022,7 +1014,7 @@ function readSeq(value: unknown): number | null {
 }
 
 function isMusicEvent(value: unknown): value is MusicEvent {
-  if (!isRecord(value) || !isRecord(value.subject)) return false;
+  if (!isDataRecord(value) || !isDataRecord(value.subject)) return false;
   if (typeof value.id !== "string" || value.id.length === 0) return false;
   if (typeof value.at !== "string" || Number.isNaN(Date.parse(value.at))) return false;
   if (value.liked !== true && value.liked !== false) return false;
@@ -1069,10 +1061,6 @@ function keysFit(record: Record<string, unknown>, required: readonly string[], o
 
 function exactKeys(record: Record<string, unknown>, allowed: readonly string[]): boolean {
   return Object.keys(record).every((key) => allowed.includes(key));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date);
 }
 
 function stringParams(params: readonly unknown[]): string[] {

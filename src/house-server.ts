@@ -22,7 +22,6 @@ import {
 } from "./music/pattern-ask.ts";
 import type { TasteProfile } from "./music/taste.ts";
 import type { Reply } from "./turn.ts";
-import { openUnpromptedSpeech, type UnpromptedSpeechPolicy } from "./unprompted.ts";
 
 const CONNECT_TIMEOUT_MS = 3_000;
 
@@ -200,7 +199,6 @@ export async function acceptHouseSession(input: {
   onLatency?: (latencyMs: number) => void;
   offers?: AsyncIterable<PatternOffer>;
   profile?: TasteProfile | null;
-  policy?: UnpromptedSpeechPolicy;
   answerTimeoutMs?: number;
 }): Promise<void> {
   const now = input.now ?? Date.now;
@@ -375,7 +373,6 @@ export async function acceptHouseSession(input: {
         prepared = await preparePatternAsk({
           proposal: offer.proposal,
           profile,
-          policy: input.policy ?? openUnpromptedSpeech(),
         });
       } catch {
         settle({ outcome: "unsaved", reason: "invalid" });
@@ -578,7 +575,6 @@ export async function startHouseServer(input: {
   complete: (command: string, usedTokens: number) => Promise<Reply>;
   speak: (text: string) => Promise<{ pcm: Buffer; sampleRateHz: number }>;
   profile?: TasteProfile | null;
-  policy?: UnpromptedSpeechPolicy;
 }): Promise<{ url: string; close: () => Promise<void>; offerPattern: (proposal: unknown) => Promise<PatternAskResult> }> {
   const urlHost = input.host.includes(":") && !input.host.startsWith("[") ? `[${input.host}]` : input.host;
   const probe = `ws://${urlHost}:${input.port === 0 ? 1 : input.port}`;
@@ -643,7 +639,6 @@ export async function startHouseServer(input: {
       messages: incoming,
       offers,
       profile: input.profile ?? null,
-      policy: input.policy ?? openUnpromptedSpeech(),
       send: (frame) => {
         if (socket.readyState === HouseSocket.OPEN) socket.send(JSON.stringify(frame));
       },

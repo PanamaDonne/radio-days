@@ -225,6 +225,7 @@ test("SPEC.md describes a music taste service", () => {
   ]) {
     assert.equal(behaviour.includes(fact), true, `behaviour missing ${fact}`);
   }
+  says(behaviour, "The user can ask to turn the volume up or down.");
 
   for (const fact of ["English", "music", "Web search", "taste profile"]) {
     assert.equal(v1Scope.includes(fact), true, `v1 scope missing ${fact}`);

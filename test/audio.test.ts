@@ -1,20 +1,15 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { EventEmitter } from "node:events";
-import { PassThrough } from "node:stream";
 import test from "node:test";
 
 import {
   captureArgs,
   captureCommand,
-  ignoreStreamError,
   isSilence,
   playbackArgs,
-  playbackCommand,
   playbackFileCommand,
   rms,
-  watchMicrophone,
-  whenPlayerExits,
+  whenProcessExits,
 } from "../src/audio.ts";
 import { scalePcm } from "../src/loudness.ts";
 import { EN } from "../src/messages.ts";
@@ -48,15 +43,14 @@ test("the Mac captures 16 kHz mono from CoreAudio and plays on its speaker", () 
     named.args.filter((part) => part !== "Built-in Microphone"),
     captureCommand("darwin", "Other Mic").args.filter((part) => part !== "Other Mic"),
   );
-  assert.equal(playbackCommand("darwin", "default", 22050).command, "play");
-  assert.equal(playbackCommand("darwin", "default", 22050).args.includes("22050"), true);
-  assert.equal(playbackCommand("darwin", "Built-in Microphone", 22050).args.at(-1), "Built-in Microphone");
   assert.equal(captureCommand("linux", "default").command, "arecord");
-  assert.equal(playbackCommand("linux", "default", 22050).command, "aplay");
   const filed = playbackFileCommand("darwin", "default", 22050, "/tmp/radio-days-speech.raw");
   assert.equal(filed.command, "play");
+  assert.equal(filed.args.includes("22050"), true);
   assert.equal(filed.args.at(-1), "/tmp/radio-days-speech.raw");
   assert.equal(filed.args.includes("-"), false);
+  assert.equal(playbackFileCommand("darwin", "Built-in Microphone", 22050, "/tmp/radio-days-speech.raw").args.at(-1), "Built-in Microphone");
+  assert.equal(playbackFileCommand("linux", "default", 22050, "/tmp/radio-days-speech.raw").command, "aplay");
 });
 
 test("a lower volume scales the spoken samples", () => {
@@ -69,31 +63,9 @@ test("a lower volume scales the spoken samples", () => {
   assert.equal(scalePcm(pcm, 100).readInt16LE(0), 2_000);
 });
 
-test("a microphone error ends listening", () => {
-  const mic = new EventEmitter();
-  let ended = false;
-  watchMicrophone(mic, () => {
-    ended = true;
-  });
-  mic.emit("error", new Error("spawn arecord ENOENT"));
-  assert.equal(ended, true);
-});
-
 test("a player that exits is the audio line and does not crash", async () => {
   const child = spawn(process.execPath, ["-e", "process.exit(1)"]);
-  const stdin = child.stdin;
-  if (stdin === null) throw new Error(EN.audioMissing);
-  await assert.rejects(whenPlayerExits(child, stdin), { message: EN.audioMissing });
-});
-
-test("a closed playback stream reports the error instead of crashing", async () => {
-  const stdin = new PassThrough();
-  ignoreStreamError(stdin);
-  stdin.destroy(new Error("write EPIPE"));
-  await new Promise((resolveDone) => {
-    setImmediate(resolveDone);
-  });
-  assert.equal(stdin.destroyed, true);
+  await assert.rejects(whenProcessExits(child), { message: EN.audioMissing });
 });
 
 test("silence is a low signal and a raised frame is not", () => {

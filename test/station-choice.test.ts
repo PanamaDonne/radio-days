@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { resolveConfig } from "../src/config.ts";
 import { EN } from "../src/messages.ts";
-import { createMusicLog, notePlayedToEnd, recordPlay, recordTip, type MusicLog } from "../src/music/log.ts";
+import { createMusicLog, notePlayedToEnd, recordTip, type MusicLog } from "../src/music/log.ts";
 import { createTasteProfile, type TasteDimension, type TasteProfile } from "../src/music/taste.ts";
 import { replyTo } from "./spoken.ts";
 import type { SearchFailure, SearchHit, SearchSession } from "../src/web-search.ts";
@@ -452,7 +452,7 @@ async function storeGenre(profile: TasteProfile, name: string): Promise<void> {
 }
 
 async function finish(log: MusicLog, title: string, artist: string): Promise<void> {
-  assert.equal((await recordPlay(log, { title, artist }, "request", WHEN)).ok, true);
+  assert.equal((await log.append({ kind: "play", origin: "request", subject: { title, artist }, at: WHEN })).ok, true);
   assert.equal((await notePlayedToEnd(log, { title, artist }, "request")).ok, true);
 }
 
