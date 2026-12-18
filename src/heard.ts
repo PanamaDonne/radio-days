@@ -211,7 +211,7 @@ export async function hearWithModel(input: {
     if (recovered === null) {
       return { heard: emptyHeard("refuse"), calledModel: true, usedTokens: input.usedTokens, text: EN.failed };
     }
-    const heard = withSpokenQuery(normalizeModelHeard(recovered, input.utterance), input.utterance);
+    const heard = finalizeHeard(recovered, input.utterance);
     return { heard, calledModel: true, usedTokens: input.usedTokens, text: "" };
   }
   if (!chat.calledModel) {
@@ -223,11 +223,22 @@ export async function hearWithModel(input: {
     if (recovered === null) {
       return { heard: emptyHeard("refuse"), calledModel: true, usedTokens: chat.usedTokens, text: EN.failed };
     }
-    const heard = withSpokenQuery(normalizeModelHeard(recovered, input.utterance), input.utterance);
+    const heard = finalizeHeard(recovered, input.utterance);
     return { heard, calledModel: true, usedTokens: chat.usedTokens, text: "" };
   }
-  const heard = withSpokenQuery(normalizeModelHeard(parsed, input.utterance), input.utterance);
+  const heard = finalizeHeard(parsed, input.utterance);
   return { heard, calledModel: true, usedTokens: chat.usedTokens, text: "" };
+}
+
+function finalizeHeard(heard: Heard, utterance: string): Heard {
+  let next = withSpokenQuery(normalizeModelHeard(heard, utterance), utterance);
+  if (next.action === "refuse" || next.action === "chat") {
+    const recovered = recoverHeardFromSpeech(utterance);
+    if (recovered !== null) {
+      next = withSpokenQuery(normalizeModelHeard(recovered, utterance), utterance);
+    }
+  }
+  return next;
 }
 
 // When the local model returns invalid JSON, fixed playback phrases from HEARD_PROMPT can still be heard.
@@ -250,6 +261,13 @@ export function recoverHeardFromSpeech(utterance: string): Heard | null {
 // Deterministic cleanup of common model field mistakes. Does not replace the model's action choice from scratch.
 export function normalizeModelHeard(heard: Heard, utterance: string): Heard {
   let next = heard;
+  if (/\bplay\s+(?:an?\s+)?song\s+by\b/i.test(foldText(utterance))) {
+    const by = /\bplay\s+(?:an?\s+)?song\s+by\s+(.+)$/iu.exec(utterance.trim().replace(/\.$/, ""));
+    const artist = by?.[1]?.trim() ?? "";
+    if (artist.length > 0) {
+      next = { ...next, action: "track", artist, title: "", when: "", show: "", contest: "", decade: "" };
+    }
+  }
   if (next.show.trim().length > 0 && next.action !== "podcast" && next.action !== "stop" && next.action !== "volume") {
     next = { ...next, action: "podcast" };
   }

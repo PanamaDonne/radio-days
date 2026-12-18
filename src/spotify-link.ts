@@ -630,7 +630,12 @@ function catalog(kind: string | undefined, id: string | undefined): SpotifyCatal
 }
 
 function linksIn(hit: SearchHit): string[] {
-  return hit.url === undefined ? [] : [hit.url];
+  const urls: string[] = [];
+  if (hit.url !== undefined && hit.url.trim().length > 0) urls.push(hit.url);
+  for (const url of urlsInText(`${hit.title} ${hit.content}`)) {
+    if (!urls.includes(url)) urls.push(url);
+  }
+  return urls;
 }
 
 function spokenLinks(utterance: string): Set<string> {
@@ -939,15 +944,19 @@ function albumChoice(hit: SearchHit, utterance: string, artist: string): Spotify
 }
 
 function catalogChoice(hit: SearchHit, kind: SpotifyKind, utterance: string): SpotifyChoice | null {
-  const raw = hit.url?.trim() ?? "";
-  if (raw.length === 0 || spokenLinks(utterance).has(raw.toLowerCase())) return null;
-  const parsed = spotifyCatalog(raw);
-  if (parsed === null || parsed.kind !== kind || musicPathForUrl(raw) !== "spotify") return null;
   const names = catalogNames(hit.title);
   if (isInstruction(names.title) || isInstruction(hit.title) || isHostileText(names.title)) return null;
   const title = names.title.length > 0 ? names.title : names.artist;
   if (title.length === 0) return null;
-  return { uri: parsed.uri, url: raw, kind: parsed.kind, title, artist: names.artist };
+  const spoken = spokenLinks(utterance);
+  for (const raw of linksIn(hit)) {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0 || spoken.has(trimmed.toLowerCase())) continue;
+    const parsed = spotifyCatalog(trimmed);
+    if (parsed === null || parsed.kind !== kind || musicPathForUrl(trimmed) !== "spotify") continue;
+    return { uri: parsed.uri, url: trimmed, kind: parsed.kind, title, artist: names.artist };
+  }
+  return null;
 }
 
 export function showNameContains(show: string, showName: string): boolean {

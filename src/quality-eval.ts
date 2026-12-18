@@ -338,6 +338,10 @@ export function formatQualityRun(run: QualityRun): string {
   for (const item of run.cases) {
     lines.push(`${item.id}  answer ${passFail(item.answerCorrect)}  playback ${passFail(item.playbackCorrect)}  ${item.latencyMs} ms`);
     lines.push(`  ${item.note}`);
+    if (!item.answerCorrect || !item.playbackCorrect) {
+      lines.push(`  reply: ${item.answer}`);
+      if (item.startedUrl !== null) lines.push(`  started: ${item.startedUrl}`);
+    }
   }
   return lines.join("\n");
 }

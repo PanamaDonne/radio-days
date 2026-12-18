@@ -147,6 +147,32 @@ test("the intent call uses temperature 0", async () => {
   assert.equal(broken.heard.action, "refuse");
 });
 
+test("refuse JSON still hears Eurovision playback from the utterance", async () => {
+  const result = await hearWithModel({
+    utterance: "Play the song that won Eurovision this year.",
+    config,
+    usedTokens: 0,
+    env: searchEnv,
+    fetchImpl: async () =>
+      Response.json({
+        choices: [{ message: { content: heardJson({ action: "refuse" }) } }],
+        usage: { total_tokens: 3 },
+      }),
+  });
+  assert.equal(result.text, "");
+  assert.equal(result.heard.action, "track");
+  assert.equal(result.heard.contest, "Eurovision");
+  assert.equal(result.heard.year, "this");
+});
+
+test("song-by clears when latest from the model", () => {
+  const drift = parseHeard(heardJson({ action: "track", artist: "Nas", when: "latest" }));
+  if (drift === null) throw new Error("fixture");
+  const fixed = normalizeModelHeard(drift, "Play a song by Nas");
+  assert.equal(fixed.when, "");
+  assert.equal(fixed.title, "");
+});
+
 test("the latest album is not an album titled Latest, including a misspoken request", async () => {
   const latest = "https://open.spotify.com/album/" + "a".repeat(22);
   const older = "https://open.spotify.com/album/" + "b".repeat(22);
@@ -251,6 +277,23 @@ test("chooseEpisode keeps a show when only the snippet names it", () => {
   const episode = "https://open.spotify.com/episode/" + "g".repeat(22);
   const chosen = chooseEpisode(
     [{ title: "Niklas Radstrom", content: "Sommar i P1 summer talk. 16 August 2026.", url: episode }],
+    "Sommar i P1",
+    "Play the latest Sommar i P1 episode.",
+    { latest: true, trailer: false },
+  );
+  assert.equal(chosen?.url, episode);
+});
+
+test("chooseEpisode finds a spotify link only in the hit snippet", () => {
+  const episode = "https://open.spotify.com/episode/" + "h".repeat(22);
+  const chosen = chooseEpisode(
+    [
+      {
+        title: "Sommar i P1 | Spotify",
+        content: `Stream the latest show at ${episode} Sommar i P1. 16 August 2026.`,
+        url: "https://news.example/sommar",
+      },
+    ],
     "Sommar i P1",
     "Play the latest Sommar i P1 episode.",
     { latest: true, trailer: false },
