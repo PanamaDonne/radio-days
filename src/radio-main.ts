@@ -20,11 +20,10 @@ import { clearStoredNotes } from "./memory/open.ts";
 import { startNightlyTasteJob } from "./music/nightly.ts";
 import { openMusicLog, openTasteProfile, openTasteProposals } from "./music/open.ts";
 import { EN } from "./messages.ts";
-import { openUnpromptedSpeech } from "./unprompted.ts";
 import { householdExtras } from "./household.ts";
 import { houseCompleter } from "./reply.ts";
 import { scrubSecrets } from "./secrets.ts";
-import type { SearchSession } from "./web-search.ts";
+import { openSearchSession, type SearchSession } from "./web-search.ts";
 import { playStationFrame, setStationVolume, stopStationPlayback } from "./station.ts";
 import { openHouseVoice, type VoiceReply } from "./voice-client.ts";
 import { discardStderr } from "./worker-process.ts";
@@ -264,11 +263,16 @@ async function runServer(): Promise<void> {
       await tasteProfile.sync(await musicLog.list());
       const proposals = await openTasteProposals(process.env, undefined, undefined, { secrets });
       if (proposals !== null) {
+        const fetchPage = (url: string, init?: RequestInit): Promise<Response> => fetch(url, init);
         const nightly = startNightlyTasteJob({
           log: musicLog,
           profile: tasteProfile,
           proposals,
           secrets,
+          watch: {
+            session: openSearchSession(process.env, fetchPage),
+            fetchImpl: fetchPage,
+          },
           warn: (line) => {
             process.stderr.write(`${line}\n`);
           },
@@ -314,7 +318,6 @@ async function runServer(): Promise<void> {
         return { pcm: scalePcm(spoken.pcm, currentHouseLevel()), sampleRateHz: spoken.sampleRateHz };
       },
       profile: tasteProfile,
-      policy: openUnpromptedSpeech(),
     });
     process.stderr.write(`${houseListeningLine(house.url)}\n`);
     await new Promise(() => undefined);

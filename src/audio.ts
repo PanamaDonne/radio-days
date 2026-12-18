@@ -1,36 +1,6 @@
 import type { ChildProcess } from "node:child_process";
-import type { EventEmitter } from "node:events";
-import type { Writable } from "node:stream";
 
 import { EN } from "./messages.ts";
-
-export function ignoreStreamError(stream: EventEmitter): void {
-  stream.on("error", () => undefined);
-}
-
-export function watchMicrophone(mic: EventEmitter, onEnd: () => void): void {
-  mic.on("error", onEnd);
-}
-
-export function whenPlayerExits(player: ChildProcess, stdin: Writable): Promise<void> {
-  ignoreStreamError(stdin);
-  return new Promise((resolveDone, reject) => {
-    let settled = false;
-    const fail = (): void => {
-      if (settled) return;
-      settled = true;
-      reject(new Error(EN.audioMissing));
-    };
-    player.on("error", fail);
-    stdin.on("error", fail);
-    player.on("close", (code) => {
-      if (settled) return;
-      settled = true;
-      if (code === 0) resolveDone();
-      else reject(new Error(EN.audioMissing));
-    });
-  });
-}
 
 export function captureArgs(device: string): string[] {
   assertDevice(device);
@@ -54,16 +24,6 @@ export function captureCommand(platform: NodeJS.Platform, device: string): Audio
     return { command: "sox", args: ["-q", "-t", "coreaudio", device, ...RAW_OUTPUT] };
   }
   return { command: "arecord", args: captureArgs(device) };
-}
-
-export function playbackCommand(platform: NodeJS.Platform, device: string, sampleRate: number): AudioCommand {
-  assertDevice(device);
-  if (platform === "darwin") {
-    const raw = ["-q", "-t", "raw", "-r", String(sampleRate), "-e", "signed-integer", "-b", "16", "-c", "1", "-L", "-"];
-    if (device === "default") return { command: "play", args: raw };
-    return { command: "sox", args: [...raw, "-t", "coreaudio", device] };
-  }
-  return { command: "aplay", args: playbackArgs(device, sampleRate) };
 }
 
 export function playbackFileCommand(platform: NodeJS.Platform, device: string, sampleRate: number, file: string): AudioCommand {

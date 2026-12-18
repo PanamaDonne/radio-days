@@ -58,6 +58,20 @@ export function searchFailureText(reason: SearchFailure): string {
   }
 }
 
+export function stopSearch(reason: SearchFailure): boolean {
+  switch (reason) {
+    case "key":
+    case "remote":
+      return true;
+    case "failed":
+      return false;
+    default: {
+      const unreachable: never = reason;
+      return unreachable;
+    }
+  }
+}
+
 async function defaultLookup(hostname: string): Promise<readonly string[]> {
   const records = await lookup(hostname, { all: true, verbatim: true });
   return records.map((record) => record.address);

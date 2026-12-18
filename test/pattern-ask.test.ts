@@ -9,9 +9,8 @@ import { acceptHouseSession, connectLocalHouse, startHouseServer } from "../src/
 import { END_QUIET_BYTES } from "../src/listen.ts";
 import { patternQuestion } from "../src/messages.ts";
 import type { MusicEvent } from "../src/music/log.ts";
-import { offerTastePattern, PATTERN_ANSWER_TIMEOUT_MS, type PatternAskResult } from "../src/music/pattern-ask.ts";
+import { commitPatternAnswer, PATTERN_ANSWER_TIMEOUT_MS, preparePatternAsk, type PatternAskResult } from "../src/music/pattern-ask.ts";
 import { createTasteProfile, type TasteDimension } from "../src/music/taste.ts";
-import { openUnpromptedSpeech, type UnpromptedSpeechPolicy } from "../src/unprompted.ts";
 
 const QUESTION = "I notice you've liked a lot of bossa nova lately. Shall I add that?";
 
@@ -70,42 +69,24 @@ async function offer(
   hear: (timeoutMs: number) => Promise<string | null>,
   options: {
     profile?: ReturnType<typeof createTasteProfile>;
-    policy?: UnpromptedSpeechPolicy;
-    timeoutMs?: number;
   } = {},
 ): Promise<{ result: PatternAskResult; spoken: string[]; profile: ReturnType<typeof createTasteProfile> }> {
   const profile = options.profile ?? createTasteProfile();
   const spoken: string[] = [];
-  const result = await offerTastePattern({
-    proposal,
-    profile,
-    policy: options.policy,
-    timeoutMs: options.timeoutMs,
-    speak: async (text) => {
-      spoken.push(text);
-      return { pcm: Buffer.from([7, 7]), sampleRateHz: 16_000 };
-    },
-    hear,
-  });
+  const prepared = await preparePatternAsk({ proposal, profile });
+  if (!prepared.ready) return { result: prepared.result, spoken, profile };
+  spoken.push(prepared.question);
+  const answer = await hear(PATTERN_ANSWER_TIMEOUT_MS);
+  const result = await commitPatternAnswer(profile, prepared.considered, typeof answer === "string" ? answer : null);
   return { result, spoken, profile };
 }
 
 test("a clear yes saves the pattern after the question is spoken", async () => {
-  const trace: string[] = [];
+  const heard: number[] = [];
   for (const answer of ["yes", "Yes!", "yeah", "yes, please"]) {
-    const profile = createTasteProfile();
-    const result = await offerTastePattern({
-      proposal: { id: "prop_1", ...BOSSA },
-      profile,
-      policy: openUnpromptedSpeech(),
-      speak: async (text) => {
-        trace.push(`speak:${text}`);
-        return { pcm: Buffer.from([7, 7]), sampleRateHz: 16_000 };
-      },
-      hear: async (timeoutMs) => {
-        trace.push(`hear:${timeoutMs}`);
-        return answer;
-      },
+    const { result, spoken, profile } = await offer({ id: "prop_1", ...BOSSA }, async (timeoutMs) => {
+      heard.push(timeoutMs);
+      return answer;
     });
     assert.equal(result.outcome, "saved", answer);
     if (result.outcome !== "saved") return;
@@ -113,12 +94,13 @@ test("a clear yes saves the pattern after the question is spoken", async () => {
     assert.equal(result.statement.source, "user");
     assert.equal(result.statement.dimension, "genre");
     assert.equal(result.statement.label, null);
+    assert.deepEqual(spoken, [QUESTION]);
     await profile.sync([]);
     assert.equal((await profile.list())[0]?.text, "You like bossa nova");
     assert.equal((await profile.list())[0]?.source, "user");
   }
   assert.equal(patternQuestion("bossa nova"), QUESTION);
-  assert.deepEqual(trace.slice(0, 2), [`speak:${QUESTION}`, `hear:${PATTERN_ANSWER_TIMEOUT_MS}`]);
+  assert.equal(heard[0], PATTERN_ANSWER_TIMEOUT_MS);
 });
 
 test("a no does not save the pattern", async () => {
@@ -143,31 +125,6 @@ test("silence does not save the pattern", async () => {
   assert.equal(result.outcome, "unsaved");
   if (result.outcome === "unsaved") assert.equal(result.reason, "silent");
   assert.deepEqual(spoken, [QUESTION]);
-  assert.deepEqual(await profile.list(), []);
-});
-
-test("a timeout does not save the pattern, including a yes that arrives late", async () => {
-  const profile = createTasteProfile();
-  const spoken: string[] = [];
-  const result = await offerTastePattern({
-    proposal: BOSSA,
-    profile,
-    timeoutMs: 20,
-    speak: async (text) => {
-      spoken.push(text);
-      return { pcm: Buffer.from([1]), sampleRateHz: 16_000 };
-    },
-    hear: () =>
-      new Promise((resolve) => {
-        setTimeout(() => resolve("yes"), 60);
-      }),
-  });
-  assert.equal(result.outcome, "unsaved");
-  if (result.outcome === "unsaved") assert.equal(result.reason, "silent");
-  assert.deepEqual(spoken, [QUESTION]);
-  await new Promise((resolve) => {
-    setTimeout(resolve, 80);
-  });
   assert.deepEqual(await profile.list(), []);
 });
 
@@ -242,23 +199,6 @@ test("a pattern that is already in the profile is not asked again", async () => 
   assert.equal((await profile.list()).length, 1);
 });
 
-test("quiet hours and the unprompted cap can stop the question before it is spoken", async () => {
-  const seen: string[] = [];
-  const policy: UnpromptedSpeechPolicy = {
-    allow(kind) {
-      seen.push(kind);
-      return false;
-    },
-  };
-  const { result, spoken, profile } = await offer(BOSSA, async () => "yes", { policy });
-  assert.deepEqual(seen, ["taste-pattern"]);
-  assert.equal(result.outcome, "unsaved");
-  if (result.outcome === "unsaved") assert.equal(result.reason, "held");
-  assert.deepEqual(spoken, []);
-  assert.deepEqual(await profile.list(), []);
-  assert.equal(openUnpromptedSpeech().allow("taste-pattern"), true);
-});
-
 test("a secret or a stream address is not spoken and is not saved", async () => {
   const profile = createTasteProfile({ secrets: ["secret-db"] });
   const hostile = [
@@ -304,7 +244,6 @@ test("the house session asks through the radio and saves only a clear yes", { ti
     messages: device,
     offers: once({ proposal: BOSSA, settle: saved.resolve }),
     profile,
-    policy: openUnpromptedSpeech(),
     send: (frame) => {
       frames.push(frame);
       if (frame.type === "listening") asked.resolve();
@@ -518,7 +457,6 @@ test("a pattern is not saved when no radio is connected to hear the question", a
     port: 0,
     pairingKey: "test-pairing-key",
     profile,
-    policy: openUnpromptedSpeech(),
     transcribe: async () => "yes",
     complete: async () => ({ text: "no", calledModel: false, usedTokens: 0 }),
     speak: async () => {
@@ -578,19 +516,6 @@ test("a full profile is not asked", async () => {
   assert.equal((await profile.list()).length, 100);
 });
 
-test("a hear function that throws saves nothing", async () => {
-  const { result, spoken } = await offer(
-    BOSSA,
-    () => {
-      throw new Error("microphone");
-    },
-    { timeoutMs: 50 },
-  );
-  assert.equal(result.outcome, "unsaved");
-  if (result.outcome === "unsaved") assert.equal(result.reason, "silent");
-  assert.equal(spoken.length, 1);
-});
-
 test("the radio unit collects a yes after it asks", { timeout: 5_000 }, async () => {
   const profile = createTasteProfile();
   const device = new AsyncQueue<string>();
@@ -603,7 +528,6 @@ test("the radio unit collects a yes after it asks", { timeout: 5_000 }, async ()
     messages: device,
     offers: once({ proposal: BOSSA, settle: saved.resolve }),
     profile,
-    policy: openUnpromptedSpeech(),
     send: (frame) => {
       replies.push(frame);
       if (frame.type === "listening") asked.resolve();

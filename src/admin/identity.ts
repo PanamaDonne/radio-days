@@ -1,3 +1,4 @@
+import { isRecord } from "../record.ts";
 import { classifyPeer, type PeerKind } from "./bind.ts";
 
 export function parseAllowlist(raw: string | undefined): string[] {
@@ -175,6 +176,3 @@ function routeFunnel(config: Record<string, unknown>, webKey: string, entry: unk
   return false;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}

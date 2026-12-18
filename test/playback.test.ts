@@ -221,7 +221,9 @@ test("a module that cannot play is not replaced by the next module", async () =>
   const calls: string[] = [];
   const spotify: PlaybackModule = {
     id: "spotify",
-    accepts: (utterance) => /\bspotify\b/i.test(utterance),
+    acceptsHeard(heard) {
+      return heard.action === "album";
+    },
     async play() {
       calls.push("spotify");
       return { ok: false, text: EN.spotifyNotRunning };
@@ -229,7 +231,9 @@ test("a module that cannot play is not replaced by the next module", async () =>
   };
   const radio: PlaybackModule = {
     id: "web-radio",
-    accepts: () => true,
+    acceptsHeard() {
+      return true;
+    },
     async play() {
       calls.push("web-radio");
       return { ok: true, text: "Playing.", subject: { title: "Radio", artist: "" }, stationUrl: RADIO };
@@ -247,7 +251,9 @@ test("a new module plays through the same request path and is logged", async () 
   const log = createMusicLog({ now: () => WHEN });
   const tidal: PlaybackModule = {
     id: "tidal",
-    accepts: (utterance) => /\bon tidal\b/i.test(utterance),
+    acceptsHeard(heard) {
+      return heard.action === "station" && heard.name === "Blue on Tidal";
+    },
     async play() {
       return { ok: true, text: "Playing Blue.", subject: { title: "Blue", artist: "Joni Mitchell" } };
     },
@@ -257,7 +263,7 @@ test("a new module plays through the same request path and is logged", async () 
   }, {
     musicLog: log,
     playback: {
-      modules: playbackModules([tidal]),
+      modules: [tidal],
       spotifyApp: {
         async running() {
           throw new Error("spotify should not be asked");

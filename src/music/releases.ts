@@ -1,5 +1,5 @@
-import type { SearchFailure, SearchHit, SearchSession } from "../web-search.ts";
-import { recordTip, type MusicEvent, type MusicLog, type MusicSubject } from "./log.ts";
+import { stopSearch, type SearchHit, type SearchSession } from "../web-search.ts";
+import { hasOpenTip, recordTip, subjectKey, type MusicEvent, type MusicLog, type MusicSubject } from "./log.ts";
 import { foldText, isHostileText, isInstructionText, plainText, textContainsSecret } from "./plain-text.ts";
 import type { TasteStatement } from "./taste.ts";
 
@@ -32,7 +32,12 @@ export async function watchNewReleases(input: {
   const known = await input.log.list();
   let searches = 0;
   for (const artist of artistsToWatch(await input.profile.list(), input.secrets)) {
-    if (hasOpenTip(known, artist) || searches >= MAX_RELEASE_SEARCHES) continue;
+    if (
+      hasOpenTip(known, (event) => event.kind === "tip" && foldText(event.subject.artist) === foldText(artist)) ||
+      searches >= MAX_RELEASE_SEARCHES
+    ) {
+      continue;
+    }
     const query = releaseQuery(artist, input.secrets);
     if (query === null) continue;
     searches += 1;
@@ -125,20 +130,6 @@ function releaseQuery(artist: string, secrets: readonly string[]): string | null
   return `${name} ${RELEASE_QUERY}`;
 }
 
-function stopSearch(reason: SearchFailure): boolean {
-  switch (reason) {
-    case "key":
-    case "remote":
-      return true;
-    case "failed":
-      return false;
-    default: {
-      const unreachable: never = reason;
-      return unreachable;
-    }
-  }
-}
-
 function firstNewTip(
   hits: readonly SearchHit[],
   artist: string,
@@ -172,16 +163,6 @@ function countsAsHeardRelease(event: MusicEvent): boolean {
       return unreachable;
     }
   }
-}
-
-function hasOpenTip(events: readonly MusicEvent[], artist: string): boolean {
-  const heard = new Set<string>();
-  for (const event of events) {
-    if (alreadyHeard(event)) heard.add(subjectKey(event.subject));
-  }
-  return events.some((event) => {
-    return event.kind === "tip" && foldText(event.subject.artist) === foldText(artist) && !heard.has(subjectKey(event.subject));
-  });
 }
 
 function alreadyHeard(event: MusicEvent): boolean {
@@ -355,8 +336,4 @@ function isCatalogPage(title: string): boolean {
 
 function bareCue(title: string): boolean {
   return /^(?:album|single|ep|lp|release|new release|new album|new single|new ep|song)$/i.test(title);
-}
-
-function subjectKey(subject: MusicSubject): string {
-  return `${foldText(subject.title)}\n${foldText(subject.artist)}`;
 }

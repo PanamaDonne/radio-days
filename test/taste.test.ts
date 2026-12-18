@@ -5,7 +5,7 @@ import { sealBytes } from "../src/admin/crypto.ts";
 import { ADMIN } from "../src/admin/errors.ts";
 import { EN } from "../src/messages.ts";
 import type { SqlQuery } from "../src/memory/store.ts";
-import { createMusicLog, notePlayedToEnd, recordPlay, recordRequest, recordSkip, recordTip, type MusicEvent } from "../src/music/log.ts";
+import { createMusicLog, notePlayedToEnd, recordSkip, recordTip, type MusicEvent } from "../src/music/log.ts";
 import { openTasteProfile } from "../src/music/open.ts";
 import { TASTE_SQL, createPostgresTasteProfile, createTasteProfile, tasteSchemaStatements, type TasteStatement } from "../src/music/taste.ts";
 
@@ -21,11 +21,11 @@ test("songs that played to the end become statements the user can read", async (
   await finish(log, { title: "Radioactivity", artist: "Kraftwerk" }, "request", LATER);
   await finish(log, { title: "Blue", artist: "Joni Mitchell" }, "tip", LATER);
   await finish(log, { title: "bossa nova", artist: "" }, "request", AFTER);
-  await recordPlay(log, { title: "Innervisions", artist: "Stevie Wonder" }, "request", WHEN);
+  await log.append({ kind: "play", origin: "request", subject: { title: "Innervisions", artist: "Stevie Wonder" }, at: WHEN });
   await recordSkip(log, { title: "Innervisions", artist: "Stevie Wonder" }, "request", LATER);
-  await recordRequest(log, { title: "P1", artist: "" }, WHEN);
+  await log.append({ kind: "request", origin: "request", subject: { title: "P1", artist: "" }, at: WHEN });
   await recordTip(log, { title: "Remain in Light", artist: "Talking Heads" }, WHEN);
-  await recordPlay(log, { title: "Remain in Light", artist: "Talking Heads" }, "tip", WHEN);
+  await log.append({ kind: "play", origin: "tip", subject: { title: "Remain in Light", artist: "Talking Heads" }, at: WHEN });
 
   const profile = createTasteProfile();
   const statements = await profile.sync(await log.list());
@@ -499,7 +499,7 @@ async function finish(
   origin: "request" | "tip",
   at: Date,
 ): Promise<void> {
-  const started = await recordPlay(log, subject, origin, at);
+  const started = await log.append({ kind: "play", origin: origin, subject: subject, at: at });
   assert.equal(started.ok, true);
   const ended = await notePlayedToEnd(log, subject, origin);
   assert.equal(ended.ok, true);

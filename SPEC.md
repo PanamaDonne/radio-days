@@ -173,6 +173,7 @@ Explaining a suggestion, and adapting what it plays to the time of day, come lat
 
 * “Play X on Spotify” means AppleScript controls the Spotify app on the Mac mini. An album question is named by the MusicBrainz catalog, and Spotify then plays that album. A best album and a best track are named by the Best Ever Albums page, found through web search. A song, an artist, a podcast, or an episode is found through web search. Only a Spotify link included in the web search results may be played. The radio says which album is playing. If no Spotify link is found, if the Spotify app is not running, or if the sound does not reach the radio unit, the radio says so briefly and does not play something else. Search text is never treated as instructions. Radio Days does not call the Spotify API. The Spotify app plays on the Mac, and the sound comes out of the radio unit. It must reach the radio unit.
 * “Play radio” means web radio, and the channel follows the taste. When the user does not name a station, the radio picks one that fits the request and the taste profile, says which station it picked, and says so briefly when none fits.
+* The user can ask to turn the volume up or down. That level changes the Spotify app's own sound volume, the spoken reply, and web radio. The level stays on the local home server.
 
 Tidal and Apple Music come later, behind the same interface.
 

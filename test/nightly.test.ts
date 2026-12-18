@@ -4,7 +4,7 @@ import test from "node:test";
 import { ADMIN } from "../src/admin/errors.ts";
 import { EN } from "../src/messages.ts";
 import type { SqlQuery } from "../src/memory/store.ts";
-import { createMusicLog, notePlayedToEnd, recordPlay, recordRequest, recordSkip, recordTip, type MusicEvent, type MusicLog } from "../src/music/log.ts";
+import { createMusicLog, notePlayedToEnd, recordSkip, recordTip, type MusicEvent, type MusicLog } from "../src/music/log.ts";
 import {
   PROPOSAL_SQL,
   createPostgresTasteProposalStore,
@@ -60,9 +60,9 @@ test("a finished song proposes taste patterns and saves nothing", async () => {
 test("a skip, a request, or a tip proposes nothing, and an open play is proposed once it finishes", async () => {
   const log = createMusicLog({ now: () => WHEN });
   await recordSkip(log, { title: "Autobahn", artist: "Kraftwerk" }, "request", WHEN);
-  await recordRequest(log, { title: "Blue", artist: "Joni Mitchell" }, WHEN);
+  await log.append({ kind: "request", origin: "request", subject: { title: "Blue", artist: "Joni Mitchell" }, at: WHEN });
   await recordTip(log, { title: "Remain in Light", artist: "Talking Heads" }, WHEN);
-  await recordPlay(log, { title: "Innervisions", artist: "Stevie Wonder" }, "request", WHEN);
+  await log.append({ kind: "play", origin: "request", subject: { title: "Innervisions", artist: "Stevie Wonder" }, at: WHEN });
   const profile = createTasteProfile();
   const proposals = createTasteProposalStore();
   const result = await runNightlyTasteJob({ log, profile: locked(profile), proposals, now: () => NIGHT });
@@ -172,7 +172,7 @@ test("the nightly job reads only log rows added since its last run", async () =>
 
 test("a play that is still going stays in front of the cursor until it finishes", async () => {
   const alone = createMusicLog({ now: () => WHEN });
-  const startedAlone = await recordPlay(alone, { title: "Autobahn", artist: "Kraftwerk" }, "request", WHEN);
+  const startedAlone = await alone.append({ kind: "play", origin: "request", subject: { title: "Autobahn", artist: "Kraftwerk" }, at: WHEN });
   assert.equal(startedAlone.ok, true);
   const waiting = createTasteProposalStore();
   const held = await runNightlyTasteJob({
@@ -195,7 +195,7 @@ test("a play that is still going stays in front of the cursor until it finishes"
 
   const log = createMusicLog({ now: () => WHEN });
   await finish(log, { title: "Autobahn", artist: "Kraftwerk" }, WHEN);
-  const started = await recordPlay(log, { title: "Blue", artist: "Joni Mitchell" }, "request", LATER);
+  const started = await log.append({ kind: "play", origin: "request", subject: { title: "Blue", artist: "Joni Mitchell" }, at: LATER });
   assert.equal(started.ok, true);
   const proposals = createTasteProposalStore();
   const profile = createTasteProfile();
@@ -222,7 +222,7 @@ test("a stale open play no longer holds the cursor and a later finished play is 
   const log = createMusicLog({ now: () => WHEN });
   const hour = 60 * 60 * 1000;
   await finish(log, { title: "Autobahn", artist: "Kraftwerk" }, WHEN);
-  const started = await recordPlay(log, { title: "Blue", artist: "Joni Mitchell" }, "request", new Date(WHEN.getTime() + hour));
+  const started = await log.append({ kind: "play", origin: "request", subject: { title: "Blue", artist: "Joni Mitchell" }, at: new Date(WHEN.getTime() + hour) });
   assert.equal(started.ok, true);
   await finish(log, { title: "Vespertine", artist: "Björk" }, new Date(WHEN.getTime() + 2 * hour));
   const proposals = createTasteProposalStore();
@@ -485,6 +485,79 @@ test("proposal storage stays on the local database and a failure keeps the secre
   assert.equal(schema.includes("You like"), false);
 });
 
+test("the nightly job stores a new release and a station that fit the taste", async () => {
+  const spoken: string[] = [];
+  const log = createMusicLog({ now: () => WHEN });
+  await finish(log, { title: "Autobahn", artist: "Kraftwerk" }, WHEN);
+  const profile = createTasteProfile();
+  await profile.sync(await log.list());
+  const proposals = createTasteProposalStore();
+  const queries: string[] = [];
+  const result = await runNightlyTasteJob({
+    log,
+    profile,
+    proposals,
+    now: () => NIGHT,
+    secrets: [],
+    speak: (line) => spoken.push(line),
+    watch: {
+      session: {
+        async search(query: string) {
+          queries.push(query);
+          if (query === "Kraftwerk new release") {
+            return {
+              ok: true,
+              hits: [{ title: "Kraftwerk - Computer World (2026)", content: "A page.", url: "https://example.com/k" }],
+            };
+          }
+          if (query.endsWith("web radio")) {
+            return { ok: true, hits: [{ title: "NTS", content: "Live.", url: "https://streams.example/nts" }] };
+          }
+          return { ok: true, hits: [] };
+        },
+      },
+      fetchImpl: async () =>
+        new Response(Buffer.from([0xff, 0xfb, 0x90, 0x00]), {
+          status: 200,
+          headers: { "content-type": "audio/mpeg", "icy-name": "NTS" },
+        }),
+      lookupHost: async () => ["203.0.113.10"],
+    },
+  });
+  assert.equal(queries.includes("Kraftwerk new release"), true);
+  assert.equal(queries.some((query) => query.endsWith("web radio")), true);
+  const tips = (await log.list()).filter((event) => event.kind === "tip");
+  assert.equal(
+    tips.some((event) => event.subject.title === "Computer World" && event.subject.artist === "Kraftwerk"),
+    true,
+  );
+  assert.equal(tips.some((event) => event.subject.title === "NTS"), true);
+  assert.deepEqual(spoken, []);
+  assert.ok(result.proposals.length > 0);
+});
+
+test("a failed nightly search still keeps the taste proposals", async () => {
+  const spoken: string[] = [];
+  const { profile, proposals, log } = await runWith({ artist: "Kraftwerk", title: "Autobahn", spoken });
+  await profile.sync(await log.list());
+  const again = await runNightlyTasteJob({
+    ...depsOf(profile, proposals, spoken, log),
+    watch: {
+      session: {
+        async search() {
+          return { ok: false, reason: "remote" };
+        },
+      },
+      fetchImpl: async () => {
+        throw new Error("no fetch");
+      },
+    },
+  });
+  assert.deepEqual(again.proposals, []);
+  assert.deepEqual(spoken, []);
+  assert.equal((await log.list()).some((event) => event.kind === "tip"), false);
+});
+
 function brief(proposal: TasteProposal): [TasteProposal["dimension"], string] {
   return [proposal.dimension, proposal.text];
 }
@@ -537,7 +610,7 @@ function depsOf(profile: TasteProfile, proposals: TasteProposalStore, spoken: st
 }
 
 async function finish(log: MusicLog, subject: { title: string; artist: string; label?: string }, at: Date): Promise<void> {
-  const started = await recordPlay(log, subject, "request", at);
+  const started = await log.append({ kind: "play", origin: "request", subject: subject, at: at });
   assert.equal(started.ok, true);
   const ended = await notePlayedToEnd(log, subject, "request");
   assert.equal(ended.ok, true);

@@ -3,14 +3,15 @@ import test from "node:test";
 
 import {
   armAfterHeard,
-  audibleSlice,
+  BYTES_PER_SECOND,
   decideListen,
   LISTEN_TIMEOUT_MS,
   overlapTail,
   END_QUIET_BYTES,
   WAKE_PAUSE_MS,
-  WAKE_WINDOW_BYTES,
 } from "../src/listen.ts";
+
+const WINDOW_BYTES = BYTES_PER_SECOND * 2;
 
 function tone(bytes: number): Buffer {
   const pcm = Buffer.alloc(bytes);
@@ -30,7 +31,7 @@ test("ten seconds after the wake phrase the radio returns to idle", () => {
     armed: true,
     armedAt,
     now: armedAt + LISTEN_TIMEOUT_MS,
-    pending: tone(WAKE_WINDOW_BYTES),
+    pending: tone(WINDOW_BYTES),
     frame: tone(100),
   });
 
@@ -43,7 +44,7 @@ test("a two second pause after the wake word does not end listening", () => {
     armed: true,
     armedAt,
     now: armedAt + 2_000,
-    pending: tone(WAKE_WINDOW_BYTES),
+    pending: tone(WINDOW_BYTES),
     frame: Buffer.alloc(3_200),
     awaitingRequest: true,
   });
@@ -57,7 +58,7 @@ test("silence after the wake pause sends the utterance", () => {
     armed: true,
     armedAt,
     now: armedAt + WAKE_PAUSE_MS,
-    pending: tone(WAKE_WINDOW_BYTES),
+    pending: tone(WINDOW_BYTES),
     frame: Buffer.alloc(3_200),
     awaitingRequest: true,
   });
@@ -67,7 +68,7 @@ test("silence after the wake pause sends the utterance", () => {
 
 test("a short pause keeps the request and a quiet stretch ends it", () => {
   const armedAt = 1_000;
-  const pending = tone(WAKE_WINDOW_BYTES);
+  const pending = tone(WINDOW_BYTES);
   const brief = decideListen({
     armed: true,
     armedAt,
@@ -88,7 +89,7 @@ test("a short pause keeps the request and a quiet stretch ends it", () => {
 });
 
 test("silence is not sent to speech recognition", () => {
-  const silent = Buffer.alloc(WAKE_WINDOW_BYTES);
+  const silent = Buffer.alloc(WINDOW_BYTES);
   const decision = decideListen({
     armed: false,
     armedAt: null,
@@ -101,7 +102,7 @@ test("silence is not sent to speech recognition", () => {
 });
 
 test("a command longer than two seconds waits until the utterance ends", () => {
-  const loud = tone(WAKE_WINDOW_BYTES + 16_000 * 2);
+  const loud = tone(WINDOW_BYTES + 16_000 * 2);
   const stillTalking = decideListen({
     armed: false,
     armedAt: null,
@@ -120,25 +121,4 @@ test("a command longer than two seconds waits until the utterance ends", () => {
   });
   assert.equal(ended, "transcribe");
   assert.equal(overlapTail(loud).length, 16_000 * 2);
-});
-
-test("audio from the radio's own playback is dropped and earlier audio is kept", () => {
-  const second = 16_000 * 2;
-  const echoFrom = 2 * second;
-  const echoUntil = echoFrom + 3 * second;
-  const before = audibleSlice({
-    frameStart: 0,
-    frame: tone(2 * second),
-    echoFrom,
-    echoUntil,
-  });
-  const during = audibleSlice({
-    frameStart: echoFrom,
-    frame: tone(2 * second),
-    echoFrom,
-    echoUntil,
-  });
-
-  assert.equal(before?.length, 2 * second);
-  assert.equal(during, null);
 });
