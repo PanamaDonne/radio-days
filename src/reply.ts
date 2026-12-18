@@ -87,9 +87,11 @@ async function dispatch(
       await stopMusicPlayback({ env, spotifyApp: gate.playback?.spotifyApp });
       return { text: EN.playbackStopped, calledModel, usedTokens, stopped: true };
     case "volume": {
-      const direction = heard.direction === "up" ? "up" : "down";
-      await gate.adjustVolume?.(direction);
-      return { text: direction === "up" ? EN.volumeUp : EN.volumeDown, calledModel, usedTokens };
+      if (heard.direction !== "up" && heard.direction !== "down") {
+        return { text: EN.failed, calledModel, usedTokens };
+      }
+      await gate.adjustVolume?.(heard.direction);
+      return { text: heard.direction === "up" ? EN.volumeUp : EN.volumeDown, calledModel, usedTokens };
     }
     case "chat":
       return complete(command, config, usedTokens, env, fetchImpl);

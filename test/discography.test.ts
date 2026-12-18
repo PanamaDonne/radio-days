@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { resolveConfig } from "../src/config.ts";
-import { lookupDiscography, matchCatalogTitle, pickStudioAlbum, readAlbumForSong, readCatalogAlbums, type CatalogAlbum } from "../src/discography.ts";
+import { lookupDiscography, matchCatalogTitle, pickStudioAlbum, readAlbumForSong, readCatalogAlbums, readCatalogArtist, type CatalogAlbum } from "../src/discography.ts";
 import type { StationLookup } from "../src/station.ts";
 import { replyTo } from "../src/reply.ts";
 
@@ -50,9 +50,27 @@ function ready() {
   };
 }
 
+function heardJson(fields: Record<string, string>): string {
+  return JSON.stringify({
+    action: "refuse",
+    title: "",
+    artist: "",
+    show: "",
+    name: "",
+    query: "",
+    when: "",
+    decade: "",
+    year: "",
+    direction: "",
+    contest: "",
+    edition: "",
+    ...fields,
+  });
+}
+
 function model(when: "first" | "latest") {
   return Response.json({
-    choices: [{ message: { content: JSON.stringify({ action: "album", artist: "Kate Bush", when }) } }],
+    choices: [{ message: { content: heardJson({ action: "album", artist: "Kate Bush", when }) } }],
     usage: { total_tokens: 4 },
   });
 }
@@ -154,7 +172,7 @@ test("an album by an artist is a studio album, not the compilation Spotify lists
   const heard = await replyTo("Play an album by Kate Bush", config, 0, searchEnv, async (url, init) => {
     if (url.includes("/chat/completions")) {
       return Response.json({
-        choices: [{ message: { content: JSON.stringify({ action: "album", artist: "Kate Bush", when: "any" }) } }],
+        choices: [{ message: { content: heardJson({ action: "album", artist: "Kate Bush", when: "any" }) } }],
         usage: { total_tokens: 4 },
       });
     }
@@ -183,7 +201,7 @@ test("a decade album is a studio album from that decade", async () => {
   const heard = await replyTo("Play a 80s album by the Fall", config, 0, searchEnv, async (url) => {
     if (url.includes("/chat/completions")) {
       return Response.json({
-        choices: [{ message: { content: JSON.stringify({ action: "album", title: "This Is the Fall", artist: "The Fall", decade: "1980s" }) } }],
+        choices: [{ message: { content: heardJson({ action: "album", title: "This Is the Fall", artist: "The Fall", decade: "1980s" }) } }],
         usage: { total_tokens: 4 },
       });
     }
@@ -213,7 +231,7 @@ test("the album that contains a song is the catalog album, not a different album
   const heard = await replyTo("Play the album with the song Yellow", config, 0, searchEnv, async (url) => {
     if (url.includes("/chat/completions")) {
       return Response.json({
-        choices: [{ message: { content: JSON.stringify({ action: "album", title: "Yellow", artist: "Coldplay", when: "song" }) } }],
+        choices: [{ message: { content: heardJson({ action: "album", title: "Yellow", artist: "Coldplay", when: "song" }) } }],
         usage: { total_tokens: 4 },
       });
     }
@@ -257,7 +275,7 @@ test("a named album uses the catalog title when a compilation would otherwise pl
   const heard = await replyTo("Play Hounds of Love by Kate Bush", config, 0, searchEnv, async (url, init) => {
     if (url.includes("/chat/completions")) {
       return Response.json({
-        choices: [{ message: { content: JSON.stringify({ action: "album", title: "Hounds of Love", artist: "Kate Bush" }) } }],
+        choices: [{ message: { content: heardJson({ action: "album", title: "Hounds of Love", artist: "Kate Bush" }) } }],
         usage: { total_tokens: 4 },
       });
     }
@@ -332,7 +350,7 @@ test("the first album retries a busy catalog instead of a later Spotify hit", as
   const nirvana = await replyTo("Play the first Nirvana album", config, 0, searchEnv, async (url) => {
     if (url.includes("/chat/completions")) {
       return Response.json({
-        choices: [{ message: { content: JSON.stringify({ action: "album", artist: "Nirvana", when: "first" }) } }],
+        choices: [{ message: { content: heardJson({ action: "album", artist: "Nirvana", when: "first" }) } }],
         usage: { total_tokens: 4 },
       });
     }
@@ -358,7 +376,7 @@ test("the first album retries a busy catalog instead of a later Spotify hit", as
   const dylan = await replyTo("Play the first Bob Dylan album", config, 0, searchEnv, async (url) => {
     if (url.includes("/chat/completions")) {
       return Response.json({
-        choices: [{ message: { content: JSON.stringify({ action: "album", artist: "Bob Dylan", when: "first" }) } }],
+        choices: [{ message: { content: heardJson({ action: "album", artist: "Bob Dylan", when: "first" }) } }],
         usage: { total_tokens: 4 },
       });
     }
@@ -388,7 +406,7 @@ test("a first album does not play a later Spotify hit when the catalog stays bus
   const heard = await replyTo("Play the first Nirvana album", config, 0, searchEnv, async (url) => {
     if (url.includes("/chat/completions")) {
       return Response.json({
-        choices: [{ message: { content: JSON.stringify({ action: "album", artist: "Nirvana", when: "first" }) } }],
+        choices: [{ message: { content: heardJson({ action: "album", artist: "Nirvana", when: "first" }) } }],
         usage: { total_tokens: 4 },
       });
     }
@@ -424,7 +442,7 @@ async function catalogFailureDoesNotPlay(when: "first" | "latest", failure: 500 
   const heard = await replyTo(`Play the ${when} Nirvana album`, config, 0, searchEnv, async (url) => {
     if (url.includes("/chat/completions")) {
       return Response.json({
-        choices: [{ message: { content: JSON.stringify({ action: "album", artist: "Nirvana", when }) } }],
+        choices: [{ message: { content: heardJson({ action: "album", artist: "Nirvana", when }) } }],
         usage: { total_tokens: 4 },
       });
     }
@@ -466,7 +484,7 @@ function catalog(parsed: URL, init: RequestInit | undefined): Response {
   const headers = new Headers(init?.headers);
   assert.equal(init?.redirect, "manual");
   assert.equal(headers.get("accept"), "application/json");
-  assert.equal(headers.get("user-agent"), "RadioDays/0.1 (local home radio)");
+  assert.equal(headers.get("user-agent"), "RadioDays/0.1 ( https://github.com/PanamaDonne/radio-days )");
   assert.equal(parsed.searchParams.get("fmt"), "json");
   assert.equal(parsed.toString().includes("search-token"), false);
   if (parsed.pathname === "/ws/2/artist") {
@@ -512,4 +530,173 @@ function page(url: string): Response {
   }
   assert.equal(offset, "100");
   return Response.json({ "release-group-count": 101, "release-groups": [release("The Kick Inside", "1978-01-12", [])] });
+}
+
+const CATALOG_AGENT = "RadioDays/0.1 ( https://github.com/PanamaDonne/radio-days )";
+
+test("catalog requests are paced, name a contact, and read past 300 release groups", async () => {
+  const id = "22222222-2222-2222-2222-222222222222";
+  const calls: number[] = [];
+  const agents: string[] = [];
+  const found = await studioAlbum("Wide Artist", "latest", async (url, init) => {
+    const parsed = new URL(url);
+    calls.push(Date.now());
+    agents.push(new Headers(init?.headers).get("user-agent") ?? "");
+    if (parsed.pathname === "/ws/2/artist") {
+      return Response.json({ artists: [{ id, name: "Wide Artist", score: 100 }] });
+    }
+    const offset = Number(parsed.searchParams.get("offset"));
+    const total = 350;
+    const count = Math.min(100, total - offset);
+    const rows = Array.from({ length: count }, (_value, index) => {
+      const number = offset + index;
+      return release(number === 349 ? "The Last Studio Album" : `Live ${number}`, number === 349 ? "2024-05-01" : "1980-01-01", number === 349 ? [] : ["Live"]);
+    });
+    return Response.json({ "release-group-count": total, "release-groups": rows });
+  }, publicHost, []);
+  assert.equal(found?.title, "The Last Studio Album");
+  assert.equal(calls.length, 5);
+  for (let index = 1; index < calls.length; index += 1) {
+    assert.ok((calls[index] ?? 0) - (calls[index - 1] ?? 0) >= 1000);
+  }
+  assert.equal(agents.every((agent) => agent === CATALOG_AGENT), true);
+});
+
+test("a cleaned artist name must still be the asked name", async () => {
+  const name = "N".repeat(81);
+  const found = await lookupDiscography(name, async (url) => {
+    if (new URL(url).pathname === "/ws/2/artist") {
+      return Response.json({ artists: [{ id: NIRVANA, name, score: 100 }] });
+    }
+    return Response.json({ "release-group-count": 1, "release-groups": [release("Debut", "1970-01-01", [])] });
+  }, publicHost, []);
+  assert.equal(found, "unavailable");
+});
+
+test("an artist id that is not a UUID is not used", async () => {
+  const urls: string[] = [];
+  const found = await lookupDiscography("Nirvana", async (url) => {
+    urls.push(url);
+    const parsed = new URL(url);
+    if (parsed.pathname === "/ws/2/artist") {
+      return Response.json({
+        artists: [
+          { id: "not-a-uuid", name: "Nirvana", score: 100 },
+          { id: NIRVANA, name: "Nirvana", score: 96 },
+        ],
+      });
+    }
+    assert.equal(parsed.searchParams.get("artist"), NIRVANA);
+    return Response.json({ "release-group-count": 1, "release-groups": [release("Bleach", "1989-06-15", [])] });
+  }, publicHost, []);
+  assert.equal(found !== null && found !== "unavailable" && found.albums[0]?.title, "Bleach");
+  assert.equal(urls.some((url) => url.includes("not-a-uuid")), false);
+  assert.equal(readCatalogArtist({ artists: [{ id: "not-a-uuid", name: "Nirvana", score: 100 }] }, "Nirvana"), null);
+});
+
+test("fuzzy catalog matching does not accept a different title", () => {
+  const hounds: CatalogAlbum = { title: "Hounds of Love", released: "1985-07-30", studio: true };
+  assert.equal(matchCatalogTitle([hounds], "Sounds of Love"), null);
+});
+
+test("Sounds of Love does not play Hounds of Love", async () => {
+  const queries: string[] = [];
+  const heard = await replyTo("Play Sounds of Love by Kate Bush", config, 0, searchEnv, async (url) => {
+    if (url.includes("/chat/completions")) {
+      return Response.json({
+        choices: [{ message: { content: heardJson({ action: "album", title: "Sounds of Love", artist: "Kate Bush" }) } }],
+        usage: { total_tokens: 4 },
+      });
+    }
+    const parsed = new URL(url);
+    if (parsed.hostname === "musicbrainz.org") {
+      if (parsed.pathname === "/ws/2/artist") return Response.json({ artists: [{ id: KATE, name: "Kate Bush", score: 100 }] });
+      return Response.json(GROUPS);
+    }
+    if (!url.includes("/search")) throw new Error("opened");
+    const query = parsed.searchParams.get("q") ?? "";
+    queries.push(query);
+    if (query.includes("Hounds of Love")) {
+      return Response.json({ results: [{ title: "Hounds of Love - Album by Kate Bush", content: "1985.", url: HOUNDS }] });
+    }
+    return Response.json({ results: [] });
+  }, { playback: { spotifyApp: ready() }, lookupHost: publicHost });
+  assert.equal(queries.some((query) => query.includes("Hounds of Love")), false);
+  assert.equal(heard.startedUrl, undefined);
+  assert.equal(heard.startedUrl === HOUNDS, false);
+});
+
+test("a catalog host on a private address does not play a Spotify album", async () => {
+  let calls = 0;
+  await catalogDoesNotPlay("latest", (parsed) => {
+    calls += 1;
+    if (parsed.pathname === "/ws/2/artist") return Response.json({ artists: [{ id: NIRVANA, name: "Nirvana", score: 100 }] });
+    return Response.json({ "release-group-count": 1, "release-groups": [release("Bleach", "1989-06-15", [])] });
+  }, async () => ["10.1.2.3"]);
+  assert.equal(calls, 0);
+});
+
+test("an unusable catalog reply does not play a Spotify album", async () => {
+  await catalogDoesNotPlay("first", (parsed) => {
+    if (parsed.pathname === "/ws/2/artist") {
+      return new Response(JSON.stringify({ artists: [{ id: NIRVANA, name: "Nirvana", score: 100 }] }), {
+        status: 200,
+        headers: { "content-type": "text/plain" },
+      });
+    }
+    return Response.json({ "release-group-count": 1, "release-groups": [release("Bleach", "1989-06-15", [])] });
+  });
+  await catalogDoesNotPlay("latest", (parsed) => {
+    if (parsed.pathname === "/ws/2/artist") return Response.json({ artists: [{ id: NIRVANA, name: "Nirvana", score: 100 }] });
+    return Response.json({ "release-group-count": 4 });
+  });
+  await catalogDoesNotPlay("first", (parsed) => {
+    if (parsed.pathname === "/ws/2/artist") return Response.json({ artists: [{ id: NIRVANA, name: "Nirvana", score: 100 }] });
+    const offset = parsed.searchParams.get("offset");
+    if (offset === "0") {
+      const rows = Array.from({ length: 100 }, (_value, index) => release(`Live ${index}`, "1990-01-01", ["Live"]));
+      return Response.json({ "release-group-count": 150, "release-groups": rows });
+    }
+    return new Response(JSON.stringify({ "release-group-count": 150, "release-groups": [release("In Utero", "1993-09-21", [])] }), {
+      status: 200,
+      headers: { "content-type": "text/plain" },
+    });
+  });
+  await catalogDoesNotPlay("first", () => Response.json({ artists: [] }));
+  await catalogDoesNotPlay("latest", () => Response.json({ artists: [{ id: NIRVANA, name: "Nirvana", score: 80 }] }));
+  await catalogDoesNotPlay("first", () => Response.json({ artists: [{ id: NIRVANA, name: "Nirvana Tribute", score: 100 }] }));
+});
+
+async function catalogDoesNotPlay(
+  when: "first" | "latest",
+  catalogReply: (parsed: URL) => Response,
+  lookupHost: StationLookup = publicHost,
+): Promise<void> {
+  const bleach = `https://open.spotify.com/album/${"n".repeat(22)}`;
+  const wishkah = `https://open.spotify.com/album/${"w".repeat(22)}`;
+  const queries: string[] = [];
+  const heard = await replyTo(`Play the ${when} Nirvana album`, config, 0, searchEnv, async (url) => {
+    if (url.includes("/chat/completions")) {
+      return Response.json({
+        choices: [{ message: { content: heardJson({ action: "album", artist: "Nirvana", when }) } }],
+        usage: { total_tokens: 4 },
+      });
+    }
+    const parsed = new URL(url);
+    if (parsed.hostname === "musicbrainz.org") return catalogReply(parsed);
+    if (!url.includes("/search")) throw new Error("opened");
+    const query = parsed.searchParams.get("q") ?? "";
+    queries.push(query);
+    if (query.includes("Bleach") || query.includes("In Utero")) {
+      return Response.json({ results: [{ title: "Bleach - Album by Nirvana", content: "1989.", url: bleach }] });
+    }
+    return Response.json({
+      results: [{ title: "From The Muddy Banks Of The Wishkah - Album by Nirvana", content: "Released in 1996.", url: wishkah }],
+    });
+  }, { playback: { spotifyApp: ready() }, lookupHost });
+  assert.deepEqual(queries, []);
+  assert.equal(heard.startedUrl, undefined);
+  assert.equal(heard.text, "I could not find that on Spotify.");
+  assert.equal(heard.startedUrl === wishkah, false);
+  assert.equal(heard.startedUrl === bleach, false);
 }

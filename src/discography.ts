@@ -16,12 +16,14 @@ export type CatalogAlbum = StudioAlbum & {
 };
 
 const CATALOG_BYTES = 524_288;
-const CATALOG_AGENT = "RadioDays/0.1 (local home radio)";
+const CATALOG_AGENT = "RadioDays/0.1 ( https://github.com/PanamaDonne/radio-days )";
 const CATALOG_WAIT_MS = 1100;
+const PAGE_SIZE = 100;
+const MAX_CATALOG_PAGES = 100;
 
 type CatalogRead = { ok: true; body: unknown } | { ok: false; reason: "miss" | "unavailable" };
+type CatalogPace = { nextAt: number };
 const ARTIST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PAGE_OFFSETS = [0, 100, 200] as const;
 const MIN_ARTIST_SCORE = 95;
 
 export function musicBrainzArtistUrl(artist: string): string | null {
@@ -40,9 +42,10 @@ export function readCatalogArtist(body: unknown, artist: string): { id: string; 
   let best: { id: string; name: string; score: number } | null = null;
   for (const row of body.artists) {
     if (!isCatalogRecord(row) || typeof row.name !== "string" || typeof row.id !== "string") continue;
-    if (!ARTIST_ID.test(row.id) || typeof row.score !== "number" || row.score < MIN_ARTIST_SCORE) continue;
+    const id = catalogArtistId(row.id);
+    if (id === null || typeof row.score !== "number" || row.score < MIN_ARTIST_SCORE) continue;
     if (foldText(row.name) !== wanted) continue;
-    if (best === null || row.score > best.score) best = { id: row.id, name: row.name, score: row.score };
+    if (best === null || row.score > best.score) best = { id, name: row.name, score: row.score };
   }
   if (best === null) return null;
   return { id: best.id, name: best.name };
@@ -98,24 +101,27 @@ export async function lookupDiscography(
   if (name === null || textContainsSecret(name, secrets) || isHostileText(name) || isInstructionText(name)) return null;
   const artistUrl = musicBrainzArtistUrl(name);
   if (artistUrl === null) return null;
-  const artistBody = await readCatalog(artistUrl, fetchImpl, lookupHost);
-  if (!artistBody.ok) return artistBody.reason === "unavailable" ? "unavailable" : null;
+  const pace: CatalogPace = { nextAt: 0 };
+  const artistBody = await readCatalog(artistUrl, fetchImpl, lookupHost, pace);
+  if (!artistBody.ok) return "unavailable";
   const match = readCatalogArtist(artistBody.body, name);
-  if (match === null) return null;
+  if (match === null) return "unavailable";
   const catalogArtist = safeCatalogName(match.name, secrets);
-  if (catalogArtist.length === 0 || foldText(catalogArtist) !== foldText(name)) return null;
+  if (catalogArtist.length === 0 || foldText(catalogArtist) !== foldText(name)) return "unavailable";
   const albums: CatalogAlbum[] = [];
-  for (const offset of PAGE_OFFSETS) {
+  let offset = 0;
+  for (let pageIndex = 0; pageIndex < MAX_CATALOG_PAGES; pageIndex += 1) {
     const pageUrl = releaseUrl(match.id, offset);
-    if (pageUrl === null) return null;
-    const body = await readCatalog(pageUrl, fetchImpl, lookupHost);
-    if (!body.ok) return body.reason === "unavailable" ? "unavailable" : null;
+    if (pageUrl === null) return "unavailable";
+    const body = await readCatalog(pageUrl, fetchImpl, lookupHost, pace);
+    if (!body.ok) return "unavailable";
     const page = readCatalogAlbums(body.body, secrets);
-    if (page === null) return null;
+    if (page === null) return "unavailable";
     albums.push(...page.albums);
-    if (offset + page.page >= page.total || page.page < 100) break;
+    if (page.page < PAGE_SIZE || offset + page.page >= page.total) return { artist: catalogArtist, albums };
+    offset += PAGE_SIZE;
   }
-  return { artist: catalogArtist, albums };
+  return "unavailable";
 }
 
 export function readAlbumForSong(body: unknown, song: string, artist: string, secrets: readonly string[]): { title: string; artist: string } | null {
@@ -146,7 +152,7 @@ export async function lookupAlbumForSong(
   url.searchParams.set("query", `recording:"${title}" AND artist:"${name}"`);
   url.searchParams.set("fmt", "json");
   url.searchParams.set("limit", "5");
-  const body = await readCatalog(url.toString(), fetchImpl, lookupHost);
+  const body = await readCatalog(url.toString(), fetchImpl, lookupHost, { nextAt: 0 });
   if (!body.ok) return null;
   return readAlbumForSong(body.body, title, name, secrets);
 }
@@ -161,13 +167,20 @@ function catalogName(value: string): string | null {
   return name;
 }
 
+function catalogArtistId(value: string): string | null {
+  if (!ARTIST_ID.test(value)) return null;
+  return value.toLowerCase();
+}
+
 function releaseUrl(artistId: string, offset: number): string | null {
-  if (!ARTIST_ID.test(artistId) || !PAGE_OFFSETS.includes(offset as (typeof PAGE_OFFSETS)[number])) return null;
+  const id = catalogArtistId(artistId);
+  if (id === null || !Number.isInteger(offset) || offset < 0 || offset % PAGE_SIZE !== 0) return null;
+  if (offset / PAGE_SIZE >= MAX_CATALOG_PAGES) return null;
   const url = new URL("https://musicbrainz.org/ws/2/release-group");
-  url.searchParams.set("artist", artistId.toLowerCase());
+  url.searchParams.set("artist", id);
   url.searchParams.set("type", "album");
   url.searchParams.set("fmt", "json");
-  url.searchParams.set("limit", "100");
+  url.searchParams.set("limit", String(PAGE_SIZE));
   url.searchParams.set("offset", String(offset));
   return url.toString();
 }
@@ -185,15 +198,21 @@ function catalogRequest(url: string): boolean {
   return parsed.searchParams.get("fmt") === "json";
 }
 
-async function readCatalog(url: string, fetchImpl: FetchImpl, lookupHost: StationLookup | undefined): Promise<CatalogRead> {
+async function readCatalog(
+  url: string,
+  fetchImpl: FetchImpl,
+  lookupHost: StationLookup | undefined,
+  pace: CatalogPace,
+): Promise<CatalogRead> {
   if (!catalogRequest(url)) return { ok: false, reason: "miss" };
   try {
-    if (!(await stationResolvesPublic(url, lookupHost))) return { ok: false, reason: "miss" };
+    if (!(await stationResolvesPublic(url, lookupHost))) return { ok: false, reason: "unavailable" };
   } catch {
     return { ok: false, reason: "unavailable" };
   }
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
+      await paceCatalog(pace);
       const response = await fetchImpl(url, {
         method: "GET",
         redirect: "manual",
@@ -202,10 +221,7 @@ async function readCatalog(url: string, fetchImpl: FetchImpl, lookupHost: Statio
       });
       if (response.status === 503 || response.status === 429) {
         await response.body?.cancel()?.catch(() => undefined);
-        if (attempt === 0) {
-          await waitForCatalog();
-          continue;
-        }
+        if (attempt === 0) continue;
         return { ok: false, reason: "unavailable" };
       }
       if (response.status !== 200) {
@@ -213,7 +229,10 @@ async function readCatalog(url: string, fetchImpl: FetchImpl, lookupHost: Statio
         return { ok: false, reason: "unavailable" };
       }
       const type = response.headers.get("content-type") ?? "";
-      if (!type.toLowerCase().includes("application/json")) return { ok: false, reason: "miss" };
+      if (!type.toLowerCase().includes("application/json")) {
+        await response.body?.cancel()?.catch(() => undefined);
+        return { ok: false, reason: "unavailable" };
+      }
       const bytes = await readLimitedBody(response, CATALOG_BYTES);
       return { ok: true, body: JSON.parse(new TextDecoder().decode(bytes)) as unknown };
     } catch {
@@ -223,9 +242,16 @@ async function readCatalog(url: string, fetchImpl: FetchImpl, lookupHost: Statio
   return { ok: false, reason: "unavailable" };
 }
 
-function waitForCatalog(): Promise<void> {
+async function paceCatalog(pace: CatalogPace): Promise<void> {
+  const now = Date.now();
+  const delay = Math.max(0, pace.nextAt - now);
+  pace.nextAt = now + delay + CATALOG_WAIT_MS;
+  if (delay > 0) await waitForCatalog(delay);
+}
+
+function waitForCatalog(delayMs: number): Promise<void> {
   return new Promise((resolve) => {
-    setTimeout(resolve, CATALOG_WAIT_MS);
+    setTimeout(resolve, delayMs);
   });
 }
 
