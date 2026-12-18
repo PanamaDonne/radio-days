@@ -121,10 +121,7 @@ export function parseHeard(text: string): Heard | null {
   if (Object.keys(record).some((key) => !known.has(key))) return null;
   const fields: Record<string, string> = {};
   for (const key of HEARD_KEYS) {
-    if (!Object.hasOwn(record, key)) {
-      fields[key] = "";
-      continue;
-    }
+    if (!Object.hasOwn(record, key)) return null;
     const field = record[key];
     if (typeof field !== "string" || [...field].length > FIELD_LIMIT) return null;
     fields[key] = field.trim();

@@ -66,11 +66,21 @@ test("the house server logs the catalog search for a first album", async () => {
     },
     "/tmp/radio-days-missing-home",
     async (url) => {
+      const parsed = new URL(url);
+      if (parsed.hostname === "musicbrainz.org") {
+        if (parsed.pathname === "/ws/2/artist") {
+          return Response.json({ artists: [{ id: "11111111-1111-4111-8111-111111111111", name: "Nas", score: 100 }] });
+        }
+        return Response.json({
+          "release-group-count": 1,
+          "release-groups": [{ title: "Illmatic", "primary-type": "Album", "secondary-types": [], "first-release-date": "1994-04-19" }],
+        });
+      }
       if (!url.includes("/search")) throw new Error("opened");
       assert.equal(url.includes("search-token"), false);
       return Response.json({ results: [] });
     },
-    async () => ["127.0.0.1"],
+    async () => ["203.0.113.10"],
     null,
     null,
     scriptedHear,
@@ -91,6 +101,6 @@ test("the house server logs the catalog search for a first album", async () => {
     },
   );
   await complete("Play the first album by Nas", 0);
-  assert.equal(lines[0], 'Search: "Nas" album spotify (0)\n');
+  assert.equal(lines[0], 'Search: "Illmatic" "Nas" album spotify (0)\n');
   assert.equal(lines.some((line) => line.includes("search-token")), false);
 });

@@ -1670,7 +1670,21 @@ test("the latest album is the newest regular edition by that artist", async () =
   const opened: string[] = [];
   const heard = await replyTo("Play the latest album by The Beatles", config, 0, searchEnv, async (url) => {
     opened.push(url);
-    if (new URL(url).hostname === "musicbrainz.org") return Response.json({ artists: [] });
+    const parsed = new URL(url);
+    if (parsed.hostname === "musicbrainz.org") {
+      if (parsed.pathname === "/ws/2/artist") {
+        return Response.json({ artists: [{ id: "b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d", name: "The Beatles", score: 100 }] });
+      }
+      return Response.json({
+        "release-group-count": 4,
+        "release-groups": [
+          { title: "Please Please Me", "primary-type": "Album", "secondary-types": [], "first-release-date": "1963-03-22" },
+          { title: "Abbey Road", "primary-type": "Album", "secondary-types": [], "first-release-date": "1969-09-26" },
+          { title: "The New One", "primary-type": "Album", "secondary-types": [], "first-release-date": "2024-11-01" },
+          { title: "Live at Budokan", "primary-type": "Album", "secondary-types": ["Live"], "first-release-date": "2025-01-01" },
+        ],
+      });
+    }
     if (!url.includes("/search")) throw new Error(`opened ${url}`);
     const query = new URL(url).searchParams.get("q") ?? "";
     queries.push(query);

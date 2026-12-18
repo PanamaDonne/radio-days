@@ -709,7 +709,7 @@ export function catalogTitlesMatch(playing: string, requested: string): boolean 
   const baseLeft = stripEditionTail(left);
   const baseRight = stripEditionTail(right);
   if (baseLeft.length > 0 && baseLeft === baseRight) return true;
-  return confirmSpelling(baseLeft, baseRight) || confirmSpelling(left, right);
+  return false;
 }
 
 function editionTail(longer: string, shorter: string): boolean {
@@ -728,11 +728,6 @@ function stripEditionTail(value: string): string {
 function editionWordsOnly(value: string): boolean {
   const words = value.match(/[\p{L}\p{N}]+/gu) ?? [];
   return words.length > 0 && words.every((word) => CONFIRM_EDITION.has(word) || /^(?:19|20)\d{2}$/.test(word));
-}
-
-function confirmSpelling(left: string, right: string): boolean {
-  if (left.length < 8 || right.length < 8) return false;
-  return closeSpelling(left, right);
 }
 
 function closeSpelling(left: string, right: string): boolean {
@@ -826,10 +821,12 @@ export function requestNames(name: string, utterance: string): boolean {
 }
 
 function namedInRequest(name: string, utterance: string): boolean {
-  const tokens = foldText(plainText(name)).match(/[\p{L}\p{N}]+/gu)?.filter((word) => word.length >= 3 && !SKIPPED.has(word)) ?? [];
-  if (tokens.length === 0 || utterance.trim().length === 0) return false;
+  const words = foldText(plainText(name)).match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (words.length === 0 || utterance.trim().length === 0) return false;
+  const distinctive = words.filter((word) => word.length >= 3 && !SKIPPED.has(word));
+  const needed = distinctive.length > 0 ? distinctive : words;
   const said = foldText(utterance);
-  return tokens.every((token) => hasWord(said, token));
+  return needed.every((token) => hasWord(said, token));
 }
 
 // A missing token may be a loose spelling of a catalog title word. Artist words still have to match.

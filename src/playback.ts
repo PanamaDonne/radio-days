@@ -165,7 +165,7 @@ async function playSpotify(context: PlaybackContext): Promise<PlaybackOutcome> {
   let heard = context.heard;
   if (heard.action === "podcast") {
     const show = podcastShow(heard);
-    if (show.length === 0) return playSpokenCatalog(context, app, "episode", secrets);
+    if (show.length === 0) return { ok: false, text: EN.spotifyNotFound };
     return playCatalogEpisode(context, app, show, secrets);
   }
   if (heard.action === "track" && heard.contest.length > 0) {
