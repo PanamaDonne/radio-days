@@ -93,6 +93,20 @@ export const HEARD_PROMPT = [
   "chat is anything that is not a music request.",
   "contest and year describe a winning song.",
   "year this means the current year.",
+  "Play the song that won Eurovision this year is a track with contest Eurovision and year this.",
+  "A winning-song request is never chat or refuse.",
+  "Play the latest Sommar i P1 episode and Play the podcast Sommar i P1 put Sommar i P1 in show.",
+  "Play the latest MFF-podden episode puts MFF-podden in show with when latest.",
+  "Play Halleluja by Leonard Cohen is a track; copy the title spelling from the request.",
+  "Play a song by Nas is a track with artist Nas and an empty title.",
+  "Play an album by Nas is an album with artist Nas, when any, and an empty title.",
+  "Play the first album by Nas is an album with artist Nas and when first.",
+  "Play the latest album by The Fall is an album with artist The Fall, when latest, and an empty title.",
+  "Play the album Grace is an album with title Grace and an empty artist.",
+  "Can you put on Swedish radio P1 is a station; name and query both name P1.",
+  "Lägg på P1 is a station with name P1 and query P1.",
+  "Copy the performer's spelling from the request, including dots and slashes, in artist.",
+  "Never use chat or refuse when the user asked to play music, radio, or a podcast.",
 ].join(" ");
 
 export function emptyHeard(action: HeardAction = "refuse"): Heard {

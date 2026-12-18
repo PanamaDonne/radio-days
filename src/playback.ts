@@ -162,7 +162,7 @@ async function playSpotify(context: PlaybackContext): Promise<PlaybackOutcome> {
   if (app.play === undefined) return { ok: false, text: EN.spotifyFailed };
   const secrets = [...secretValues(context.env), ...context.protectedText];
   if (textContainsSecret(context.utterance, secrets)) return { ok: false, text: EN.failed };
-  let heard = context.heard;
+  const heard = context.heard;
   if (heard.action === "podcast") {
     const show = podcastShow(heard);
     if (show.length === 0) return { ok: false, text: EN.spotifyNotFound };
@@ -225,7 +225,7 @@ async function playSpotify(context: PlaybackContext): Promise<PlaybackOutcome> {
         heard.edition.trim().length === 0 ? new Set() : new Set([heard.edition.trim().toLowerCase()]),
       );
       if (choice !== null) return startSpotify(app, choice, secrets);
-      heard = { ...heard, artist, title: "", when: "" };
+      return { ok: false, text: found.hits.length === 0 ? EN.webSearchEmpty : EN.spotifyNotFound };
     }
   }
   if (heard.when === "song" && bareTitle(heard.title).length > 0) {
@@ -250,6 +250,32 @@ async function playSpotify(context: PlaybackContext): Promise<PlaybackOutcome> {
     choice = await searchCatalog(context, songQuery, ask, secrets);
   }
   if (choice !== null) return startSpotify(app, choice, secrets);
+  if (
+    choice === null &&
+    heard.action === "track" &&
+    ask.title.length === 0 &&
+    ask.artist.length === 0 &&
+    (heard.contest.length > 0 || heard.year.length > 0)
+  ) {
+    const nowYear = new Date().getFullYear();
+    const fromHeard =
+      heard.year === "this" || heard.year.length === 0
+        ? nowYear
+        : heard.year.length === 4
+          ? Number(heard.year)
+          : undefined;
+    const scoredYear = fromHeard ?? contestYear(catalogQuery) ?? nowYear;
+    const winner = await winningSong(context, found.hits, scoredYear);
+    if (winner !== null) {
+      const follow = await searchCatalog(
+        context,
+        spotifyIdQuery("track", winner.title, winner.artist),
+        namedAsk("track", winner.title, winner.artist),
+        secrets,
+      );
+      if (follow !== null) return startSpotify(app, follow, secrets);
+    }
+  }
   if (ask.decade !== null && ask.artist.length > 0) {
     const dated = datedAlbumTitles(found.hits.map((hit) => `${hit.title} ${hit.content}`).join("\n"), ask.decade);
     for (const title of dated.slice(0, 2)) {

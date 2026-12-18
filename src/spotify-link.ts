@@ -298,6 +298,14 @@ export function chooseSpotifyLink(
   const wantedTitle = foldText(ask.title);
   const asked = ask.edition;
   if (wantedTitle.length > 0) {
+    const singleWord = wanted === "album" && (wantedTitle.match(/[\p{L}\p{N}]+/gu) ?? []).length === 1;
+    if (singleWord) {
+      found.splice(
+        0,
+        found.length,
+        ...found.filter((item) => catalogTitlesMatch(ask.title, item.title)),
+      );
+    }
     found.sort((left, right) => releaseRank(wantedTitle, left, asked) - releaseRank(wantedTitle, right, asked));
     const best = found[0];
     if (best === undefined || albumTitleRank(wantedTitle, best.title, asked) >= 4) return null;

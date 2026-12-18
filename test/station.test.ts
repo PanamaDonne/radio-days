@@ -282,6 +282,46 @@ test("a named station page is tried before an unrelated stream", async () => {
   assert.equal(opened.includes(jazz), false);
 });
 
+test("a bandcamp page ranks below the official station page for P1", async () => {
+  const official = "https://sverigesradio.se/p1";
+  const bandcamp = "https://artist.bandcamp.com/track/p1-mix";
+  const stream = "https://live.example/p1-aac-320";
+  const frame = Buffer.from([0xff, 0xfb, 0x90, 0x00]);
+  const hits: SearchHit[] = [
+    { title: "P1 mix", content: "Bandcamp stream mp3.", url: bandcamp },
+    { title: "P1 - Sveriges Radio", content: "Listen to P1 live.", url: official },
+  ];
+  const session: SearchSession = { search: async () => ({ ok: true, hits }) };
+  const heard = await answerStation({
+    utterance: "Lägg på P1 tack",
+    query: "P1 radio",
+    protectedText: [],
+    session,
+    usedTokens: 0,
+    fetchImpl: async (url) => {
+      if (url === official) {
+        return new Response(`<html><body><a href="${stream}">listen</a></body></html>`, {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        });
+      }
+      if (url === stream) {
+        return new Response(frame, { status: 200, headers: { "content-type": "audio/aac", "icy-name": "P1" } });
+      }
+      if (url === bandcamp) {
+        return new Response(`<html><audio src="https://bandcamp.example/p1.mp3"></audio></html>`, {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        });
+      }
+      return new Response("no", { status: 404 });
+    },
+    lookupHost: publicLookup,
+  });
+  assert.equal(heard.stationUrl, stream);
+  assert.match(heard.text, /\bP1\b/);
+});
+
 test("a stream on a page may redirect once to public audio, and a house redirect is not opened", async () => {
   const page = "https://news.example/station";
   const listed = "https://live.example/p1-mp3-96";
