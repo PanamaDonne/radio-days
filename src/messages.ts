@@ -1,5 +1,5 @@
 export const EN = {
-  listeningForWake: "Listening for Hey Jarvis.",
+  pressTheButton: "Press the button.",
   listening: "Listening.",
   tokenCap: "This conversation has reached its limit.",
   failed: "The conversation could not be completed.",
@@ -10,9 +10,6 @@ export const EN = {
   audioMissing: "The audio device is missing.",
   invalidDevice: "The audio device is invalid.",
   unknownArg: "Unknown argument.",
-  wakeMissed: "The wake word was not heard.",
-  wakeMissing: "The wake word model is missing.",
-  wakeCutoff: "The wake word cutoff is invalid.",
   serverUnreachable: "The home server is not reachable.",
   serverRemote: "The home server must be on the local network.",
   memoryRemote: "The memory database must be on the local home server.",

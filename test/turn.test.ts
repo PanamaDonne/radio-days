@@ -4,11 +4,11 @@ import test from "node:test";
 
 import { Lamp } from "../src/lamp.ts";
 import { EN } from "../src/messages.ts";
-import { commandFromTranscript, handleHeard, type HeardInput } from "../src/turn.ts";
+import { handleHeard, type HeardInput } from "../src/turn.ts";
 
 function heard(overrides: Partial<HeardInput> = {}): HeardInput {
   return {
-    text: "Hey Jarvis",
+    text: "what time is it",
     playbackActive: false,
     pushToTalk: false,
     armed: true,
@@ -24,26 +24,29 @@ function heard(overrides: Partial<HeardInput> = {}): HeardInput {
   };
 }
 
-test("the wake word is stripped and an English question gets one spoken answer", () => {
-  assert.equal(commandFromTranscript("Hey Jarvis, what time is it?"), "what time is it?");
-  assert.equal(commandFromTranscript("HEY, JARVIS!"), "");
-  assert.equal(commandFromTranscript("what time is it"), "what time is it");
+test("the spoken words are the request, with nothing stripped", async () => {
+  let command = "";
+  const answered = await handleHeard(
+    heard({
+      text: "Hey Jarvis, what time is it?",
+      complete: async (text) => {
+        command = text;
+        return { text: "It is three.", calledModel: true };
+      },
+      speak: async () => ({ firstByteAt: 1_100 }),
+    }),
+  );
+  assert.equal(command, "Hey Jarvis, what time is it?");
+  assert.equal(answered.reply, "It is three.");
 });
 
-test("a wake followed by an English question speaks one reply and returns to idle", async () => {
+test("an English question speaks one reply and returns to idle", async () => {
   const lamp = new Lamp();
-  const woken = await handleHeard(heard({ lamp, text: "Hey Jarvis" }));
-
-  assert.equal(woken.armed, true);
-  assert.equal(woken.spoke, false);
-  assert.equal(lamp.state, "listening");
-
   const spoken: string[] = [];
   const answered = await handleHeard(
     heard({
       lamp,
       text: "what time is it",
-      armed: true,
       speechEndedAt: 2_000,
       complete: async (command) => {
         assert.equal(command, "what time is it");
@@ -62,14 +65,14 @@ test("a wake followed by an English question speaks one reply and returns to idl
   assert.equal(answered.latencyMs, 300);
   assert.deepEqual(spoken, ["It is three."]);
   assert.equal(lamp.state, "idle");
-  assert.deepEqual(lamp.history, ["idle", "listening", "thinking", "idle"]);
+  assert.deepEqual(lamp.history, ["idle", "thinking", "idle"]);
 });
 
-test("the wake word and the question in one breath get one spoken answer", async () => {
+test("a question in one breath gets one spoken answer", async () => {
   const spoken: string[] = [];
   const answered = await handleHeard(
     heard({
-      text: "Hey Jarvis what time is it",
+      text: "what time is it",
       complete: async (command) => {
         assert.equal(command, "what time is it");
         return { text: "It is three.", calledModel: false };
@@ -86,7 +89,7 @@ test("the wake word and the question in one breath get one spoken answer", async
   assert.deepEqual(spoken, ["It is three."]);
 });
 
-test("push-to-talk starts a turn without the wake word", async () => {
+test("push-to-talk starts a turn", async () => {
   const answered = await handleHeard(
     heard({
       text: "hello",
@@ -101,7 +104,7 @@ test("push-to-talk starts a turn without the wake word", async () => {
   assert.equal(answered.armed, false);
 });
 
-test("speech before the wake word is not sent", async () => {
+test("speech before the button is not sent", async () => {
   let called = false;
   const answered = await handleHeard(
     heard({
@@ -120,7 +123,7 @@ test("speech before the wake word is not sent", async () => {
 });
 
 test("a follow-up with no letter is not sent to the model", async () => {
-  for (const text of ["-", "0", "...", " - ", "0.", "Hey Jarvis 2"]) {
+  for (const text of ["-", "0", "...", " - ", "0."]) {
     let called = false;
     const answered = await handleHeard(
       heard({
@@ -138,7 +141,7 @@ test("a follow-up with no letter is not sent to the model", async () => {
   }
 });
 
-test("an empty transcript after the wake word does not call the model", async () => {
+test("an empty transcript does not call the model", async () => {
   let called = false;
   const answered = await handleHeard(
     heard({
@@ -156,11 +159,11 @@ test("an empty transcript after the wake word does not call the model", async ()
   assert.equal(answered.spoke, false);
 });
 
-test("playback of Hey Jarvis does not start a turn", async () => {
+test("playback does not start a turn", async () => {
   let completed = false;
   const answered = await handleHeard(
     heard({
-      text: "Hey Jarvis",
+      text: "what time is it",
       playbackActive: true,
       complete: async () => {
         completed = true;
@@ -180,7 +183,7 @@ test("a provider error is spoken and the radio stays up", async () => {
   const answered = await handleHeard(
     heard({
       lamp,
-      text: "Hey Jarvis hello",
+      text: "hello",
       complete: async () => {
         throw new Error("provider down");
       },
@@ -203,7 +206,7 @@ test("a failure to speak still returns the radio to idle", async () => {
   const answered = await handleHeard(
     heard({
       lamp,
-      text: "Hey Jarvis hello",
+      text: "hello",
       complete: async () => {
         throw new Error("provider down");
       },

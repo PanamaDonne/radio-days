@@ -226,7 +226,7 @@ test("SPEC.md describes a music taste service", () => {
     assert.equal(behaviour.includes(fact), true, `behaviour missing ${fact}`);
   }
 
-  for (const fact of ["Hey Jarvis", "English", "music", "Web search", "PAN-301", "taste profile"]) {
+  for (const fact of ["English", "music", "Web search", "taste profile"]) {
     assert.equal(v1Scope.includes(fact), true, `v1 scope missing ${fact}`);
   }
   says(v1Scope, "It does not answer a general question.");
@@ -367,10 +367,8 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(admin, "Host: the local home server.");
   says(admin, "Memory stays at home.");
   says(cost, "A token cap per conversation remains.");
-  says(
-    v1Scope,
-    "a ready-made English wake word for the first demo, for example \u201cHey Jarvis\u201d.",
-  );
+  says(v1Scope, "Without a press, the radio does not listen and sends no audio onward.");
+  says(v1Scope, "On the bench prototype, a key or a USB button starts the request.");
   says(agent, "Memory has two layers: an event log and a taste profile.");
   says(agent, "The event log records each play, skip, request, and tip, with the time and what it was about, and whether the user asked for it or it came from a tip.");
   says(agent, "The event log and the taste profile stay on the local home server.");
@@ -591,9 +589,9 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(readme, "The house server accepts a paired radio, or a browser on localhost.");
   says(readme, "A page from another host, including a lookalike such as localhost.evil.com or evil.local, is refused before the connection opens.");
   says(readme, "Downloaded models are checked against their sha256 before use.");
-  says(readme, "rhasspy/piper-voices (`en_US-amy-medium`) is MIT, piper-tts 1.8.0 is GPL-3.0-or-later, faster-whisper 1.2.1 and Systran/faster-whisper-small are MIT, and pymicro-wakeword 2.5.0 is Apache-2.0.");
-  assert.match(readme, /Hey Jarvis/);
-  assert.match(readme, /microWakeWord/);
+  says(readme, "rhasspy/piper-voices (`en_US-amy-medium`) is MIT, piper-tts 1.8.0 is GPL-3.0-or-later, and faster-whisper 1.2.1 and Systran/faster-whisper-small are MIT.");
+  says(readme, "On this bench, `npm run radio` in the foreground treats a key, or a USB button that types a key, as that button.");
+  says(readme, "Without a press, it sends no audio.");
   assert.match(readme, /npm run server/);
   const npmCi = readme.indexOf("npm ci");
   const precheck = readme.indexOf("sh scripts/precheck-container.sh");
