@@ -307,3 +307,4 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-18 | #85 | fffc310 | `src/heard.ts:194-196` bare `catch {}` swallows unexpected bugs silently | pass 1 | claude-sonnet-5-5 | — | |
 | 2026-12-18 | #85 | fffc310 | `test/request-fixtures.test.ts:108-126` timeout test uses plain `Error` and omits `calledModel`/`usedTokens` assertions | pass 1 | claude-sonnet-5-5 | — | |
 | 2026-12-18 | #85 | fffc310 | `test/discography.test.ts:443-452` whitespace stripping (`U 2`/`U2`, `Hot Chip`/`Hotchip`) unpinned by tests | pass 1 | claude-sonnet-5-5 | — | |
+| 2026-12-18 | #85 | 58cbc86 | `src/discography.ts:59,63-65` four redundant/unreachable guards in `sameCatalogArtist` | vera | vera | — | |
