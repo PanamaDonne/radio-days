@@ -298,3 +298,6 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-18 | #79 | 117b037 | benchPresses sends SIGINT before raw-mode finally; runDevice catch leaks captureGate.proc (src/radio-main.ts:99-107,350-356) | pass 1 + vera | grok-4.7 + vera | | |
 | 2026-12-18 | #79 | 117b037 | Follow-up question test does not assert ear closes after answer or silence timeout (test/device-loop.test.ts:180-215) | pass 1 | grok-4.7 | | |
 | 2026-12-18 | #79 | 117b037 | README.md:48 omits question follow-up exception to no-audio-without-press rule | pass 1 | grok-4.7 | | |
+| 2026-12-18 | #84 | 411214c | `AGENTS.md:26` `"U.2" vs "U2"` / `"a.b" vs "ab"` called near-collisions even though `sameCatalogArtist` matches them | pass 1 | claude-sonnet-5-5 | — | |
+| 2026-12-18 | #84 | 411214c | `AGENTS.md:26` `"artist matching"` broader than current scope (only catalog artist matching strips punctuation) | pass 1 | claude-sonnet-5-5 | — | |
+| 2026-12-18 | #84 | 411214c | `AGENTS.md:26` `test/discography.test.ts` on `main` lacks `"..."`/`"---"` and prefix tests yet (out of scope here) | pass 1 | claude-sonnet-5-5 | — | |
