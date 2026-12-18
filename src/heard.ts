@@ -97,6 +97,7 @@ export const HEARD_PROMPT = [
   "A winning-song request is never chat or refuse.",
   "Play the latest Sommar i P1 episode and Play the podcast Sommar i P1 put Sommar i P1 in show.",
   "Play the latest MFF-podden episode puts MFF-podden in show with when latest.",
+  "After the words latest episode, with names the show, not the artist.",
   "Play Halleluja by Leonard Cohen is a track; copy the title spelling from the request.",
   "Play a song by Nas is a track with artist Nas and an empty title.",
   "Play an album by Nas is an album with artist Nas, when any, and an empty title.",
@@ -227,6 +228,39 @@ export function normalizeModelHeard(heard: Heard, utterance: string): Heard {
   }
   if (next.contest.trim().length > 0 && next.action !== "track") {
     next = { ...next, action: "track", title: askTitle(next.title), artist: next.artist };
+  }
+  if (
+    (next.action === "refuse" || next.action === "chat") &&
+    (next.contest.trim().length > 0 || next.year.trim().length > 0)
+  ) {
+    next = { ...next, action: "track", title: askTitle(next.title) };
+  }
+  if (next.action === "track" && next.contest.trim().length === 0 && next.year.trim().length > 0) {
+    const contestTitle = askTitle(next.title);
+    if (/^eurovision$/i.test(contestTitle)) {
+      next = { ...next, contest: contestTitle, title: "" };
+    }
+  }
+  if (
+    next.action === "album" &&
+    next.when === "latest" &&
+    next.artist.trim().length === 0 &&
+    bareTitle(next.title).length > 0 &&
+    /\balbum\b/i.test(utterance) &&
+    !/\b(?:latest|lastest|newest|new)\b/i.test(utterance) &&
+    performerNamedInSpeech(next.title, utterance)
+  ) {
+    next = { ...next, when: "any", artist: bareTitle(next.title), title: "" };
+  }
+  if (
+    next.show.trim().length === 0 &&
+    bareTitle(next.title).length > 0 &&
+    (next.action === "podcast" || (next.when === "latest" && next.action !== "album"))
+  ) {
+    next = { ...next, show: bareTitle(next.title), title: "", action: "podcast" };
+  }
+  if (next.show.trim().length === 0 && next.artist.trim().length > 0 && /\b(?:podden|podcast|i p1)\b/i.test(next.artist)) {
+    next = { ...next, show: next.artist.trim(), artist: "", action: "podcast" };
   }
   if (
     next.action === "album" &&

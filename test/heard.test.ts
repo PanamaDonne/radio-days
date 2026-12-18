@@ -171,7 +171,7 @@ test("the latest album is not an album titled Latest, including a misspoken requ
   for (const utterance of ["Please play the latest album from The Fall", "Please play the lastest album form The Fall"]) {
     const queries: string[] = [];
     const heard = await replyTo(utterance, config, 0, searchEnv, catalogFetch(queries), { playback: { spotifyApp: ready() }, lookupHost: publicHost });
-    assert.equal(queries[0], '"The Real New One" "The Fall" album spotify', utterance);
+    assert.equal(queries[0], '"The Fall" album spotify', utterance);
     assert.equal(queries[0]?.includes("latest"), false, utterance);
     assert.equal(heard.startedUrl, newest, utterance);
     assert.equal(heard.text.includes("Latest"), false, utterance);
@@ -433,19 +433,17 @@ test("a decade keeps the latest album inside that decade", async () => {
     if (!url.includes("/search")) throw new Error("opened");
     const query = new URL(url).searchParams.get("q") ?? "";
     queries.push(query);
-    if (query === '"Illmatic" "Nas" album spotify') {
+    if (query === '"Nas" album spotify') {
       return Response.json({
-        results: [{ title: "Illmatic - Album by Nas", content: "Released in 1994.", url: illmatic }],
+        results: [
+          { title: "Illmatic - Album by Nas", content: "Released in 1994.", url: illmatic },
+          { title: "Street's Disciple - Album by Nas", content: "Released in 2004.", url: newer },
+        ],
       });
     }
-    return Response.json({
-      results: [
-        { title: "Street's Disciple - Album by Nas", content: "Released in 2004.", url: newer },
-        { title: "Nas | Spotify", content: "Image 9 Illmatic 1994 • Album", url: "https://open.spotify.com/artist/" + "f".repeat(22) },
-      ],
-    });
+    return Response.json({ results: [] });
   }, { playback: { spotifyApp: ready() }, lookupHost: publicHost });
-  assert.deepEqual(queries, ['"Illmatic" "Nas" album spotify']);
+  assert.deepEqual(queries, ['"Nas" album spotify']);
   assert.equal(heard.startedUrl, illmatic);
   assert.equal(heard.text, "Playing Illmatic by Nas.");
 });
@@ -741,9 +739,23 @@ test("normalizeModelHeard fixes common model field mistakes", () => {
   const contest = parseHeard(heardJson({ action: "chat", contest: "Eurovision", year: "this" }));
   if (contest === null) throw new Error("fixture");
   assert.equal(normalizeModelHeard(contest, "Play the song that won Eurovision this year.").action, "track");
+  const refused = parseHeard(heardJson({ action: "refuse", year: "this", contest: "Eurovision" }));
+  if (refused === null) throw new Error("fixture");
+  assert.equal(normalizeModelHeard(refused, "Play the song that won Eurovision this year.").action, "track");
+  const mff = parseHeard(heardJson({ action: "track", artist: "MFF-podden", when: "latest" }));
+  if (mff === null) throw new Error("fixture");
+  const fixedMff = normalizeModelHeard(mff, "Play the latest episode with MFF-podden");
+  assert.equal(fixedMff.action, "podcast");
+  assert.equal(fixedMff.show, "MFF-podden");
   const podcast = parseHeard(heardJson({ action: "album", show: "Sommar i P1" }));
   if (podcast === null) throw new Error("fixture");
   assert.equal(normalizeModelHeard(podcast, "Play the podcast Sommar i P1").action, "podcast");
+  const fallAny = parseHeard(heardJson({ action: "album", title: "The Fall", when: "latest" }));
+  if (fallAny === null) throw new Error("fixture");
+  const fixedFall = normalizeModelHeard(fallAny, "Play a The Fall album");
+  assert.equal(fixedFall.when, "any");
+  assert.equal(fixedFall.artist, "The Fall");
+  assert.equal(fixedFall.title, "");
 });
 
 test("a live or misspelled title does not confirm the album", () => {
@@ -784,7 +796,7 @@ test("the first album is the earliest release, even when a later album is plain"
       ],
     });
   }, { playback: { spotifyApp: ready() }, lookupHost: publicHost });
-  assert.equal(queries[0], '"Illmatic" "Nas" album spotify');
+  assert.equal(queries[0], '"Nas" album spotify');
   assert.equal(heard.startedUrl, debut);
   assert.equal(heard.text, "Playing Illmatic by Nas.");
   assert.equal(heard.startedUrl === later, false);

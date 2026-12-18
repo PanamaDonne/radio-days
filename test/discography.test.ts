@@ -150,16 +150,17 @@ test("the first album is the catalog debut, not the later album in the Spotify h
     if (!url.includes("/search")) throw new Error("opened");
     const query = parsed.searchParams.get("q") ?? "";
     queries.push(query);
-    if (query === '"The Kick Inside" "Kate Bush" album spotify') {
+    if (query === '"Kate Bush" album spotify') {
       return Response.json({
-        results: [{ title: "The Kick Inside - Album by Kate Bush", content: "Released in 1978.", url: KICK }],
+        results: [
+          { title: "The Kick Inside - Album by Kate Bush", content: "Released in 1978.", url: KICK },
+          { title: "Hounds of Love - Album by Kate Bush", content: "Released in 1985.", url: HOUNDS },
+        ],
       });
     }
-    return Response.json({
-      results: [{ title: "Hounds of Love - Album by Kate Bush", content: "Released in 1985.", url: HOUNDS }],
-    });
+    return Response.json({ results: [] });
   }, { playback: { spotifyApp: ready() }, lookupHost: publicHost });
-  assert.deepEqual(queries, ['"The Kick Inside" "Kate Bush" album spotify']);
+  assert.deepEqual(queries, ['"Kate Bush" album spotify']);
   assert.equal(heard.startedUrl, KICK);
   assert.equal(heard.text, "Playing The Kick Inside by Kate Bush.");
   assert.equal(heard.startedUrl === HOUNDS, false);
@@ -327,16 +328,17 @@ test("the latest album is the newest catalog studio album, not a later live albu
     if (!url.includes("/search")) throw new Error("opened");
     const query = parsed.searchParams.get("q") ?? "";
     queries.push(query);
-    if (query === '"Aerial" "Kate Bush" album spotify') {
+    if (query === '"Kate Bush" album spotify') {
       return Response.json({
-        results: [{ title: "Aerial - Album by Kate Bush", content: "Released in 2005.", url: AERIAL }],
+        results: [
+          { title: "Aerial - Album by Kate Bush", content: "Released in 2005.", url: AERIAL },
+          { title: "Hounds of Love - Album by Kate Bush", content: "Released in 1985.", url: HOUNDS },
+        ],
       });
     }
-    return Response.json({
-      results: [{ title: "Hounds of Love - Album by Kate Bush", content: "Released in 1985.", url: HOUNDS }],
-    });
+    return Response.json({ results: [] });
   }, { playback: { spotifyApp: ready() }, lookupHost: publicHost });
-  assert.deepEqual(queries, ['"Aerial" "Kate Bush" album spotify']);
+  assert.deepEqual(queries, ['"Kate Bush" album spotify']);
   assert.equal(heard.startedUrl, AERIAL);
   assert.equal(heard.text, "Playing Aerial by Kate Bush.");
   assert.equal(heard.startedUrl === HOUNDS, false);

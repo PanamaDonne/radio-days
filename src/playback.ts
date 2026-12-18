@@ -283,7 +283,7 @@ async function playSpotify(context: PlaybackContext): Promise<PlaybackOutcome> {
       if (next !== null) return startSpotify(app, next, secrets);
     }
   }
-  if (ask.kind !== "track" && ask.title.length > 0 && ask.artist.length > 0) {
+  if (ask.kind !== "track" && ask.title.length > 0) {
     const titleQuery = spotifyIdQuery(ask.kind, ask.title, "");
     const blockedTitle = blockedCatalogQuery(titleQuery, secrets);
     if (blockedTitle !== null) return blockedTitle;
@@ -565,8 +565,26 @@ async function playAlbumFromCatalog(
   if (heard.when === "first" || heard.when === "latest") {
     const pool = decade === null ? studio : studio.filter((album) => inDecade(album, decade));
     const picked = pickStudioAlbum(pool, heard.when);
-    if (picked === null) return { ok: false, text: EN.spotifyNotFound };
-    return playNamedAlbum(context, app, picked.title, discography.artist, secrets);
+    if (picked === null) return null;
+    const queryText = spotifyIdQuery("album", "", discography.artist);
+    const blocked = blockedCatalogQuery(queryText, secrets);
+    if (blocked === null) {
+      const found = await context.session.search(queryText);
+      if (found.ok) {
+        const byTitle = chooseSpotifyLink(
+          found.hits,
+          namedAsk("album", picked.title, discography.artist),
+          context.utterance,
+        );
+        if (byTitle !== null) {
+          const started = await startSpotify(app, byTitle, secrets);
+          if (started.ok) return started;
+        }
+      }
+    }
+    const named = await playNamedAlbum(context, app, picked.title, discography.artist, secrets);
+    if (!named.ok) return null;
+    return named;
   }
   const title = heard.when === "any" ? "" : askTitle(heard.title);
   if (title.length > 0) {
