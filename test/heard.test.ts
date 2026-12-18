@@ -108,8 +108,11 @@ test("structured output is accepted only when every field is a string", () => {
   assert.equal(parseHeard("```json\n" + JSON.stringify(heard) + "\n```")?.action, "album");
   assert.equal(parseHeard("{"), null);
   assert.equal(parseHeard(JSON.stringify({ ...heard, extra: "no" })), null);
-  assert.equal(parseHeard(JSON.stringify({ action: "album" })), null);
-  assert.equal(parseHeard(JSON.stringify({ action: "album", title: "Grace" })), null);
+  assert.equal(parseHeard(JSON.stringify({ action: "album" }))?.title, "");
+  assert.equal(
+    parseHeard(JSON.stringify({ action: "album", artist: "Kate Bush", when: "first" }))?.artist,
+    "Kate Bush",
+  );
   assert.equal(parseHeard(JSON.stringify({ action: "album", title: 4 })), null);
   assert.equal(parseHeard(JSON.stringify({ title: "Grace" })), null);
 });

@@ -38,17 +38,23 @@ export function musicBrainzArtistUrl(artist: string): string | null {
 
 export function readCatalogArtist(body: unknown, artist: string): { id: string; name: string } | null {
   if (!isCatalogRecord(body) || !Array.isArray(body.artists)) return null;
-  const wanted = foldText(artist);
   let best: { id: string; name: string; score: number } | null = null;
   for (const row of body.artists) {
     if (!isCatalogRecord(row) || typeof row.name !== "string" || typeof row.id !== "string") continue;
     const id = catalogArtistId(row.id);
     if (id === null || typeof row.score !== "number" || row.score < MIN_ARTIST_SCORE) continue;
-    if (foldText(row.name) !== wanted) continue;
+    if (!sameCatalogArtist(artist, row.name)) continue;
     if (best === null || row.score > best.score) best = { id, name: row.name, score: row.score };
   }
   if (best === null) return null;
   return { id: best.id, name: best.name };
+}
+
+// Dots and hyphens are not part of the artist. The remaining letters must match.
+function sameCatalogArtist(asked: string, named: string): boolean {
+  const left = foldText(asked).replaceAll(".", "").replaceAll("-", "");
+  const right = foldText(named).replaceAll(".", "").replaceAll("-", "");
+  return left.length > 0 && left === right;
 }
 
 export function readCatalogAlbums(body: unknown, secrets: readonly string[]): { albums: CatalogAlbum[]; total: number; page: number } | null {
@@ -107,7 +113,7 @@ export async function lookupDiscography(
   const match = readCatalogArtist(artistBody.body, name);
   if (match === null) return "unavailable";
   const catalogArtist = safeCatalogName(match.name, secrets);
-  if (catalogArtist.length === 0 || foldText(catalogArtist) !== foldText(name)) return "unavailable";
+  if (catalogArtist.length === 0 || !sameCatalogArtist(name, catalogArtist)) return "unavailable";
   const albums: CatalogAlbum[] = [];
   let offset = 0;
   for (let pageIndex = 0; pageIndex < MAX_CATALOG_PAGES; pageIndex += 1) {

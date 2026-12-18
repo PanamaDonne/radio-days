@@ -594,6 +594,22 @@ test("an artist id that is not a UUID is not used", async () => {
   assert.equal(readCatalogArtist({ artists: [{ id: "not-a-uuid", name: "Nirvana", score: 100 }] }, "Nirvana"), null);
 });
 
+test("REM matches the catalog artist R.E.M. and a different name does not", async () => {
+  const id = "33333333-3333-4333-8333-333333333333";
+  assert.deepEqual(readCatalogArtist({ artists: [{ id, name: "R.E.M.", score: 100 }] }, "REM"), { id, name: "R.E.M." });
+  assert.deepEqual(readCatalogArtist({ artists: [{ id, name: "a-ha", score: 100 }] }, "aha"), { id, name: "a-ha" });
+  assert.equal(readCatalogArtist({ artists: [{ id, name: "R.E.M.", score: 94 }] }, "REM"), null);
+  assert.equal(readCatalogArtist({ artists: [{ id, name: "Viking", score: 100 }] }, "REM"), null);
+  const found = await lookupDiscography("REM", async (url) => {
+    const parsed = new URL(url);
+    if (parsed.pathname === "/ws/2/artist") {
+      return Response.json({ artists: [{ id, name: "R.E.M.", score: 100 }] });
+    }
+    return Response.json({ "release-group-count": 1, "release-groups": [release("Murmur", "1983-04-12", [])] });
+  }, publicHost, []);
+  assert.equal(found !== null && found !== "unavailable" && found.artist, "R.E.M.");
+});
+
 test("fuzzy catalog matching does not accept a different title", () => {
   const hounds: CatalogAlbum = { title: "Hounds of Love", released: "1985-07-30", studio: true };
   assert.equal(matchCatalogTitle([hounds], "Sounds of Love"), null);

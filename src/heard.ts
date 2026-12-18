@@ -74,6 +74,10 @@ export const HEARD_PROMPT = [
   "when first means the artist's earliest album.",
   "A song by an artist, with no song name, is a track and the title stays empty.",
   "An album by an artist, with no album name, is an album and the title stays empty.",
+  "A performer's name alone, such as Play Radiohead, is an album by that artist, when is any, and the title stays empty.",
+  "A performer's name alone is not a station.",
+  "The name after with is the artist, the same way the name after by is the artist.",
+  "Play the latest album with default means the artist is default.",
   "when best with an album means the top album on the Best Ever Albums chart.",
   "when best with a track means the top track on that same chart, and the title stays empty.",
   "The words latest, lastest, newest, new, first, best, song, and album are not titles.",
@@ -121,7 +125,10 @@ export function parseHeard(text: string): Heard | null {
   if (Object.keys(record).some((key) => !known.has(key))) return null;
   const fields: Record<string, string> = {};
   for (const key of HEARD_KEYS) {
-    if (!Object.hasOwn(record, key)) return null;
+    if (!Object.hasOwn(record, key)) {
+      fields[key] = "";
+      continue;
+    }
     const field = record[key];
     if (typeof field !== "string" || [...field].length > FIELD_LIMIT) return null;
     fields[key] = field.trim();
