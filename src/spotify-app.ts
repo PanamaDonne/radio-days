@@ -242,7 +242,10 @@ function isPlaying(result: SpotifyCommandResult, secrets: readonly string[]): bo
 
 function playerStateReady(state: string, target: SpotifyTarget): boolean {
   if (state === "playing") return true;
-  return state === "paused" && (target.uri.includes(":episode:") || target.uri.includes(":show:"));
+  if (target.uri.includes(":episode:") || target.uri.includes(":show:")) {
+    return state === "paused" || state === "stopped";
+  }
+  return false;
 }
 
 function confirmedSubject(

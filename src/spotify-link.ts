@@ -369,7 +369,9 @@ export function chooseLatestAlbum(
   utterance: string,
   edition: ReadonlySet<string> = new Set(),
 ): SpotifyChoice | null {
-  const rows = artistAlbums(hits, artist, utterance, edition);
+  const rows = artistAlbums(hits, artist, utterance, edition).filter(
+    (row) => row.year > 0 && !compilationAlbumTitle(row.choice.title),
+  );
   rows.sort((left, right) => left.penalty - right.penalty || right.year - left.year || left.index - right.index);
   return rows[0]?.choice ?? null;
 }
@@ -671,6 +673,12 @@ function spokenLinks(utterance: string): Set<string> {
     if (raw !== undefined) keys.add(raw.toLowerCase());
   }
   return keys;
+}
+
+function compilationAlbumTitle(title: string): boolean {
+  return /\b(?:anthology|box|compilation|cover|covers|deluxe|expanded|karaoke|legacy|live|remix|remixes|tribute)\b/i.test(
+    plainText(title),
+  );
 }
 
 const SPECIAL_EDITION = new Set([

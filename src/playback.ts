@@ -867,44 +867,48 @@ async function pauseSpotify(app: SpotifyApp): Promise<void> {
 }
 
 async function playWebRadio(context: PlaybackContext): Promise<PlaybackOutcome> {
-  if (!musicNetworkAllows("web-radio")) return { ok: false, text: EN.stationFailed };
-  const secrets = [...secretValues(context.env), ...context.protectedText];
-  if (textContainsSecret(context.utterance, secrets)) return { ok: false, text: EN.failed };
-  const app = context.spotifyApp ?? localSpotifyApp(context.env);
-  const signal = AbortSignal.timeout(STATION_DEADLINE_MS);
-  const taste = tasteRequest(context.heard);
-  if (context.taste !== undefined && context.taste !== null && taste !== null) {
-    const picked = await playStoredStation({
-      profile: context.taste,
+  try {
+    if (!musicNetworkAllows("web-radio")) return { ok: false, text: EN.stationFailed };
+    const secrets = [...secretValues(context.env), ...context.protectedText];
+    if (textContainsSecret(context.utterance, secrets)) return { ok: false, text: EN.failed };
+    const app = context.spotifyApp ?? localSpotifyApp(context.env);
+    const signal = AbortSignal.timeout(STATION_DEADLINE_MS);
+    const taste = tasteRequest(context.heard);
+    if (context.taste !== undefined && context.taste !== null && taste !== null) {
+      const picked = await playStoredStation({
+        profile: context.taste,
+        session: context.session,
+        log: context.musicLog ?? null,
+        secrets,
+        fetchImpl: context.fetchImpl,
+        lookupHost: context.lookupHost,
+        hint: taste.hint,
+        signal,
+      });
+      if (picked.ok) {
+        await pauseSpotify(app);
+        return { ok: true, text: picked.text, subject: picked.subject, stationUrl: picked.stationUrl };
+      }
+      if (!picked.fallThrough) return { ok: false, text: picked.text };
+    }
+    const station = await answerStation({
+      utterance: context.utterance,
+      protectedText: context.protectedText,
       session: context.session,
-      log: context.musicLog ?? null,
-      secrets,
+      usedTokens: context.usedTokens,
       fetchImpl: context.fetchImpl,
       lookupHost: context.lookupHost,
-      hint: taste.hint,
+      secrets,
       signal,
+      query: stationPlayQuery(context.heard, context.utterance),
+      obey: context.heard.action === "hold",
     });
-    if (picked.ok) {
-      await pauseSpotify(app);
-      return { ok: true, text: picked.text, subject: picked.subject, stationUrl: picked.stationUrl };
-    }
-    if (!picked.fallThrough) return { ok: false, text: picked.text };
+    if (station.stationUrl === undefined || station.subject === undefined) return { ok: false, text: station.text };
+    await pauseSpotify(app);
+    return { ok: true, text: station.text, subject: station.subject, stationUrl: station.stationUrl };
+  } catch {
+    return { ok: false, text: EN.stationFailed };
   }
-  const station = await answerStation({
-    utterance: context.utterance,
-    protectedText: context.protectedText,
-    session: context.session,
-    usedTokens: context.usedTokens,
-    fetchImpl: context.fetchImpl,
-    lookupHost: context.lookupHost,
-    secrets,
-    signal,
-    query: stationPlayQuery(context.heard, context.utterance),
-    obey: context.heard.action === "hold",
-  });
-  if (station.stationUrl === undefined || station.subject === undefined) return { ok: false, text: station.text };
-  await pauseSpotify(app);
-  return { ok: true, text: station.text, subject: station.subject, stationUrl: station.stationUrl };
 }
 
 function stationPlayQuery(heard: Heard, utterance: string): string {

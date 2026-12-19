@@ -23,6 +23,7 @@ import {
 import {
   chooseEpisode,
   chooseFirstAlbum,
+  chooseLatestAlbum,
   chooseSpotifyLink,
   datedAlbumTitles,
   musicPathForUrl,
@@ -813,6 +814,17 @@ test("AppleScript receives only the Spotify URI and the child env has no secrets
   assert.equal(seen.length, 2);
 });
 
+test("the latest album skips live and compilation titles", () => {
+  const live = `https://open.spotify.com/album/${"l".repeat(22)}`;
+  const studio = `https://open.spotify.com/album/${"s".repeat(22)}`;
+  const hits: SearchHit[] = [
+    { title: "The Remainderer (Live) - Album by The Fall", content: "Released in 2024.", url: live },
+    { title: "New Facts Emerge - Album by The Fall", content: "Released in 2017.", url: studio },
+  ];
+  const picked = chooseLatestAlbum(hits, "The Fall", "Play the latest album by The Fall", new Set());
+  assert.equal(picked?.url, studio);
+});
+
 test("the first album is the earliest dated studio album in the search", () => {
   const illmatic = "https://open.spotify.com/album/3kEtdS2pH6hKcMU9Wioob1";
   const itWasWritten = "https://open.spotify.com/album/5ycrOgCIl5vnGvccMTk0Nk";
@@ -896,6 +908,25 @@ test("an episode counts when Spotify names the episode title but the show was re
     artist: "MFF-podden",
   });
   assert.equal(played?.subject.artist, "MFF-podden");
+  assert.equal(played?.subject.title, "Derbydagen");
+});
+
+test("a finished episode still counts when Spotify is stopped on that episode", async () => {
+  const episode = "8".repeat(22);
+  const spawnImpl: SpotifySpawn = async (_command, args) => {
+    if (args.join("\n").includes("to pause")) return { code: 0, stdout: "" };
+    if (args.includes("on run argv")) return { code: 0, stdout: "" };
+    return {
+      code: 0,
+      stdout: `stopped\u001fDerbydagen\u001fMFF-podden\u001fMFF-podden\u001fspotify:episode:${episode}`,
+    };
+  };
+  const app = localSpotifyApp({ PATH: "/usr/bin" }, spawnImpl);
+  const played = await app.play?.({
+    uri: `spotify:episode:${episode}`,
+    title: "Derbydagen",
+    artist: "MFF-podden",
+  });
   assert.equal(played?.subject.title, "Derbydagen");
 });
 

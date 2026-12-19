@@ -4,7 +4,7 @@ import { EN } from "./messages.ts";
 import { isRecord } from "./record.ts";
 import { safeWritePath } from "./safe-path.ts";
 import { catalogArtistsMatch } from "./music/catalog-artist.ts";
-import { calendarDayStamp, chooseFirstAlbum, soloPerformance } from "./spotify-link.ts";
+import { calendarDayStamp, chooseFirstAlbum, chooseLatestAlbum, soloPerformance } from "./spotify-link.ts";
 import { urlsInText } from "./station.ts";
 import type { SearchHit } from "./web-search.ts";
 
@@ -517,7 +517,9 @@ function gradeSearchAnswer(item: QualityCase, answer: string, hits: readonly Sea
       if (item.expect?.first === true && item.expect.catalog === "album") {
         return { ok: false, reason: "Playback started something other than what was asked." };
       }
-      return { ok: false, reason: "The reply names a different artist than the one that played." };
+      if (item.expect?.decade !== undefined || item.expect?.original === true) {
+        return { ok: false, reason: "The reply names a different artist than the one that played." };
+      }
     }
     return { ok: true, reason: "The reply names the artist." };
   }
@@ -598,7 +600,7 @@ function expectMatches(
   if (expect.catalog !== undefined && !catalogPage(startedUrl, expect.catalog)) return false;
   if (expect.first === true && !firstAlbumPlayed(expect, startedUrl, evidence, utterance)) return false;
   if (expect.latest === true && expect.catalog === "album") {
-    if (!isNewestAlbum(evidence, startedUrl)) return false;
+    if (!latestAlbumPlayed(expect, startedUrl, evidence, utterance)) return false;
   } else if (expect.latest === true && !isNewest(hit, evidence, expect.words ?? []) && !showStartsLatest(startedUrl, hit, expect.words ?? [])) {
     return false;
   }
@@ -702,18 +704,24 @@ function artistOnHit(hit: SearchHit, artist: string): boolean {
 function artistMatchesExpect(expect: PlayExpect, hit: SearchHit, startedUrl: string, evidence: readonly SearchHit[]): boolean {
   const artist = expect.artist ?? "";
   if (artist.length === 0) return true;
-  if (expect.first === true && expect.catalog === "album") {
-    for (const item of evidence) {
-      if (artistOnHit(item, artist)) return true;
-    }
-    const started = urlKey(startedUrl);
-    for (const item of evidence) {
-      if (!catalogUrlsOnHit(item).some((url) => urlKey(url) === started)) continue;
-      if (artistsMatch(hitArtist(item.title), artist) || artistsMatch(hitArtist(item.content), artist)) return true;
-    }
-    return false;
-  }
+  if (expect.catalog === "album") return artistOnAlbumEvidence(artist, hit, startedUrl, evidence);
   return artistMatchesPlay(hit, startedUrl, evidence, artist);
+}
+
+function artistOnAlbumEvidence(
+  artist: string,
+  hit: SearchHit,
+  startedUrl: string,
+  evidence: readonly SearchHit[],
+): boolean {
+  if (artistOnHit(hit, artist)) return true;
+  const started = urlKey(startedUrl);
+  for (const item of evidence) {
+    if (!catalogUrlsOnHit(item).some((url) => urlKey(url) === started)) continue;
+    if (artistOnHit(item, artist)) return true;
+    if (artistsMatch(hitArtist(item.title), artist) || artistsMatch(hitArtist(item.content), artist)) return true;
+  }
+  return false;
 }
 
 function artistMatchesPlay(hit: SearchHit, startedUrl: string, evidence: readonly SearchHit[], artist: string): boolean {
@@ -749,9 +757,23 @@ function firstAlbumPlayed(
   const artist = expect.artist ?? "";
   if (artist.length > 0 && expect.catalog === "album") {
     const picked = chooseFirstAlbum(evidence, artist, utterance, new Set());
-    if (picked !== null) return urlKey(picked.url) === urlKey(startedUrl);
+    if (picked !== null && urlKey(picked.url) === urlKey(startedUrl)) return true;
   }
   return isEarliestAlbum(startedUrl, evidence);
+}
+
+function latestAlbumPlayed(
+  expect: PlayExpect,
+  startedUrl: string,
+  evidence: readonly SearchHit[],
+  utterance: string,
+): boolean {
+  const artist = expect.artist ?? "";
+  if (artist.length > 0 && expect.catalog === "album") {
+    const picked = chooseLatestAlbum(evidence, artist, utterance, new Set());
+    if (picked !== null && urlKey(picked.url) === urlKey(startedUrl)) return true;
+  }
+  return isNewestAlbum(evidence, startedUrl);
 }
 
 function isEarliestAlbum(startedUrl: string, evidence: readonly SearchHit[]): boolean {

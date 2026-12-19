@@ -539,6 +539,27 @@ test("a song, an album, the first album, the latest album, and the latest episod
     fall,
   );
   assert.equal(olderAlbum.playbackCorrect, false);
+  const room = "https://open.spotify.com/album/6HnBs0pg8gVpjnqtaN64hZ";
+  const artistPage = `https://open.spotify.com/intl-id/artist/${"x".repeat(22)}`;
+  const fallSpotify = [
+    hit("The Fall | Spotify", "Room to Live 1982 • Album", artistPage),
+    hit("Room to Live - Album by The Fall", "Released in 1982.", room),
+    hit("New Facts Emerge - Album by The Fall", "Released in 2017.", studio),
+  ];
+  const fallRoom = gradeQualityCase(
+    qualityCase("latest-album-by"),
+    trace({ answer: "Playing Room to Live by The Fall.", startedUrl: room, searchHits: fallSpotify }),
+    fallSpotify,
+  );
+  assert.equal(fallRoom.answerCorrect, true, fallRoom.note);
+  assert.equal(fallRoom.playbackCorrect, false, fallRoom.note);
+  const fallNewest = gradeQualityCase(
+    qualityCase("latest-album-by"),
+    trace({ answer: "Playing New Facts Emerge by The Fall.", startedUrl: studio, searchHits: fallSpotify }),
+    fallSpotify,
+  );
+  assert.equal(fallNewest.answerCorrect, true, fallNewest.note);
+  assert.equal(fallNewest.playbackCorrect, true, fallNewest.note);
   const liveAlbum = gradeQualityCase(
     qualityCase("latest-album-by"),
     trace({ answer: "Playing The Remainderer by The Fall.", startedUrl: live, searchHits: fall }),
