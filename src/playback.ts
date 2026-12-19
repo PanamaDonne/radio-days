@@ -2,6 +2,7 @@ import { lookupAlbumForSong, lookupDiscography, matchCatalogTitle, pickStudioAlb
 import { askTitle, bareTitle, decadeBounds, type Heard } from "./heard.ts";
 import { EN } from "./messages.ts";
 import { noteRequestedPlay, type MusicLog, type MusicSubject } from "./music/log.ts";
+import { catalogArtistsMatch } from "./music/catalog-artist.ts";
 import { isHostileText, isInstructionText, textContainsSecret } from "./music/plain-text.ts";
 import { playStoredStation } from "./music/stations.ts";
 import type { TasteProfile } from "./music/taste.ts";
@@ -12,7 +13,8 @@ import {
   bestEverPage,
   chartSiteSearch,
   datedAlbumTitles,
-  chooseEpisode,
+  chooseCatalogHit,
+  episodeChoices,
   chooseFirstAlbum,
   chooseLatestAlbum,
   chooseNamedTrack,
@@ -255,7 +257,20 @@ async function playSpotify(context: PlaybackContext): Promise<PlaybackOutcome> {
     if (blockedSong !== null) return blockedSong;
     choice = await searchCatalog(context, songQuery, ask, secrets);
   }
-  if (choice !== null) return startSpotify(app, choice, secrets);
+  if (choice !== null) {
+    const started = await startSpotify(app, choice, secrets);
+    if (started.ok) return started;
+    if (ask.kind === "track" && ask.title.length === 0 && ask.artist.length > 0) {
+      const skip = choice.uri.toLowerCase();
+      for (const hit of found.hits) {
+        const alt = chooseCatalogHit([hit], "track", context.utterance);
+        if (alt === null || alt.uri.toLowerCase() === skip || !catalogArtistsMatch(ask.artist, alt.artist)) continue;
+        const retry = await startSpotify(app, alt, secrets);
+        if (retry.ok) return retry;
+      }
+    }
+    return started;
+  }
   if (
     choice === null &&
     heard.action === "track" &&
@@ -526,14 +541,20 @@ async function playCatalogEpisode(
     if (searchFailed !== null) return { ok: false, text: searchFailureText(searchFailed) };
     return { ok: false, text: EN.webSearchEmpty };
   }
-  const episode = chooseEpisode(hits, show, context.utterance, {
-    latest: context.heard.when === "latest",
-    trailer: context.heard.edition === "trailer",
-  });
-  if (episode !== null) return startNamedShow(app, episode, show, secrets);
+  const pref = { latest: context.heard.when === "latest", trailer: context.heard.edition === "trailer" };
+  let last: PlaybackOutcome = { ok: false, text: EN.spotifyNotFound };
+  for (const episode of episodeChoices(hits, show, context.utterance, pref)) {
+    const started = await startNamedShow(app, episode, show, secrets);
+    if (started.ok) return started;
+    last = started;
+  }
   const choice = chooseShow(hits, show, context.utterance);
-  if (choice === null) return { ok: false, text: EN.spotifyNotFound };
-  return startNamedShow(app, choice, show, secrets);
+  if (choice !== null) {
+    const started = await startNamedShow(app, choice, show, secrets);
+    if (started.ok) return started;
+    last = started;
+  }
+  return last;
 }
 
 async function startNamedShow(

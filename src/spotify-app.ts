@@ -166,11 +166,12 @@ async function confirmedAfterPlay(
   secrets: readonly string[],
 ): Promise<{ title: string; artist: string } | null> {
   const statusLaunch = spotifyStatusCommand();
-  for (let attempt = 0; attempt < CONFIRM_TRIES; attempt += 1) {
+  const tries = target.uri.includes(":episode:") || target.uri.includes(":show:") ? CONFIRM_TRIES + 6 : CONFIRM_TRIES;
+  for (let attempt = 0; attempt < tries; attempt += 1) {
     const status = await spawnImpl(statusLaunch.command, statusLaunch.args, env);
     const names = confirmedSubject(target, status, secrets);
     if (names !== null) return names;
-    if (attempt + 1 < CONFIRM_TRIES) await delay(CONFIRM_GAP_MS);
+    if (attempt + 1 < tries) await delay(CONFIRM_GAP_MS);
   }
   return null;
 }

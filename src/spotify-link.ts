@@ -402,27 +402,40 @@ function artistAlbums(
   return rows;
 }
 
+export function episodeChoices(
+  hits: readonly SearchHit[],
+  show: string,
+  utterance: string,
+  preference: { latest: boolean; trailer: boolean } = { latest: false, trailer: false },
+): SpotifyChoice[] {
+  const wantLatest = preference.latest;
+  const allowTrailer = preference.trailer;
+  const rows: { choice: SpotifyChoice; stamp: number; trailer: boolean; index: number }[] = [];
+  const seen = new Set<string>();
+  for (let index = 0; index < hits.length; index += 1) {
+    const hit = hits[index];
+    if (hit === undefined) continue;
+    const choice = catalogChoice(hit, "episode", utterance, show);
+    if (choice === null) continue;
+    const key = choice.uri.toLowerCase();
+    if (seen.has(key)) continue;
+    const blob = `${hit.title} ${hit.content} ${choice.title} ${choice.artist}`;
+    if (!showNameContains(show, choice.artist) && !showNameContains(show, blob)) continue;
+    seen.add(key);
+    rows.push({ choice, stamp: episodeStamp(blob), trailer: /\b(?:trailer|preview|bonus|clip)\b/i.test(blob), index });
+  }
+  const pool = allowTrailer ? rows : rows.filter((row) => !row.trailer);
+  pool.sort((left, right) => (wantLatest ? right.stamp - left.stamp : 0) || left.index - right.index);
+  return pool.map((row) => row.choice);
+}
+
 export function chooseEpisode(
   hits: readonly SearchHit[],
   show: string,
   utterance: string,
   preference: { latest: boolean; trailer: boolean } = { latest: false, trailer: false },
 ): SpotifyChoice | null {
-  const wantLatest = preference.latest;
-  const allowTrailer = preference.trailer;
-  const rows: { choice: SpotifyChoice; stamp: number; trailer: boolean; index: number }[] = [];
-  for (let index = 0; index < hits.length; index += 1) {
-    const hit = hits[index];
-    if (hit === undefined) continue;
-    const choice = catalogChoice(hit, "episode", utterance, show);
-    if (choice === null) continue;
-    const blob = `${hit.title} ${hit.content} ${choice.title} ${choice.artist}`;
-    if (!showNameContains(show, choice.artist) && !showNameContains(show, blob)) continue;
-    rows.push({ choice, stamp: episodeStamp(blob), trailer: /\b(?:trailer|preview|bonus|clip)\b/i.test(blob), index });
-  }
-  const pool = allowTrailer ? rows : rows.filter((row) => !row.trailer);
-  pool.sort((left, right) => (wantLatest ? right.stamp - left.stamp : 0) || left.index - right.index);
-  return pool[0]?.choice ?? null;
+  return episodeChoices(hits, show, utterance, preference)[0] ?? null;
 }
 
 export function chooseShow(hits: readonly SearchHit[], show: string, utterance: string): SpotifyChoice | null {

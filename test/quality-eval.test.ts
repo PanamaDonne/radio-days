@@ -463,6 +463,18 @@ test("a song, an album, the first album, the latest album, and the latest episod
   );
   assert.equal(firstPage.answerCorrect, true);
   assert.equal(firstPage.playbackCorrect, true);
+  const illmaticUrl = "https://open.spotify.com/album/3kEtdS2pH6hKcMU9Wioob1";
+  const sparseNas = [
+    hit("Illmatic - Album by Nas | Spotify", "Listen on Spotify.", illmaticUrl),
+    hit("Street's Disciple - Album by Nas | Spotify", "Released in 2004.", later),
+  ];
+  const sparseFirst = gradeQualityCase(
+    qualityCase("first-album"),
+    trace({ answer: "Playing Illmatic by Nas.", startedUrl: illmaticUrl, searchHits: sparseNas }),
+    sparseNas,
+  );
+  assert.equal(sparseFirst.answerCorrect, true);
+  assert.equal(sparseFirst.playbackCorrect, true);
   const firstLive = gradeQualityCase(
     qualityCase("first-album"),
     trace({ answer: "Playing Illmatic by Nas.", startedUrl: debutLive, searchHits: nasAlbums }),

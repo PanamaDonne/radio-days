@@ -4,7 +4,7 @@ import { EN } from "./messages.ts";
 import { isRecord } from "./record.ts";
 import { safeWritePath } from "./safe-path.ts";
 import { catalogArtistsMatch } from "./music/catalog-artist.ts";
-import { calendarDayStamp, soloPerformance } from "./spotify-link.ts";
+import { calendarDayStamp, chooseFirstAlbum, soloPerformance } from "./spotify-link.ts";
 import { urlsInText } from "./station.ts";
 import type { SearchHit } from "./web-search.ts";
 
@@ -554,7 +554,7 @@ function playedWhatWasAsked(item: QualityCase, trace: TurnTrace): boolean {
   if (trace.startedUrl === null) return false;
   const hit = sourceHit(trace);
   if (hit === null) return false;
-  return expectMatches(item, hit, trace.startedUrl, trace.searchHits);
+  return expectMatches(item, hit, trace.startedUrl, trace.searchHits, item.utterance);
 }
 
 // The stream's own hit, or the search page fetched immediately before that stream.
@@ -579,7 +579,13 @@ function sourceHit(trace: TurnTrace): SearchHit | null {
   return null;
 }
 
-function expectMatches(item: QualityCase, hit: SearchHit, startedUrl: string, evidence: readonly SearchHit[]): boolean {
+function expectMatches(
+  item: QualityCase,
+  hit: SearchHit,
+  startedUrl: string,
+  evidence: readonly SearchHit[],
+  utterance: string,
+): boolean {
   const expect = item.expect;
   if (expect === undefined) return false;
   if (expect.artist !== undefined && !artistMatchesPlay(hit, startedUrl, evidence, expect.artist)) return false;
@@ -587,9 +593,9 @@ function expectMatches(item: QualityCase, hit: SearchHit, startedUrl: string, ev
   if (expect.words !== undefined && !wordsMatchPlay(expect.words, hit, startedUrl, evidence)) return false;
   if (expect.decade !== undefined && !hitYearIn(hit, expect.decade, evidence)) return false;
   if (expect.catalog !== undefined && !catalogPage(startedUrl, expect.catalog)) return false;
-  if (expect.first === true && !isEarliestAlbum(hit, evidence, startedUrl)) return false;
+  if (expect.first === true && !firstAlbumPlayed(expect, startedUrl, evidence, utterance)) return false;
   if (expect.latest === true && expect.catalog === "album") {
-    if (!isNewestAlbum(hit, evidence, startedUrl)) return false;
+    if (!isNewestAlbum(evidence, startedUrl)) return false;
   } else if (expect.latest === true && !isNewest(hit, evidence, expect.words ?? []) && !showStartsLatest(startedUrl, hit, expect.words ?? [])) {
     return false;
   }
@@ -714,19 +720,42 @@ function albumYears(evidence: readonly SearchHit[]): { url: string; year: number
   return rows;
 }
 
-function isEarliestAlbum(hit: SearchHit, evidence: readonly SearchHit[], startedUrl: string): boolean {
-  const rows = albumYears(evidence).filter((row) => row.year > 0);
-  const played = urlKey(startedUrl);
-  if (!rows.some((row) => row.url === played)) return false;
-  let earliest = rows[0]?.year ?? 0;
-  for (const row of rows) if (row.year < earliest) earliest = row.year;
-  const atYear = rows.filter((row) => row.year === earliest);
-  const plain = atYear.filter((row) => row.plain);
-  const pool = plain.length > 0 ? plain : atYear;
-  return pool.some((row) => row.url === played);
+function firstAlbumPlayed(
+  expect: PlayExpect,
+  startedUrl: string,
+  evidence: readonly SearchHit[],
+  utterance: string,
+): boolean {
+  const artist = expect.artist ?? "";
+  if (artist.length > 0 && expect.catalog === "album") {
+    const picked = chooseFirstAlbum(evidence, artist, utterance, new Set());
+    if (picked !== null && urlKey(picked.url) === urlKey(startedUrl)) return true;
+  }
+  return isEarliestAlbum(startedUrl, evidence);
 }
 
-function isNewestAlbum(hit: SearchHit, evidence: readonly SearchHit[], startedUrl: string): boolean {
+function isEarliestAlbum(startedUrl: string, evidence: readonly SearchHit[]): boolean {
+  const allRows = albumYears(evidence);
+  const played = urlKey(startedUrl);
+  if (!allRows.some((row) => row.url === played)) return false;
+  const dated = allRows.filter((row) => row.year > 0);
+  if (dated.length === 0) return true;
+  const playedYear = allRows.find((row) => row.url === played)?.year ?? 0;
+  if (playedYear > 0) {
+    let earliest = dated[0]?.year ?? 0;
+    for (const row of dated) if (row.year < earliest) earliest = row.year;
+    const atYear = dated.filter((row) => row.year === earliest);
+    const plain = atYear.filter((row) => row.plain);
+    const pool = plain.length > 0 ? plain : atYear;
+    return pool.some((row) => row.url === played);
+  }
+  const plainDated = dated.filter((row) => row.plain);
+  if (plainDated.length === 0) return true;
+  const minPlain = Math.min(...plainDated.map((row) => row.year));
+  return !plainDated.some((row) => row.year < minPlain);
+}
+
+function isNewestAlbum(evidence: readonly SearchHit[], startedUrl: string): boolean {
   const rows = albumYears(evidence).filter((row) => row.year > 0);
   const played = urlKey(startedUrl);
   const plain = rows.filter((row) => row.plain);
