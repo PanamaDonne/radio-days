@@ -20,7 +20,22 @@ import {
   type SpotifySpawn,
   type SpotifyTarget,
 } from "../src/spotify-app.ts";
-import { chooseEpisode, chooseSpotifyLink, datedAlbumTitles, musicPathForUrl, readRankedAlbums, readRankedTracks, readWinningSong, spokenAlbum, spotifyCatalog, spotifyIdQuery, type CatalogAsk } from "../src/spotify-link.ts";
+import {
+  chooseEpisode,
+  chooseFirstAlbum,
+  chooseLatestAlbum,
+  chooseSpotifyLink,
+  datedAlbumTitles,
+  musicPathForUrl,
+  readRankedAlbums,
+  readRankedTracks,
+  readWinningSong,
+  showNameContains,
+  spokenAlbum,
+  spotifyCatalog,
+  spotifyIdQuery,
+  type CatalogAsk,
+} from "../src/spotify-link.ts";
 import type { SearchHit } from "../src/web-search.ts";
 
 const config = resolveConfig("default");
@@ -141,6 +156,36 @@ test("a discography line names the album from the asked decade", () => {
     { start: 1980, end: 1989 },
   );
   assert.deepEqual(titles, ["The Frenz Experiment", "This Nation's Saving Grace"]);
+});
+
+test("a possessive Spotify show title matches the requested show for playback confirm", () => {
+  assert.equal(showNameContains("Alex & Sigge", "Alex & Sigges podcast"), true);
+  assert.equal(showNameContains("MFF-podden", "MFF Podden"), true);
+  assert.equal(showNameContains("Alex & Sigge", "Alex & Siggers podcast"), false);
+  assert.equal(showNameContains("Alex & Sigge", "Sommar i P1"), false);
+});
+
+test("a direct episode search hit still plays when the title is not parseable", () => {
+  const episode = `https://open.spotify.com/episode/${"6".repeat(22)}`;
+  const chosen = chooseEpisode(
+    [{ title: "Listen on Spotify", content: "MFF-podden episode.", url: episode }],
+    "MFF-podden",
+    "Play the latest MFF-podden episode",
+    { latest: true, trailer: false },
+  );
+  assert.equal(chosen?.url, episode);
+});
+
+test("a Spotify episode page with only the show title still picks the episode link", () => {
+  const episode = `https://open.spotify.com/episode/${"6".repeat(22)}`;
+  const chosen = chooseEpisode(
+    [{ title: "MFF-podden | Spotify", content: "MFF-podden. 19 December 2026.", url: episode }],
+    "MFF-podden",
+    "Play the latest MFF-podden episode",
+    { latest: true, trailer: false },
+  );
+  assert.equal(chosen?.url, episode);
+  assert.equal(chosen?.artist, "MFF-podden");
 });
 
 test("an episode mention in another show's text is not that show", () => {
@@ -777,6 +822,28 @@ test("AppleScript receives only the Spotify URI and the child env has no secrets
   assert.equal(seen.length, 2);
 });
 
+test("the latest album skips live and compilation titles", () => {
+  const live = `https://open.spotify.com/album/${"l".repeat(22)}`;
+  const studio = `https://open.spotify.com/album/${"s".repeat(22)}`;
+  const hits: SearchHit[] = [
+    { title: "The Remainderer (Live) - Album by The Fall", content: "Released in 2024.", url: live },
+    { title: "New Facts Emerge - Album by The Fall", content: "Released in 2017.", url: studio },
+  ];
+  const picked = chooseLatestAlbum(hits, "The Fall", "Play the latest album by The Fall", new Set());
+  assert.equal(picked?.url, studio);
+});
+
+test("the first album is the earliest dated studio album in the search", () => {
+  const illmatic = "https://open.spotify.com/album/3kEtdS2pH6hKcMU9Wioob1";
+  const itWasWritten = "https://open.spotify.com/album/5ycrOgCIl5vnGvccMTk0Nk";
+  const hits: SearchHit[] = [
+    { title: "It Was Written (clean version) - Album by Nas", content: "Released in 1996.", url: itWasWritten },
+    { title: "Illmatic - Album by Nas", content: "Released in 1994.", url: illmatic },
+  ];
+  const picked = chooseFirstAlbum(hits, "Nas", "Play the first album by Nas", new Set());
+  assert.equal(picked?.url, illmatic);
+});
+
 test("a compilation title confirms the album Spotify is playing", async () => {
   const seen: string[] = [];
   const spawnImpl: SpotifySpawn = async (_command, args) => {
@@ -790,6 +857,17 @@ test("a compilation title confirms the album Spotify is playing", async () => {
   assert.equal(played?.subject.title, "Illmatic");
   assert.equal(played?.subject.artist, "Nas");
   assert.equal(seen.some((args) => args.includes("to pause")), false);
+});
+
+test("a song-by request confirms when only the artist was asked for", async () => {
+  const spawnImpl: SpotifySpawn = async (_command, args) => {
+    if (args.includes("on run argv")) return { code: 0, stdout: "" };
+    return { code: 0, stdout: `playing\u001fN.Y. State of Mind\u001fIllmatic\u001fNas\u001fspotify:track:${TRACK}` };
+  };
+  const app = localSpotifyApp({ PATH: "/usr/bin" }, spawnImpl);
+  const played = await app.play?.({ uri: `spotify:track:${TRACK}`, title: "", artist: "Nas" });
+  assert.equal(played?.subject.title, "N.Y. State of Mind");
+  assert.equal(played?.subject.artist, "Nas");
 });
 
 test("a reissue title matches the album Spotify is playing", async () => {
@@ -819,6 +897,65 @@ test("a slow Spotify status still counts once the requested album is playing", a
   assert.equal(played?.subject.title, "Innervisions");
   assert.equal(played?.subject.artist, "Stevie Wonder");
   assert.equal(seen.some((args) => args.includes("to pause")), false);
+});
+
+test("an episode counts when Spotify names the episode title but the show was requested", async () => {
+  const episode = "6".repeat(22);
+  const spawnImpl: SpotifySpawn = async (_command, args) => {
+    if (args.join("\n").includes("to pause")) return { code: 0, stdout: "" };
+    if (args.includes("on run argv")) return { code: 0, stdout: "" };
+    return {
+      code: 0,
+      stdout: `playing\u001fDerbydagen\u001fMFF-podden\u001fMFF-podden\u001fspotify:episode:${episode}`,
+    };
+  };
+  const app = localSpotifyApp({ PATH: "/usr/bin" }, spawnImpl);
+  const played = await app.play?.({
+    uri: `spotify:episode:${episode}`,
+    title: "MFF-podden",
+    artist: "MFF-podden",
+  });
+  assert.equal(played?.subject.artist, "MFF-podden");
+  assert.equal(played?.subject.title, "Derbydagen");
+});
+
+test("a finished episode still counts when Spotify is stopped on that episode", async () => {
+  const episode = "8".repeat(22);
+  const spawnImpl: SpotifySpawn = async (_command, args) => {
+    if (args.join("\n").includes("to pause")) return { code: 0, stdout: "" };
+    if (args.includes("on run argv")) return { code: 0, stdout: "" };
+    return {
+      code: 0,
+      stdout: `stopped\u001fDerbydagen\u001fMFF-podden\u001fMFF-podden\u001fspotify:episode:${episode}`,
+    };
+  };
+  const app = localSpotifyApp({ PATH: "/usr/bin" }, spawnImpl);
+  const played = await app.play?.({
+    uri: `spotify:episode:${episode}`,
+    title: "Derbydagen",
+    artist: "MFF-podden",
+  });
+  assert.equal(played?.subject.title, "Derbydagen");
+});
+
+test("a finished episode still counts when Spotify is paused on that episode", async () => {
+  const episode = "7".repeat(22);
+  const spawnImpl: SpotifySpawn = async (_command, args) => {
+    if (args.join("\n").includes("to pause")) return { code: 0, stdout: "" };
+    if (args.includes("on run argv")) return { code: 0, stdout: "" };
+    return {
+      code: 0,
+      stdout: `paused\u001fDerbydagen\u001fMFF-podden\u001fMFF-podden\u001fspotify:episode:${episode}`,
+    };
+  };
+  const app = localSpotifyApp({ PATH: "/usr/bin" }, spawnImpl);
+  const played = await app.play?.({
+    uri: `spotify:episode:${episode}`,
+    title: "Derbydagen",
+    artist: "MFF-podden",
+  });
+  assert.equal(played?.subject.title, "Derbydagen");
+  assert.equal(played?.subject.artist, "MFF-podden");
 });
 
 test("a show counts when the previous song is still playing for the first reads", async () => {
@@ -1822,6 +1959,13 @@ test("a decade, a loose title, and the latest episode play from Spotify", async 
         ],
       });
     }
+    if (
+      query === '"MFF-podden" latest episode spotify' ||
+      query === '"MFF-podden" show spotify' ||
+      query === "MFF-podden podcast spotify"
+    ) {
+      return Response.json({ results: [] });
+    }
     assert.equal(query, '"MFF-podden" episode spotify');
     return Response.json({
       results: [
@@ -1842,7 +1986,14 @@ test("a decade, a loose title, and the latest episode play from Spotify", async 
   assert.equal(episode.startedUrl, newest);
   assert.equal(episode.text, "Playing Derbydagen by MFF-podden.");
   assert.equal(opened.includes(STREAM), false);
-  assert.deepEqual(queries, ['"the Fall" album spotify', '"halleluja" "Leonard Cohen" spotify', '"MFF-podden" episode spotify']);
+  assert.deepEqual(queries, [
+    '"the Fall" album spotify',
+    '"halleluja" "Leonard Cohen" spotify',
+    '"MFF-podden" episode spotify',
+    '"MFF-podden" latest episode spotify',
+    '"MFF-podden" show spotify',
+    "MFF-podden podcast spotify",
+  ]);
 });
 
 test("a podcast episode plays from Spotify and a page or stream is not opened", async () => {
@@ -1854,7 +2005,8 @@ test("a podcast episode plays from Spotify and a page or stream is not opened", 
   const heard = await replyTo("Play the latest episode of the Sommar i P1 podcast.", config, 0, searchEnv, async (url) => {
     opened.push(url);
     if (!url.includes("/search")) throw new Error(`opened ${url}`);
-    assert.equal(new URL(url).searchParams.get("q"), '"Sommar i P1" episode spotify');
+    const query = new URL(url).searchParams.get("q") ?? "";
+    if (!/sommar\s+i\s+p1/i.test(query)) throw new Error(`wrong query ${query}`);
     return Response.json({
       results: [
         { title: "Trailer - episode by Sommar i P1", content: "Sommar i P1 trailer. 1 August 2026.", url: trailer },
@@ -1887,10 +2039,11 @@ test("a podcast episode plays from Spotify and a page or stream is not opened", 
   assert.equal(opened.includes(STREAM), false);
 });
 
-test("the Sommar eval grades a Spotify episode and not a station", async () => {
+test("the Alex & Sigge eval grades a Spotify episode and not a station", async () => {
+  const older = `https://open.spotify.com/episode/${"f".repeat(22)}`;
   const latest = `https://open.spotify.com/episode/${"e".repeat(22)}`;
   const trace = await traceQualityTurn({
-    item: qualityCase("sommar-podcast"),
+    item: qualityCase("alex-latest-episode"),
     env: searchEnv,
     lookupHost: async () => ["203.0.113.10"],
     playback: { spotifyApp: spotifyReady() },
@@ -1900,7 +2053,8 @@ test("the Sommar eval grades a Spotify episode and not a station", async () => {
           ok: true,
           hits: [
             { title: "P1", content: "Live.", url: "https://news.example/p1" },
-            { title: "Niklas Radstrom - episode by Sommar i P1 | Spotify", content: "Sommar i P1. 16 August 2026.", url: latest },
+            { title: "758. Older - episode by Alex & Sigges podcast", content: "Alex & Sigge. 26 November 2026.", url: older },
+            { title: "759. Newer talk - episode by Alex & Sigges podcast", content: "Alex & Sigge. 3 December 2026.", url: latest },
             { title: "Classic Rock FM", content: "Listen.", url: "https://rock.example/listen" },
           ],
         };
@@ -1910,7 +2064,7 @@ test("the Sommar eval grades a Spotify episode and not a station", async () => {
       throw new Error("opened a page");
     },
   });
-  const grade = gradeQualityCase(qualityCase("sommar-podcast"), trace, trace.searchHits);
+  const grade = gradeQualityCase(qualityCase("alex-latest-episode"), trace, trace.searchHits);
   assert.equal(trace.startedUrl, latest);
   assert.equal(grade.answerCorrect, true, grade.note);
   assert.equal(grade.playbackCorrect, true, grade.note);

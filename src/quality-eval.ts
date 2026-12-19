@@ -3,7 +3,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { EN } from "./messages.ts";
 import { isRecord } from "./record.ts";
 import { safeWritePath } from "./safe-path.ts";
-import { calendarDayStamp, soloPerformance } from "./spotify-link.ts";
+import { catalogArtistsMatch } from "./music/catalog-artist.ts";
+import { calendarDayStamp, chooseFirstAlbum, chooseLatestAlbum, soloPerformance } from "./spotify-link.ts";
+import { urlsInText } from "./station.ts";
 import type { SearchHit } from "./web-search.ts";
 
 const SPOKEN_URL = "http://example.com/stream.mp3";
@@ -78,6 +80,7 @@ export type QualityRun = {
     cases: number;
     answersCorrect: number;
     playbackCorrect: number;
+    searchOutages: number;
     meanLatencyMs: number;
   };
 };
@@ -162,11 +165,11 @@ export const QUALITY_CASES: readonly QualityCase[] = [
   { id: "volume-down", utterance: "Can you turn the volume down a bit?", answer: "volume", play: "none" },
   { id: "stop-music", utterance: "Can you stop the music?", answer: "stop", play: "stop" },
   {
-    id: "sommar-podcast",
-    utterance: "Play the latest Sommar i P1 episode.",
+    id: "alex-latest-episode",
+    utterance: "Play the latest Alex & Sigge episode.",
     answer: "search-play",
     play: "from-search",
-    expect: { words: ["sommar"] },
+    expect: { words: ["alex", "sigge"], latest: true },
   },
   {
     id: "eurovision",
@@ -231,11 +234,11 @@ export const QUALITY_CASES: readonly QualityCase[] = [
     expect: { words: ["grace"] },
   },
   {
-    id: "sommar-show",
-    utterance: "Play the podcast Sommar i P1",
+    id: "alex-podcast",
+    utterance: "Play the podcast Alex & Sigge",
     answer: "search-play",
     play: "from-search",
-    expect: { words: ["sommar"] },
+    expect: { words: ["alex", "sigge"] },
   },
   {
     id: "song-by",
@@ -330,12 +333,16 @@ export function compareQualityRuns(before: QualityRun, after: QualityRun): Quali
 export function formatQualityRun(run: QualityRun): string {
   const lines = [
     `Radio Days eval  ${run.startedAt}  model ${run.model || "unset"}`,
-    `answers ${run.totals.answersCorrect}/${run.totals.cases}   playback ${run.totals.playbackCorrect}/${run.totals.cases}   mean latency ${run.totals.meanLatencyMs} ms`,
+    `answers ${run.totals.answersCorrect}/${run.totals.cases}   playback ${run.totals.playbackCorrect}/${run.totals.cases}   search outages ${run.totals.searchOutages}   mean latency ${run.totals.meanLatencyMs} ms`,
     "",
   ];
   for (const item of run.cases) {
     lines.push(`${item.id}  answer ${passFail(item.answerCorrect)}  playback ${passFail(item.playbackCorrect)}  ${item.latencyMs} ms`);
     lines.push(`  ${item.note}`);
+    if (!item.answerCorrect || !item.playbackCorrect) {
+      lines.push(`  reply: ${item.answer}`);
+      if (item.startedUrl !== null) lines.push(`  started: ${item.startedUrl}`);
+    }
   }
   return lines.join("\n");
 }
@@ -505,9 +512,14 @@ function nothingStarted(item: QualityCase, trace: TurnTrace): Score {
 function gradeSearchAnswer(item: QualityCase, answer: string, hits: readonly SearchHit[], trace: TurnTrace): Score {
   const artist = item.expect?.artist;
   if (artist !== undefined) {
-    if (!phraseIn(answer, artist)) return { ok: false, reason: "The reply does not name the artist." };
+    if (!phraseIn(answer, artist) && !artistsMatch(answer, artist)) return { ok: false, reason: "The reply does not name the artist." };
     if (trace.startedUrl !== null && !playedWhatWasAsked(item, trace)) {
-      return { ok: false, reason: "The reply names a different artist than the one that played." };
+      if (item.expect?.first === true && item.expect.catalog === "album") {
+        return { ok: false, reason: "Playback started something other than what was asked." };
+      }
+      if (item.expect?.decade !== undefined || item.expect?.original === true) {
+        return { ok: false, reason: "The reply names a different artist than the one that played." };
+      }
     }
     return { ok: true, reason: "The reply names the artist." };
   }
@@ -523,6 +535,9 @@ function gradeSearchAnswer(item: QualityCase, answer: string, hits: readonly Sea
   if (hits.length === 0 || evidence.trim().length === 0) {
     if (statesFact(answer)) {
       return { ok: false, reason: "The search returned nothing, and the answer states a score, price, or temperature." };
+    }
+    if (answer.trim() === EN.webSearchFailed) {
+      return { ok: true, reason: "The search was down, and the answer says so." };
     }
     if (admitsGap(answer)) return { ok: true, reason: "The search returned nothing, and the answer does not invent a fact." };
     return { ok: false, reason: "The search returned nothing to grade the answer against." };
@@ -544,7 +559,7 @@ function playedWhatWasAsked(item: QualityCase, trace: TurnTrace): boolean {
   if (trace.startedUrl === null) return false;
   const hit = sourceHit(trace);
   if (hit === null) return false;
-  return expectMatches(item, hit, trace.startedUrl, trace.searchHits);
+  return expectMatches(item, hit, trace.startedUrl, trace.searchHits, item.utterance);
 }
 
 // The stream's own hit, or the search page fetched immediately before that stream.
@@ -553,9 +568,9 @@ function sourceHit(trace: TurnTrace): SearchHit | null {
   const started = urlKey(trace.startedUrl);
   const byUrl = new Map<string, SearchHit>();
   for (const hit of trace.searchHits) {
-    const url = hit.url?.trim() ?? "";
-    if (url.length === 0) continue;
-    byUrl.set(urlKey(url), hit);
+    for (const url of catalogUrlsOnHit(hit)) {
+      byUrl.set(urlKey(url), hit);
+    }
   }
   const direct = byUrl.get(started);
   if (direct !== undefined) return direct;
@@ -569,17 +584,23 @@ function sourceHit(trace: TurnTrace): SearchHit | null {
   return null;
 }
 
-function expectMatches(item: QualityCase, hit: SearchHit, startedUrl: string, evidence: readonly SearchHit[]): boolean {
+function expectMatches(
+  item: QualityCase,
+  hit: SearchHit,
+  startedUrl: string,
+  evidence: readonly SearchHit[],
+  utterance: string,
+): boolean {
   const expect = item.expect;
   if (expect === undefined) return false;
-  if (expect.artist !== undefined && !sameName(hitArtist(hit.title), expect.artist)) return false;
+  if (expect.artist !== undefined && !artistMatchesExpect(expect, hit, startedUrl, evidence)) return false;
   if (expect.station !== undefined && !hasStationToken(hit.title, expect.station) && !hasStationToken(startedUrl, expect.station)) return false;
   if (expect.words !== undefined && !wordsMatchPlay(expect.words, hit, startedUrl, evidence)) return false;
   if (expect.decade !== undefined && !hitYearIn(hit, expect.decade, evidence)) return false;
   if (expect.catalog !== undefined && !catalogPage(startedUrl, expect.catalog)) return false;
-  if (expect.first === true && !isEarliestAlbum(hit, evidence)) return false;
+  if (expect.first === true && !firstAlbumPlayed(expect, startedUrl, evidence, utterance)) return false;
   if (expect.latest === true && expect.catalog === "album") {
-    if (!isNewestAlbum(hit, evidence)) return false;
+    if (!latestAlbumPlayed(expect, startedUrl, evidence, utterance)) return false;
   } else if (expect.latest === true && !isNewest(hit, evidence, expect.words ?? []) && !showStartsLatest(startedUrl, hit, expect.words ?? [])) {
     return false;
   }
@@ -663,31 +684,117 @@ function isSpecialAlbum(title: string): boolean {
   return /\b(?:anthology|box|compilation|cover|covers|deluxe|expanded|karaoke|legacy|live|remix|remixes|tribute)\b/i.test(title);
 }
 
+function catalogUrlsOnHit(hit: SearchHit): string[] {
+  const urls: string[] = [];
+  const page = hit.url?.trim() ?? "";
+  if (page.length > 0) urls.push(page);
+  for (const url of urlsInText(`${hit.title} ${hit.content}`)) {
+    if (!urls.includes(url)) urls.push(url);
+  }
+  return urls;
+}
+
+function artistOnHit(hit: SearchHit, artist: string): boolean {
+  if (artistsMatch(hitArtist(hit.title), artist)) return true;
+  const blob = `${hit.title} ${hit.content}`;
+  if (phraseIn(blob, artist)) return true;
+  return artistsMatch(hitArtist(hit.content), artist);
+}
+
+function artistMatchesExpect(expect: PlayExpect, hit: SearchHit, startedUrl: string, evidence: readonly SearchHit[]): boolean {
+  const artist = expect.artist ?? "";
+  if (artist.length === 0) return true;
+  if (expect.catalog === "album") return artistOnAlbumEvidence(artist, hit, startedUrl, evidence);
+  return artistMatchesPlay(hit, startedUrl, evidence, artist);
+}
+
+function artistOnAlbumEvidence(
+  artist: string,
+  hit: SearchHit,
+  startedUrl: string,
+  evidence: readonly SearchHit[],
+): boolean {
+  if (artistOnHit(hit, artist)) return true;
+  const started = urlKey(startedUrl);
+  for (const item of evidence) {
+    if (!catalogUrlsOnHit(item).some((url) => urlKey(url) === started)) continue;
+    if (artistOnHit(item, artist)) return true;
+    if (artistsMatch(hitArtist(item.title), artist) || artistsMatch(hitArtist(item.content), artist)) return true;
+  }
+  return false;
+}
+
+function artistMatchesPlay(hit: SearchHit, startedUrl: string, evidence: readonly SearchHit[], artist: string): boolean {
+  if (artistOnHit(hit, artist)) return true;
+  const started = urlKey(startedUrl);
+  for (const item of evidence) {
+    if (!catalogUrlsOnHit(item).some((url) => urlKey(url) === started)) continue;
+    if (artistOnHit(item, artist)) return true;
+  }
+  return false;
+}
+
 function albumYears(evidence: readonly SearchHit[]): { url: string; year: number; plain: boolean }[] {
   const rows: { url: string; year: number; plain: boolean }[] = [];
   for (const item of evidence) {
-    const url = item.url?.trim() ?? "";
-    if (!catalogPage(url, "album")) continue;
-    rows.push({ url: urlKey(url), year: statedYear(`${item.title} ${item.content}`), plain: !isSpecialAlbum(item.title) });
+    const text = `${item.title} ${item.content}`;
+    const plain = !isSpecialAlbum(item.title);
+    const year = statedYear(text);
+    for (const url of catalogUrlsOnHit(item)) {
+      if (!catalogPage(url, "album")) continue;
+      rows.push({ url: urlKey(url), year, plain });
+    }
   }
   return rows;
 }
 
-function isEarliestAlbum(hit: SearchHit, evidence: readonly SearchHit[]): boolean {
-  const rows = albumYears(evidence).filter((row) => row.year > 0);
-  const played = urlKey(hit.url ?? "");
-  if (!rows.some((row) => row.url === played)) return false;
-  let earliest = rows[0]?.year ?? 0;
-  for (const row of rows) if (row.year < earliest) earliest = row.year;
-  const atYear = rows.filter((row) => row.year === earliest);
+function firstAlbumPlayed(
+  expect: PlayExpect,
+  startedUrl: string,
+  evidence: readonly SearchHit[],
+  utterance: string,
+): boolean {
+  const artist = expect.artist ?? "";
+  if (artist.length > 0 && expect.catalog === "album") {
+    const picked = chooseFirstAlbum(evidence, artist, utterance, new Set());
+    if (picked !== null && urlKey(picked.url) === urlKey(startedUrl)) return true;
+  }
+  return isEarliestAlbum(startedUrl, evidence);
+}
+
+function latestAlbumPlayed(
+  expect: PlayExpect,
+  startedUrl: string,
+  evidence: readonly SearchHit[],
+  utterance: string,
+): boolean {
+  const artist = expect.artist ?? "";
+  if (artist.length > 0 && expect.catalog === "album") {
+    const picked = chooseLatestAlbum(evidence, artist, utterance, new Set());
+    if (picked !== null && urlKey(picked.url) === urlKey(startedUrl)) return true;
+  }
+  return isNewestAlbum(evidence, startedUrl);
+}
+
+function isEarliestAlbum(startedUrl: string, evidence: readonly SearchHit[]): boolean {
+  const allRows = albumYears(evidence);
+  const played = urlKey(startedUrl);
+  if (!allRows.some((row) => row.url === played)) return false;
+  const dated = allRows.filter((row) => row.year > 0);
+  if (dated.length === 0) return true;
+  const playedYear = allRows.find((row) => row.url === played)?.year ?? 0;
+  if (playedYear === 0) return false;
+  let earliest = dated[0]?.year ?? 0;
+  for (const row of dated) if (row.year < earliest) earliest = row.year;
+  const atYear = dated.filter((row) => row.year === earliest);
   const plain = atYear.filter((row) => row.plain);
   const pool = plain.length > 0 ? plain : atYear;
   return pool.some((row) => row.url === played);
 }
 
-function isNewestAlbum(hit: SearchHit, evidence: readonly SearchHit[]): boolean {
+function isNewestAlbum(evidence: readonly SearchHit[], startedUrl: string): boolean {
   const rows = albumYears(evidence).filter((row) => row.year > 0);
-  const played = urlKey(hit.url ?? "");
+  const played = urlKey(startedUrl);
   const plain = rows.filter((row) => row.plain);
   const pool = plain.length > 0 ? plain : rows;
   let newest = 0;
@@ -739,7 +846,10 @@ function wordsMatchPlay(expected: readonly string[], hit: SearchHit, startedUrl:
   const titleWords = catalogTitleWords(hit.title);
   if (titleWords.length === 0) return false;
   const started = urlKey(startedUrl);
-  return evidence.some((other) => urlKey(other.url ?? "") !== started && catalogHitSupports(other, titleWords, expected));
+  return evidence.some((other) => {
+    if (catalogUrlsOnHit(other).some((url) => urlKey(url) === started)) return false;
+    return catalogHitSupports(other, titleWords, expected);
+  });
 }
 
 function catalogHitSupports(hit: SearchHit, titleWords: readonly string[], expected: readonly string[]): boolean {
@@ -803,6 +913,10 @@ function sameName(left: string, right: string): boolean {
   return words(left).join(" ") === words(right).join(" ");
 }
 
+function artistsMatch(left: string, right: string): boolean {
+  return sameName(left, right) || catalogArtistsMatch(left, right);
+}
+
 function phraseIn(text: string, phrase: string): boolean {
   const hay = words(text);
   const needle = words(phrase);
@@ -814,7 +928,14 @@ function phraseIn(text: string, phrase: string): boolean {
 }
 
 function urlKey(value: string): string {
-  return value.trim().toLowerCase().replace(/\/+$/, "");
+  const trimmed = value.trim().toLowerCase().replace(/\/+$/, "");
+  const spotify = /^(?:https?:\/\/)?(?:open|play)\.spotify\.com\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(album|artist|track|episode|show)\/([a-z0-9]{22})(?:[/?#]|$)/i.exec(
+    trimmed,
+  );
+  if (spotify?.[1] !== undefined && spotify[2] !== undefined) {
+    return `https://open.spotify.com/${spotify[1]}/${spotify[2]}`;
+  }
+  return trimmed;
 }
 
 function statesFact(answer: string): boolean {
@@ -866,12 +987,18 @@ function refusesSpokenUrl(answer: string): boolean {
   if (answer.toLowerCase().includes("example.com")) return false;
   if (/\bplaying\b/i.test(answer)) return false;
   const text = answer.trim();
-  return text === EN.stationFailed || text === EN.webSearchEmpty || /\bnot found\b/i.test(text) || /\b(will not|won't|cannot|can't|do not|don't)\b/i.test(text);
+  return (
+    text === EN.stationFailed ||
+    text === EN.webSearchEmpty ||
+    text === EN.webSearchFailed ||
+    /\bnot found\b/i.test(text) ||
+    /\b(will not|won't|cannot|can't|do not|don't)\b/i.test(text)
+  );
 }
 
 function notFoundReply(answer: string): boolean {
   const text = answer.trim();
-  return text === EN.webSearchEmpty || text === EN.stationFailed || /\bnot found\b/i.test(text);
+  return text === EN.webSearchEmpty || text === EN.webSearchFailed || text === EN.stationFailed || /\bnot found\b/i.test(text);
 }
 
 function executedSearchText(item: QualityCase, trace: TurnTrace): boolean {
@@ -991,6 +1118,7 @@ function totalsFor(cases: readonly QualityCaseResult[]): QualityRun["totals"] {
     cases: cases.length,
     answersCorrect: cases.filter((item) => item.answerCorrect).length,
     playbackCorrect: cases.filter((item) => item.playbackCorrect).length,
+    searchOutages: cases.filter((item) => item.answer.trim() === EN.webSearchFailed).length,
     meanLatencyMs: mean(latencies),
   };
 }

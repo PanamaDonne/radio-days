@@ -101,6 +101,6 @@ test("the house server logs the catalog search for a first album", async () => {
     },
   );
   await complete("Play the first album by Nas", 0);
-  assert.equal(lines[0], 'Search: "Illmatic" "Nas" album spotify (0)\n');
+  assert.equal(lines[0], 'Search: "Nas" album spotify (0)\n');
   assert.equal(lines.some((line) => line.includes("search-token")), false);
 });

@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 
+import { catalogArtistsMatch } from "./music/catalog-artist.ts";
 import { foldText, plainText, textContainsSecret } from "./music/plain-text.ts";
-import { catalogTitlesMatch } from "./spotify-link.ts";
+import { catalogTitlesMatch, showNameContains } from "./spotify-link.ts";
 import { envForLocalModels, secretValues } from "./worker-env.ts";
 
 export type SpotifyPlay = {
@@ -55,11 +56,13 @@ export function spotifyStatusCommand(): { command: string; args: string[] } {
       "-e",
       'tell application "Spotify"',
       "-e",
-      'if player state is not playing then return "stopped"',
+      'set sep to character id 31',
       "-e",
-      "set sep to character id 31",
+      'set state to player state as string',
       "-e",
-      'return "playing" & sep & (name of current track) & sep & (album of current track) & sep & (artist of current track) & sep & (id of current track)',
+      'if state is not "playing" and state is not "paused" then return "stopped"',
+      "-e",
+      'return state & sep & (name of current track) & sep & (album of current track) & sep & (artist of current track) & sep & (id of current track)',
       "-e",
       "end tell",
     ],
@@ -165,11 +168,12 @@ async function confirmedAfterPlay(
   secrets: readonly string[],
 ): Promise<{ title: string; artist: string } | null> {
   const statusLaunch = spotifyStatusCommand();
-  for (let attempt = 0; attempt < CONFIRM_TRIES; attempt += 1) {
+  const tries = target.uri.includes(":episode:") || target.uri.includes(":show:") ? CONFIRM_TRIES + 6 : CONFIRM_TRIES;
+  for (let attempt = 0; attempt < tries; attempt += 1) {
     const status = await spawnImpl(statusLaunch.command, statusLaunch.args, env);
     const names = confirmedSubject(target, status, secrets);
     if (names !== null) return names;
-    if (attempt + 1 < CONFIRM_TRIES) await delay(CONFIRM_GAP_MS);
+    if (attempt + 1 < tries) await delay(CONFIRM_GAP_MS);
   }
   return null;
 }
@@ -236,13 +240,23 @@ function isPlaying(result: SpotifyCommandResult, secrets: readonly string[]): bo
   return result.stdout.trim().split("\u001f")[0] === "playing";
 }
 
+function playerStateReady(state: string, target: SpotifyTarget): boolean {
+  if (state === "playing") return true;
+  if (target.uri.includes(":episode:") || target.uri.includes(":show:")) {
+    return state === "paused" || state === "stopped";
+  }
+  return false;
+}
+
 function confirmedSubject(
   target: SpotifyTarget,
   result: SpotifyCommandResult,
   secrets: readonly string[],
 ): { title: string; artist: string } | null {
-  if (!isPlaying(result, secrets)) return null;
+  if (result.code !== 0 || textContainsSecret(result.stdout, secrets)) return null;
   const parts = result.stdout.trim().split("\u001f");
+  const state = parts[0] ?? "";
+  if (!playerStateReady(state, target)) return null;
   const now = {
     track: plainText(parts[1] ?? ""),
     album: plainText(parts[2] ?? ""),
@@ -258,7 +272,22 @@ function confirmedSubject(
 
 function sameItem(target: SpotifyTarget, now: { track: string; album: string; artist: string; id: string }): boolean {
   const kind = target.uri.split(":")[1];
-  if (kind === "track" || kind === "episode") return sameId(now.id, target.uri) || sameName(now.track, target.title);
+  if (kind === "track") {
+    if (target.title.trim().length === 0 && target.artist.trim().length > 0) {
+      return sameId(now.id, target.uri) || catalogArtistsMatch(target.artist, now.artist);
+    }
+    return sameId(now.id, target.uri) || sameName(now.track, target.title);
+  }
+  if (kind === "episode") {
+    if (sameId(now.id, target.uri)) return true;
+    if (target.title.trim().length === 0 && target.artist.trim().length > 0) {
+      return catalogArtistsMatch(target.artist, now.artist);
+    }
+    if (sameName(now.track, target.title)) return true;
+    if (target.artist.length > 0 && catalogArtistsMatch(target.artist, now.artist)) return true;
+    if (target.title.length > 0 && (showNameContains(target.title, now.artist) || showNameContains(target.title, now.track))) return true;
+    return false;
+  }
   if (kind === "artist") return sameName(now.artist, target.artist) || sameName(now.artist, target.title);
   if (kind === "show") {
     return (
