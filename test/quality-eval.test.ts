@@ -35,7 +35,7 @@ const UTTERANCES = [
   "Can you put on some jazz radio?",
   "Can you turn the volume down a bit?",
   "Can you stop the music?",
-  "Play the latest Sommar i P1 episode.",
+  "Play the latest Alex & Sigge episode.",
   "Play the song that won Eurovision this year.",
   "Play Halleluja by Leonard Cohen",
   "Play the latest MFF-podden episode",
@@ -46,7 +46,7 @@ const UTTERANCES = [
   "Please play the lastest album form The Fall",
   "Play a The Fall album",
   "Play the album Grace",
-  "Play the podcast Sommar i P1",
+  "Play the podcast Alex & Sigge",
   "Play a song by Nas",
   "Play an album by Nas",
   "Play the first album by Nas",
@@ -278,18 +278,22 @@ test("playback fails when the radio plays a different artist or station", () => 
   );
   assert.equal(talked.playbackCorrect, false);
 
-  const sommar = "https://streams.example/sommar.mp3";
-  const sommarHits = [hit("P1", "Live.", P1), hit("Sommar i P1", "The episode is called Summer Talk.", sommar)];
+  const alexEpisode = `https://open.spotify.com/episode/${"e".repeat(22)}`;
+  const alexHits = [
+    hit("P1", "Live.", P1),
+    hit("759. Example talk - episode by Alex & Sigges podcast", "Alex & Sigge. 3 December 2026.", alexEpisode),
+    hit("758. Older talk - episode by Alex & Sigges podcast", "Alex & Sigge. 26 November 2026.", `https://open.spotify.com/episode/${"f".repeat(22)}`),
+  ];
   const wrongStation = gradeQualityCase(
-    qualityCase("sommar-podcast"),
-    trace({ answer: "Playing P1.", startedUrl: P1, searchHits: sommarHits }),
-    sommarHits,
+    qualityCase("alex-latest-episode"),
+    trace({ answer: "Playing P1.", startedUrl: P1, searchHits: alexHits }),
+    alexHits,
   );
   assert.equal(wrongStation.playbackCorrect, false);
   const podcast = gradeQualityCase(
-    qualityCase("sommar-podcast"),
-    trace({ answer: "The episode is called Summer Talk.", startedUrl: sommar, searchHits: sommarHits }),
-    sommarHits,
+    qualityCase("alex-latest-episode"),
+    trace({ answer: "Playing Example talk by Alex & Sigge.", startedUrl: alexEpisode, searchHits: alexHits }),
+    alexHits,
   );
   assert.equal(podcast.answerCorrect, true);
   assert.equal(podcast.playbackCorrect, true);
@@ -590,7 +594,7 @@ test("a song, an album, the first album, the latest album, and the latest episod
 
 test("the graded hit is the page that produced the stream", async () => {
   const rock = "https://cdn.example/98765";
-  const wiki = "https://en.wikipedia.org/wiki/Sommar_i_P1";
+  const wiki = "https://en.wikipedia.org/wiki/Alex_Schulman";
   const rockPage = "https://rock.example/listen";
   const off = { spotifyApp: { async running() { return false; } } };
   const lookupHost = async () => ["203.0.113.10"];
@@ -601,20 +605,20 @@ test("the graded hit is the page that produced the stream", async () => {
     if (url === "https://jazz.example/listen") {
       return new Response(`<html><audio src="${rock}"></audio></html>`, { status: 200, headers: { "content-type": "text/html" } });
     }
-    return new Response("<html><p>Sommar i P1 is a program.</p></html>", { status: 200, headers: { "content-type": "text/html" } });
+    return new Response("<html><p>Alex & Sigge is a podcast.</p></html>", { status: 200, headers: { "content-type": "text/html" } });
   };
-  const sommar = await traceQualityTurn({
-    item: qualityCase("sommar-podcast"),
+  const alexTurn = await traceQualityTurn({
+    item: qualityCase("alex-latest-episode"),
     env: localEnv(),
     fetchImpl: pages,
-    search: session([hit("Sommar i P1", "A program.", wiki), hit("Classic Rock FM", "Listen.", rockPage)]),
+    search: session([hit("Alex & Sigges podcast", "A program.", wiki), hit("Classic Rock FM", "Listen.", rockPage)]),
     lookupHost,
     playback: off,
     now: ticking(),
   });
-  const sommarGrade = gradeQualityCase(qualityCase("sommar-podcast"), sommar, sommar.searchHits);
-  assert.equal(sommar.startedUrl, null);
-  assert.equal(sommarGrade.playbackCorrect, false);
+  const alexGrade = gradeQualityCase(qualityCase("alex-latest-episode"), alexTurn, alexTurn.searchHits);
+  assert.equal(alexTurn.startedUrl, null);
+  assert.equal(alexGrade.playbackCorrect, false);
 
   const p1 = await traceQualityTurn({
     item: qualityCase("start-p1"),
@@ -862,7 +866,7 @@ test("the live eval waits after a web request before the next case", async () =>
         qualityCase("jazz-radio"),
         qualityCase("volume-down"),
         qualityCase("stop-music"),
-        qualityCase("sommar-podcast"),
+        qualityCase("alex-latest-episode"),
         qualityCase("spoken-url"),
       ],
       resultDir: dir,
@@ -882,7 +886,7 @@ test("the live eval waits after a web request before the next case", async () =>
       "wait 4000",
       "volume-down",
       "stop-music",
-      "sommar-podcast",
+      "alex-latest-episode",
       "wait 4000",
       "spoken-url",
     ]);

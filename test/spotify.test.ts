@@ -2031,10 +2031,11 @@ test("a podcast episode plays from Spotify and a page or stream is not opened", 
   assert.equal(opened.includes(STREAM), false);
 });
 
-test("the Sommar eval grades a Spotify episode and not a station", async () => {
+test("the Alex & Sigge eval grades a Spotify episode and not a station", async () => {
+  const older = `https://open.spotify.com/episode/${"f".repeat(22)}`;
   const latest = `https://open.spotify.com/episode/${"e".repeat(22)}`;
   const trace = await traceQualityTurn({
-    item: qualityCase("sommar-podcast"),
+    item: qualityCase("alex-latest-episode"),
     env: searchEnv,
     lookupHost: async () => ["203.0.113.10"],
     playback: { spotifyApp: spotifyReady() },
@@ -2044,7 +2045,8 @@ test("the Sommar eval grades a Spotify episode and not a station", async () => {
           ok: true,
           hits: [
             { title: "P1", content: "Live.", url: "https://news.example/p1" },
-            { title: "Niklas Radstrom - episode by Sommar i P1 | Spotify", content: "Sommar i P1. 16 August 2026.", url: latest },
+            { title: "758. Older - episode by Alex & Sigges podcast", content: "Alex & Sigge. 26 November 2026.", url: older },
+            { title: "759. Newer talk - episode by Alex & Sigges podcast", content: "Alex & Sigge. 3 December 2026.", url: latest },
             { title: "Classic Rock FM", content: "Listen.", url: "https://rock.example/listen" },
           ],
         };
@@ -2054,7 +2056,7 @@ test("the Sommar eval grades a Spotify episode and not a station", async () => {
       throw new Error("opened a page");
     },
   });
-  const grade = gradeQualityCase(qualityCase("sommar-podcast"), trace, trace.searchHits);
+  const grade = gradeQualityCase(qualityCase("alex-latest-episode"), trace, trace.searchHits);
   assert.equal(trace.startedUrl, latest);
   assert.equal(grade.answerCorrect, true, grade.note);
   assert.equal(grade.playbackCorrect, true, grade.note);

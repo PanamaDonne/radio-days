@@ -1004,7 +1004,11 @@ function catalogChoice(hit: SearchHit, kind: SpotifyKind, utterance: string, sho
 export function showNameContains(show: string, showName: string): boolean {
   if (nameAppears(show, showName)) return true;
   const relaxed = (value: string) => value.replace(/-/g, " ");
-  return nameAppears(relaxed(show), relaxed(showName));
+  if (nameAppears(relaxed(show), relaxed(showName))) return true;
+  const foldedShow = foldText(show).trim();
+  const foldedName = foldText(showName).trim();
+  if (foldedShow.length === 0) return false;
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(foldedShow)}s(?:[^\\p{L}\\p{N}]|$)`, "u").test(foldedName);
 }
 
 const MONTH_INDEX: Readonly<Record<string, number>> = {

@@ -95,7 +95,7 @@ export const HEARD_PROMPT = [
   "year this means the current year.",
   "Play the song that won Eurovision this year is a track with contest Eurovision and year this.",
   "A winning-song request is never chat or refuse.",
-  "Play the latest Sommar i P1 episode and Play the podcast Sommar i P1 put Sommar i P1 in show.",
+  "Play the latest Alex & Sigge episode and Play the podcast Alex & Sigge put Alex & Sigge in show.",
   "Play the latest MFF-podden episode puts MFF-podden in show with when latest.",
   "After the words latest episode, with names the show, not the artist.",
   "Play Halleluja by Leonard Cohen is a track; copy the title spelling from the request.",
@@ -363,6 +363,10 @@ function applySpokenPlaybackHints(heard: Heard, utterance: string): Heard {
   if (/\bsommar\s+i\s+p1\b/.test(said)) {
     const latest = /\b(?:latest|lastest|newest|new)\b/.test(said);
     next = { ...next, action: "podcast", show: "Sommar i P1", title: "", artist: "", when: latest ? "latest" : "" };
+  }
+  if (/\balex\s*(?:&|och)\s*sigge\b/.test(said)) {
+    const latest = /\b(?:latest|lastest|newest|new)\b/.test(said);
+    next = { ...next, action: "podcast", show: "Alex & Sigge", title: "", artist: "", when: latest ? "latest" : "" };
   }
   if (/\bmff[\s-]*podden\b/.test(said)) {
     const latest = /\b(?:latest|lastest|newest|new|episode)\b/.test(said);

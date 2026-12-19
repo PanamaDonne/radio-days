@@ -254,17 +254,19 @@ test("a Swedish month names the later episode", () => {
     { latest: true, trailer: false },
   );
   assert.equal(chosen?.url, later);
+  const alexEarlier = `https://open.spotify.com/episode/${"a".repeat(22)}`;
+  const alexLater = `https://open.spotify.com/episode/${"b".repeat(22)}`;
   const grade = gradeQualityCase(
-    qualityCase("sommar-show"),
+    qualityCase("alex-podcast"),
     {
-      answer: "Playing Newer by Sommar i P1.",
+      answer: "Playing Newer talk by Alex & Sigge.",
       latencyMs: 1,
-      startedUrl: later,
+      startedUrl: alexLater,
       stopped: false,
-      searchQueries: ['"Sommar i P1" episode spotify'],
+      searchQueries: ['"Alex & Sigge" episode spotify'],
       searchHits: [
-        { title: "Older - episode by Sommar i P1", content: "Sommar i P1. 2 januari 2026.", url: earlier },
-        { title: "Newer - episode by Sommar i P1", content: "Sommar i P1. 15 oktober 2026.", url: later },
+        { title: "Older - episode by Alex & Sigges podcast", content: "Alex & Sigge. 2 January 2026.", url: alexEarlier },
+        { title: "Newer talk - episode by Alex & Sigges podcast", content: "Alex & Sigge. 15 October 2026.", url: alexLater },
       ],
       fetchedUrls: [],
     },

@@ -165,11 +165,11 @@ export const QUALITY_CASES: readonly QualityCase[] = [
   { id: "volume-down", utterance: "Can you turn the volume down a bit?", answer: "volume", play: "none" },
   { id: "stop-music", utterance: "Can you stop the music?", answer: "stop", play: "stop" },
   {
-    id: "sommar-podcast",
-    utterance: "Play the latest Sommar i P1 episode.",
+    id: "alex-latest-episode",
+    utterance: "Play the latest Alex & Sigge episode.",
     answer: "search-play",
     play: "from-search",
-    expect: { words: ["sommar"] },
+    expect: { words: ["alex", "sigge"], latest: true },
   },
   {
     id: "eurovision",
@@ -234,11 +234,11 @@ export const QUALITY_CASES: readonly QualityCase[] = [
     expect: { words: ["grace"] },
   },
   {
-    id: "sommar-show",
-    utterance: "Play the podcast Sommar i P1",
+    id: "alex-podcast",
+    utterance: "Play the podcast Alex & Sigge",
     answer: "search-play",
     play: "from-search",
-    expect: { words: ["sommar"] },
+    expect: { words: ["alex", "sigge"] },
   },
   {
     id: "song-by",

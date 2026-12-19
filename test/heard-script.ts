@@ -60,6 +60,8 @@ const FIXTURES = new Map<string, Heard>([
   ["Play the latest MFF-podden episode", heard("podcast", { show: "MFF-podden", when: "latest" })],
   ["Play the latest Sommar i P1 episode.", heard("podcast", { show: "Sommar i P1", when: "latest" })],
   ["Play the podcast Sommar i P1", heard("podcast", { show: "Sommar i P1" })],
+  ["Play the latest Alex & Sigge episode.", heard("podcast", { show: "Alex & Sigge", when: "latest" })],
+  ["Play the podcast Alex & Sigge", heard("podcast", { show: "Alex & Sigge" })],
   ["Play the song that won Eurovision 2026.", heard("track", { year: "2026", contest: "Eurovision" })],
   ["Play the song that won Eurovision this year.", heard("track", { year: "this", contest: "Eurovision" })],
   ["Please play the lastest album form The Fall", heard("album", { artist: "The Fall", when: "latest" })],
