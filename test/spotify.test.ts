@@ -143,6 +143,18 @@ test("a discography line names the album from the asked decade", () => {
   assert.deepEqual(titles, ["The Frenz Experiment", "This Nation's Saving Grace"]);
 });
 
+test("a Spotify episode page with only the show title still picks the episode link", () => {
+  const episode = `https://open.spotify.com/episode/${"6".repeat(22)}`;
+  const chosen = chooseEpisode(
+    [{ title: "MFF-podden | Spotify", content: "MFF-podden. 19 December 2026.", url: episode }],
+    "MFF-podden",
+    "Play the latest MFF-podden episode",
+    { latest: true, trailer: false },
+  );
+  assert.equal(chosen?.url, episode);
+  assert.equal(chosen?.artist, "MFF-podden");
+});
+
 test("an episode mention in another show's text is not that show", () => {
   const wrong = `https://open.spotify.com/episode/${"a".repeat(22)}`;
   const right = `https://open.spotify.com/episode/${"b".repeat(22)}`;
@@ -830,6 +842,26 @@ test("a slow Spotify status still counts once the requested album is playing", a
   assert.equal(played?.subject.title, "Innervisions");
   assert.equal(played?.subject.artist, "Stevie Wonder");
   assert.equal(seen.some((args) => args.includes("to pause")), false);
+});
+
+test("an episode counts when Spotify names the episode title but the show was requested", async () => {
+  const episode = "6".repeat(22);
+  const spawnImpl: SpotifySpawn = async (_command, args) => {
+    if (args.join("\n").includes("to pause")) return { code: 0, stdout: "" };
+    if (args.includes("on run argv")) return { code: 0, stdout: "" };
+    return {
+      code: 0,
+      stdout: `playing\u001fDerbydagen\u001fMFF-podden\u001fMFF-podden\u001fspotify:episode:${episode}`,
+    };
+  };
+  const app = localSpotifyApp({ PATH: "/usr/bin" }, spawnImpl);
+  const played = await app.play?.({
+    uri: `spotify:episode:${episode}`,
+    title: "MFF-podden",
+    artist: "MFF-podden",
+  });
+  assert.equal(played?.subject.artist, "MFF-podden");
+  assert.equal(played?.subject.title, "Derbydagen");
 });
 
 test("a show counts when the previous song is still playing for the first reads", async () => {

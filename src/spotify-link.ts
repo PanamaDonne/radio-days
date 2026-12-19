@@ -206,17 +206,16 @@ export function chooseCatalogHit(hits: readonly SearchHit[], kind: SpotifyKind, 
   const spoken = spokenLinks(utterance);
   const seen = new Set<string>();
   for (const hit of hits) {
-    const raw = hit.url;
-    if (raw === undefined) continue;
-    const catalog = spotifyCatalog(raw);
-    if (catalog === null || catalog.kind !== kind || musicPathForUrl(raw) !== "spotify") continue;
-    const key = catalog.uri.toLowerCase();
-    if (spoken.has(raw.toLowerCase()) || spoken.has(key) || seen.has(key)) continue;
-    seen.add(key);
-    const names = catalogNames(hit.title);
-    if (isInstruction(names.title) || isInstruction(hit.title)) continue;
-    if (safeCatalogName(names.title, []).length === 0 && safeCatalogName(names.artist, []).length === 0) continue;
-    return { uri: catalog.uri, url: raw, kind: catalog.kind, title: names.title, artist: names.artist };
+    for (const raw of linksIn(hit)) {
+      const catalog = spotifyCatalog(raw);
+      if (catalog === null || catalog.kind !== kind || musicPathForUrl(raw) !== "spotify") continue;
+      const key = catalog.uri.toLowerCase();
+      if (spoken.has(raw.toLowerCase()) || spoken.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      const choice = catalogChoice(hit, kind, utterance);
+      if (choice === null || choice.uri !== catalog.uri) continue;
+      return { ...choice, url: raw, uri: catalog.uri };
+    }
   }
   return null;
 }
@@ -415,7 +414,7 @@ export function chooseEpisode(
   for (let index = 0; index < hits.length; index += 1) {
     const hit = hits[index];
     if (hit === undefined) continue;
-    const choice = catalogChoice(hit, "episode", utterance);
+    const choice = catalogChoice(hit, "episode", utterance, show);
     if (choice === null) continue;
     const blob = `${hit.title} ${hit.content} ${choice.title} ${choice.artist}`;
     if (!showNameContains(show, choice.artist) && !showNameContains(show, blob)) continue;
@@ -428,7 +427,7 @@ export function chooseEpisode(
 
 export function chooseShow(hits: readonly SearchHit[], show: string, utterance: string): SpotifyChoice | null {
   for (const hit of hits) {
-    const choice = catalogChoice(hit, "show", utterance);
+    const choice = catalogChoice(hit, "show", utterance, show);
     if (choice === null) continue;
     const blob = `${hit.title} ${hit.content}`;
     if (
@@ -943,18 +942,30 @@ function albumChoice(hit: SearchHit, utterance: string, artist: string): Spotify
   return { ...choice, artist };
 }
 
-function catalogChoice(hit: SearchHit, kind: SpotifyKind, utterance: string): SpotifyChoice | null {
-  const names = catalogNames(hit.title);
+function catalogNamesForHit(hit: SearchHit, kind: SpotifyKind): { title: string; artist: string } {
+  const fromTitle = catalogNames(hit.title);
+  if (fromTitle.title.length > 0 || fromTitle.artist.length > 0) return fromTitle;
+  if (kind !== "episode" && kind !== "show") return fromTitle;
+  return catalogNames(hit.content.slice(0, 240));
+}
+
+function catalogChoice(hit: SearchHit, kind: SpotifyKind, utterance: string, show = ""): SpotifyChoice | null {
+  const names = catalogNamesForHit(hit, kind);
   if (isInstruction(names.title) || isInstruction(hit.title) || isHostileText(names.title)) return null;
-  const title = names.title.length > 0 ? names.title : names.artist;
+  let title = names.title.length > 0 ? names.title : names.artist;
+  if (title.length === 0 && (kind === "episode" || kind === "show")) {
+    title = plainText(hit.title).trim();
+  }
   if (title.length === 0) return null;
+  let artist = names.artist;
+  if (artist.length === 0 && kind === "episode" && show.length > 0) artist = show;
   const spoken = spokenLinks(utterance);
   for (const raw of linksIn(hit)) {
     const trimmed = raw.trim();
     if (trimmed.length === 0 || spoken.has(trimmed.toLowerCase())) continue;
     const parsed = spotifyCatalog(trimmed);
     if (parsed === null || parsed.kind !== kind || musicPathForUrl(trimmed) !== "spotify") continue;
-    return { uri: parsed.uri, url: trimmed, kind: parsed.kind, title, artist: names.artist };
+    return { uri: parsed.uri, url: trimmed, kind: parsed.kind, title, artist };
   }
   return null;
 }

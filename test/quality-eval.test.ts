@@ -450,6 +450,19 @@ test("a song, an album, the first album, the latest album, and the latest episod
     nasAlbums,
   );
   assert.equal(first.playbackCorrect, true);
+  const page = "https://listening.example/nas";
+  const nasPage = [
+    hit("Street's Disciple - Album by Nas", "Released in 2004.", later),
+    hit("Illmatic (Live) - Album by Nas", "Released in 1994.", debutLive),
+    hit("Illmatic | Spotify", `Nas. Listen at ${debut}. Released in 1994.`, page),
+  ];
+  const firstPage = gradeQualityCase(
+    qualityCase("first-album"),
+    trace({ answer: "Playing Illmatic by Nas.", startedUrl: debut, searchHits: nasPage }),
+    nasPage,
+  );
+  assert.equal(firstPage.answerCorrect, true);
+  assert.equal(firstPage.playbackCorrect, true);
   const firstLive = gradeQualityCase(
     qualityCase("first-album"),
     trace({ answer: "Playing Illmatic by Nas.", startedUrl: debutLive, searchHits: nasAlbums }),

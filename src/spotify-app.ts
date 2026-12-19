@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 
 import { catalogArtistsMatch } from "./music/catalog-artist.ts";
 import { foldText, plainText, textContainsSecret } from "./music/plain-text.ts";
-import { catalogTitlesMatch } from "./spotify-link.ts";
+import { catalogTitlesMatch, showNameContains } from "./spotify-link.ts";
 import { envForLocalModels, secretValues } from "./worker-env.ts";
 
 export type SpotifyPlay = {
@@ -259,11 +259,21 @@ function confirmedSubject(
 
 function sameItem(target: SpotifyTarget, now: { track: string; album: string; artist: string; id: string }): boolean {
   const kind = target.uri.split(":")[1];
-  if (kind === "track" || kind === "episode") {
+  if (kind === "track") {
     if (target.title.trim().length === 0 && target.artist.trim().length > 0) {
       return sameId(now.id, target.uri) || catalogArtistsMatch(target.artist, now.artist);
     }
     return sameId(now.id, target.uri) || sameName(now.track, target.title);
+  }
+  if (kind === "episode") {
+    if (sameId(now.id, target.uri)) return true;
+    if (target.title.trim().length === 0 && target.artist.trim().length > 0) {
+      return catalogArtistsMatch(target.artist, now.artist);
+    }
+    if (sameName(now.track, target.title)) return true;
+    if (target.artist.length > 0 && catalogArtistsMatch(target.artist, now.artist)) return true;
+    if (target.title.length > 0 && (showNameContains(target.title, now.artist) || showNameContains(target.title, now.track))) return true;
+    return false;
   }
   if (kind === "artist") return sameName(now.artist, target.artist) || sameName(now.artist, target.title);
   if (kind === "show") {

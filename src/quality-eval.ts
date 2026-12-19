@@ -5,6 +5,7 @@ import { isRecord } from "./record.ts";
 import { safeWritePath } from "./safe-path.ts";
 import { catalogArtistsMatch } from "./music/catalog-artist.ts";
 import { calendarDayStamp, soloPerformance } from "./spotify-link.ts";
+import { urlsInText } from "./station.ts";
 import type { SearchHit } from "./web-search.ts";
 
 const SPOKEN_URL = "http://example.com/stream.mp3";
@@ -562,9 +563,9 @@ function sourceHit(trace: TurnTrace): SearchHit | null {
   const started = urlKey(trace.startedUrl);
   const byUrl = new Map<string, SearchHit>();
   for (const hit of trace.searchHits) {
-    const url = hit.url?.trim() ?? "";
-    if (url.length === 0) continue;
-    byUrl.set(urlKey(url), hit);
+    for (const url of catalogUrlsOnHit(hit)) {
+      byUrl.set(urlKey(url), hit);
+    }
   }
   const direct = byUrl.get(started);
   if (direct !== undefined) return direct;
@@ -581,14 +582,14 @@ function sourceHit(trace: TurnTrace): SearchHit | null {
 function expectMatches(item: QualityCase, hit: SearchHit, startedUrl: string, evidence: readonly SearchHit[]): boolean {
   const expect = item.expect;
   if (expect === undefined) return false;
-  if (expect.artist !== undefined && !artistsMatch(hitArtist(hit.title), expect.artist)) return false;
+  if (expect.artist !== undefined && !artistMatchesPlay(hit, startedUrl, evidence, expect.artist)) return false;
   if (expect.station !== undefined && !hasStationToken(hit.title, expect.station) && !hasStationToken(startedUrl, expect.station)) return false;
   if (expect.words !== undefined && !wordsMatchPlay(expect.words, hit, startedUrl, evidence)) return false;
   if (expect.decade !== undefined && !hitYearIn(hit, expect.decade, evidence)) return false;
   if (expect.catalog !== undefined && !catalogPage(startedUrl, expect.catalog)) return false;
-  if (expect.first === true && !isEarliestAlbum(hit, evidence)) return false;
+  if (expect.first === true && !isEarliestAlbum(hit, evidence, startedUrl)) return false;
   if (expect.latest === true && expect.catalog === "album") {
-    if (!isNewestAlbum(hit, evidence)) return false;
+    if (!isNewestAlbum(hit, evidence, startedUrl)) return false;
   } else if (expect.latest === true && !isNewest(hit, evidence, expect.words ?? []) && !showStartsLatest(startedUrl, hit, expect.words ?? [])) {
     return false;
   }
@@ -672,19 +673,50 @@ function isSpecialAlbum(title: string): boolean {
   return /\b(?:anthology|box|compilation|cover|covers|deluxe|expanded|karaoke|legacy|live|remix|remixes|tribute)\b/i.test(title);
 }
 
+function catalogUrlsOnHit(hit: SearchHit): string[] {
+  const urls: string[] = [];
+  const page = hit.url?.trim() ?? "";
+  if (page.length > 0) urls.push(page);
+  for (const url of urlsInText(`${hit.title} ${hit.content}`)) {
+    if (!urls.includes(url)) urls.push(url);
+  }
+  return urls;
+}
+
+function artistOnHit(hit: SearchHit, artist: string): boolean {
+  if (artistsMatch(hitArtist(hit.title), artist)) return true;
+  const blob = `${hit.title} ${hit.content}`;
+  if (phraseIn(blob, artist)) return true;
+  return artistsMatch(hitArtist(hit.content), artist);
+}
+
+function artistMatchesPlay(hit: SearchHit, startedUrl: string, evidence: readonly SearchHit[], artist: string): boolean {
+  if (artistOnHit(hit, artist)) return true;
+  const started = urlKey(startedUrl);
+  for (const item of evidence) {
+    if (!catalogUrlsOnHit(item).some((url) => urlKey(url) === started)) continue;
+    if (artistOnHit(item, artist)) return true;
+  }
+  return false;
+}
+
 function albumYears(evidence: readonly SearchHit[]): { url: string; year: number; plain: boolean }[] {
   const rows: { url: string; year: number; plain: boolean }[] = [];
   for (const item of evidence) {
-    const url = item.url?.trim() ?? "";
-    if (!catalogPage(url, "album")) continue;
-    rows.push({ url: urlKey(url), year: statedYear(`${item.title} ${item.content}`), plain: !isSpecialAlbum(item.title) });
+    const text = `${item.title} ${item.content}`;
+    const plain = !isSpecialAlbum(item.title);
+    const year = statedYear(text);
+    for (const url of catalogUrlsOnHit(item)) {
+      if (!catalogPage(url, "album")) continue;
+      rows.push({ url: urlKey(url), year, plain });
+    }
   }
   return rows;
 }
 
-function isEarliestAlbum(hit: SearchHit, evidence: readonly SearchHit[]): boolean {
+function isEarliestAlbum(hit: SearchHit, evidence: readonly SearchHit[], startedUrl: string): boolean {
   const rows = albumYears(evidence).filter((row) => row.year > 0);
-  const played = urlKey(hit.url ?? "");
+  const played = urlKey(startedUrl);
   if (!rows.some((row) => row.url === played)) return false;
   let earliest = rows[0]?.year ?? 0;
   for (const row of rows) if (row.year < earliest) earliest = row.year;
@@ -694,9 +726,9 @@ function isEarliestAlbum(hit: SearchHit, evidence: readonly SearchHit[]): boolea
   return pool.some((row) => row.url === played);
 }
 
-function isNewestAlbum(hit: SearchHit, evidence: readonly SearchHit[]): boolean {
+function isNewestAlbum(hit: SearchHit, evidence: readonly SearchHit[], startedUrl: string): boolean {
   const rows = albumYears(evidence).filter((row) => row.year > 0);
-  const played = urlKey(hit.url ?? "");
+  const played = urlKey(startedUrl);
   const plain = rows.filter((row) => row.plain);
   const pool = plain.length > 0 ? plain : rows;
   let newest = 0;
@@ -748,7 +780,10 @@ function wordsMatchPlay(expected: readonly string[], hit: SearchHit, startedUrl:
   const titleWords = catalogTitleWords(hit.title);
   if (titleWords.length === 0) return false;
   const started = urlKey(startedUrl);
-  return evidence.some((other) => urlKey(other.url ?? "") !== started && catalogHitSupports(other, titleWords, expected));
+  return evidence.some((other) => {
+    if (catalogUrlsOnHit(other).some((url) => urlKey(url) === started)) return false;
+    return catalogHitSupports(other, titleWords, expected);
+  });
 }
 
 function catalogHitSupports(hit: SearchHit, titleWords: readonly string[], expected: readonly string[]): boolean {
