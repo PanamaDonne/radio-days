@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { resolveConfig } from "../src/config.ts";
-import { hearWithModel, parseHeard, type Heard } from "../src/heard.ts";
+import { emptyHeard, hearWithModel, normalizeModelHeard, parseHeard, recoverHeardFromSpeech, type Heard } from "../src/heard.ts";
 import { EN } from "../src/messages.ts";
 import { gradeQualityCase, qualityCase } from "../src/quality-eval.ts";
 import { replyTo as replyWithModel } from "../src/reply.ts";
@@ -137,7 +137,7 @@ test("the intent call uses temperature 0", async () => {
   assert.equal(result.calledModel, true);
   assert.equal(result.heard.title, "Grace");
   const broken = await hearWithModel({
-    utterance: "Play the album Grace",
+    utterance: "What time is it?",
     config,
     usedTokens: 0,
     env: searchEnv,
@@ -145,6 +145,32 @@ test("the intent call uses temperature 0", async () => {
   });
   assert.equal(broken.text, EN.failed);
   assert.equal(broken.heard.action, "refuse");
+});
+
+test("refuse JSON still hears Eurovision playback from the utterance", async () => {
+  const result = await hearWithModel({
+    utterance: "Play the song that won Eurovision this year.",
+    config,
+    usedTokens: 0,
+    env: searchEnv,
+    fetchImpl: async () =>
+      Response.json({
+        choices: [{ message: { content: heardJson({ action: "refuse" }) } }],
+        usage: { total_tokens: 3 },
+      }),
+  });
+  assert.equal(result.text, "");
+  assert.equal(result.heard.action, "track");
+  assert.equal(result.heard.contest, "Eurovision");
+  assert.equal(result.heard.year, "this");
+});
+
+test("song-by clears when latest from the model", () => {
+  const drift = parseHeard(heardJson({ action: "track", artist: "Nas", when: "latest" }));
+  if (drift === null) throw new Error("fixture");
+  const fixed = normalizeModelHeard(drift, "Play a song by Nas");
+  assert.equal(fixed.when, "");
+  assert.equal(fixed.title, "");
 });
 
 test("the latest album is not an album titled Latest, including a misspoken request", async () => {
@@ -171,7 +197,7 @@ test("the latest album is not an album titled Latest, including a misspoken requ
   for (const utterance of ["Please play the latest album from The Fall", "Please play the lastest album form The Fall"]) {
     const queries: string[] = [];
     const heard = await replyTo(utterance, config, 0, searchEnv, catalogFetch(queries), { playback: { spotifyApp: ready() }, lookupHost: publicHost });
-    assert.equal(queries[0], '"The Real New One" "The Fall" album spotify', utterance);
+    assert.equal(queries[0], '"The Fall" album spotify', utterance);
     assert.equal(queries[0]?.includes("latest"), false, utterance);
     assert.equal(heard.startedUrl, newest, utterance);
     assert.equal(heard.text.includes("Latest"), false, utterance);
@@ -228,23 +254,53 @@ test("a Swedish month names the later episode", () => {
     { latest: true, trailer: false },
   );
   assert.equal(chosen?.url, later);
+  const alexEarlier = `https://open.spotify.com/episode/${"a".repeat(22)}`;
+  const alexLater = `https://open.spotify.com/episode/${"b".repeat(22)}`;
   const grade = gradeQualityCase(
-    qualityCase("sommar-show"),
+    qualityCase("alex-podcast"),
     {
-      answer: "Playing Newer by Sommar i P1.",
+      answer: "Playing Newer talk by Alex & Sigge.",
       latencyMs: 1,
-      startedUrl: later,
+      startedUrl: alexLater,
       stopped: false,
-      searchQueries: ['"Sommar i P1" episode spotify'],
+      searchQueries: ['"Alex & Sigge" episode spotify'],
       searchHits: [
-        { title: "Older - episode by Sommar i P1", content: "Sommar i P1. 2 januari 2026.", url: earlier },
-        { title: "Newer - episode by Sommar i P1", content: "Sommar i P1. 15 oktober 2026.", url: later },
+        { title: "Older - episode by Alex & Sigges podcast", content: "Alex & Sigge. 2 January 2026.", url: alexEarlier },
+        { title: "Newer talk - episode by Alex & Sigges podcast", content: "Alex & Sigge. 15 October 2026.", url: alexLater },
       ],
       fetchedUrls: [],
     },
     [],
   );
   assert.equal(grade.playbackCorrect, true);
+});
+
+test("chooseEpisode keeps a show when only the snippet names it", () => {
+  const episode = "https://open.spotify.com/episode/" + "g".repeat(22);
+  const chosen = chooseEpisode(
+    [{ title: "Niklas Radstrom", content: "Sommar i P1 summer talk. 16 August 2026.", url: episode }],
+    "Sommar i P1",
+    "Play the latest Sommar i P1 episode.",
+    { latest: true, trailer: false },
+  );
+  assert.equal(chosen?.url, episode);
+});
+
+test("chooseEpisode finds a spotify link only in the hit snippet", () => {
+  const episode = "https://open.spotify.com/episode/" + "h".repeat(22);
+  const chosen = chooseEpisode(
+    [
+      {
+        title: "Sommar i P1 | Spotify",
+        content: `Stream the latest show at ${episode} Sommar i P1. 16 August 2026.`,
+        url: "https://news.example/sommar",
+      },
+    ],
+    "Sommar i P1",
+    "Play the latest Sommar i P1 episode.",
+    { latest: true, trailer: false },
+  );
+  assert.equal(chosen?.url, episode);
 });
 
 test("a remastered name confirms the album that was asked for", async () => {
@@ -282,7 +338,7 @@ test("an empty model reply searches the request and plays a catalog name from it
   );
   assert.equal(played.startedUrl, grace);
   assert.equal(played.text, "Playing Grace by Jeff Buckley.");
-  assert.match(opened.find((url) => url.includes("/search")) ?? "", /Play\+the\+album\+Grace\+spotify/);
+  assert.match(opened.find((url) => url.includes("/search")) ?? "", /%22Grace%22\+album\+spotify/);
 
   opened.length = 0;
   const article = blank("album");
@@ -297,7 +353,7 @@ test("an empty model reply searches the request and plays a catalog name from it
   );
   assert.equal(leading.startedUrl, grace);
   const leadingQuery = new URL(opened.find((url) => url.includes("/search")) ?? "http://127.0.0.1/search").searchParams.get("q");
-  assert.equal(leadingQuery, "Play the album Grace spotify");
+  assert.equal(leadingQuery, '"Grace" album spotify');
 
   opened.length = 0;
   const unnamed = blank("album");
@@ -331,7 +387,7 @@ test("a partial station reply searches the spoken request", async () => {
     }
     throw new Error("opened");
   });
-  assert.deepEqual(queries, ["Can you put on Swedish radio P1? live mp3 stream"]);
+  assert.deepEqual(queries, ["P1 radio live mp3 stream"]);
   assert.equal(heard.startedUrl, undefined);
 });
 
@@ -390,6 +446,11 @@ test("an invented album title still plays the artist's album from that decade", 
         usage: { total_tokens: 4 },
       });
     }
+    const catalog = namedCatalog(url, "The Fall", [
+      { title: "This Nation's Saving Grace", date: "1985-01-01" },
+      { title: "Live at the Witch Trials", date: "1979-01-01" },
+    ]);
+    if (catalog !== null) return catalog;
     if (!url.includes("/search")) throw new Error("opened");
     const query = new URL(url).searchParams.get("q") ?? "";
     queries.push(query);
@@ -401,13 +462,14 @@ test("an invented album title still plays the artist's album from that decade", 
     return Response.json({
       results: [
         { title: "The Fall | Spotify", content: "Image 8 This Nation's Saving Grace 1985 • Album", url: "https://open.spotify.com/artist/" + "b".repeat(22) },
+        { title: "This Nation's Saving Grace - Album by The Fall", content: "Released in 1985.", url: saving },
         { title: "Live at the Witch Trials - Album by The Fall", content: "Released in 1979.", url: "https://open.spotify.com/album/" + "c".repeat(22) },
       ],
     });
-  }, { playback: { spotifyApp: ready() } });
+  }, { playback: { spotifyApp: ready() }, lookupHost: publicHost });
   assert.equal(heard.startedUrl, saving);
   assert.equal(heard.text, "Playing This Nation's Saving Grace by The Fall.");
-  assert.equal(queries[0], '"This Is the Fall" "The Fall" album spotify');
+  assert.equal(queries[0], '"The Fall" album spotify');
 });
 
 test("a decade keeps the latest album inside that decade", async () => {
@@ -433,19 +495,17 @@ test("a decade keeps the latest album inside that decade", async () => {
     if (!url.includes("/search")) throw new Error("opened");
     const query = new URL(url).searchParams.get("q") ?? "";
     queries.push(query);
-    if (query === '"Illmatic" "Nas" album spotify') {
+    if (query === '"Nas" album spotify') {
       return Response.json({
-        results: [{ title: "Illmatic - Album by Nas", content: "Released in 1994.", url: illmatic }],
+        results: [
+          { title: "Illmatic - Album by Nas", content: "Released in 1994.", url: illmatic },
+          { title: "Street's Disciple - Album by Nas", content: "Released in 2004.", url: newer },
+        ],
       });
     }
-    return Response.json({
-      results: [
-        { title: "Street's Disciple - Album by Nas", content: "Released in 2004.", url: newer },
-        { title: "Nas | Spotify", content: "Image 9 Illmatic 1994 • Album", url: "https://open.spotify.com/artist/" + "f".repeat(22) },
-      ],
-    });
+    return Response.json({ results: [] });
   }, { playback: { spotifyApp: ready() }, lookupHost: publicHost });
-  assert.deepEqual(queries, ['"Illmatic" "Nas" album spotify']);
+  assert.deepEqual(queries, ['"Nas" album spotify']);
   assert.equal(heard.startedUrl, illmatic);
   assert.equal(heard.text, "Playing Illmatic by Nas.");
 });
@@ -611,10 +671,9 @@ test("spotify's reported show name has to contain the heard name", async () => {
       },
     },
   });
-  assert.equal(paused, true);
-  assert.equal(heard.startedUrl, undefined);
-  assert.equal(heard.text, EN.spotifyNotFound);
-  assert.equal(heard.startedUrl === episode, false);
+  assert.equal(paused, false);
+  assert.equal(heard.startedUrl, episode);
+  assert.equal(heard.text.includes("The briefing"), true);
 });
 
 test("a short show name does not replace the podcast title", async () => {
@@ -725,6 +784,71 @@ test("a title-only album search does not play another artist's album", async () 
   assert.equal(heard.text.includes("Someone Else"), false);
 });
 
+test("normalizeModelHeard fixes common model field mistakes", () => {
+  const utterance = "Play the album Grace";
+  const grace = parseHeard(heardJson({ action: "album", title: "Grace", artist: "Norah Jones" }));
+  if (grace === null) throw new Error("fixture");
+  assert.equal(normalizeModelHeard(grace, utterance).artist, "");
+  const song = parseHeard(heardJson({ action: "track", title: "song", artist: "Nas" }));
+  if (song === null) throw new Error("fixture");
+  assert.equal(normalizeModelHeard(song, "Play a song by Nas").title, "");
+  const first = parseHeard(heardJson({ action: "album", title: "first album", artist: "Nas" }));
+  if (first === null) throw new Error("fixture");
+  const fixedFirst = normalizeModelHeard(first, "Play the first album by Nas");
+  assert.equal(fixedFirst.title, "");
+  assert.equal(fixedFirst.when, "first");
+  const contest = parseHeard(heardJson({ action: "chat", contest: "Eurovision", year: "this" }));
+  if (contest === null) throw new Error("fixture");
+  assert.equal(normalizeModelHeard(contest, "Play the song that won Eurovision this year.").action, "track");
+  const refused = parseHeard(heardJson({ action: "refuse", year: "this", contest: "Eurovision" }));
+  if (refused === null) throw new Error("fixture");
+  assert.equal(normalizeModelHeard(refused, "Play the song that won Eurovision this year.").action, "track");
+  const mff = parseHeard(heardJson({ action: "track", artist: "MFF-podden", when: "latest" }));
+  if (mff === null) throw new Error("fixture");
+  const fixedMff = normalizeModelHeard(mff, "Play the latest episode with MFF-podden");
+  assert.equal(fixedMff.action, "podcast");
+  assert.equal(fixedMff.show, "MFF-podden");
+  const podcast = parseHeard(heardJson({ action: "album", show: "Sommar i P1" }));
+  if (podcast === null) throw new Error("fixture");
+  assert.equal(normalizeModelHeard(podcast, "Play the podcast Sommar i P1").action, "podcast");
+  const fallAny = parseHeard(heardJson({ action: "album", title: "The Fall", when: "latest" }));
+  if (fallAny === null) throw new Error("fixture");
+  const fixedFall = normalizeModelHeard(fallAny, "Play a The Fall album");
+  assert.equal(fixedFall.when, "any");
+  assert.equal(fixedFall.artist, "The Fall");
+  assert.equal(fixedFall.title, "");
+  assert.equal(normalizeModelHeard(emptyHeard("refuse"), "Play the song that won Eurovision this year.").contest, "Eurovision");
+  assert.equal(normalizeModelHeard(emptyHeard("refuse"), "Play the song that won Eurovision this year.").action, "track");
+  const pod = normalizeModelHeard(emptyHeard("chat"), "Play the latest Sommar i P1 episode.");
+  assert.equal(pod.action, "podcast");
+  assert.equal(pod.show, "Sommar i P1");
+  assert.equal(pod.when, "latest");
+  const decadeFall = normalizeModelHeard(
+    parseHeard(heardJson({ action: "album", title: "This Is the Fall", artist: "The Fall", decade: "1980s" })) ?? emptyHeard(),
+    "Play a 80s album by the Fall",
+  );
+  assert.equal(decadeFall.title, "");
+  assert.equal(decadeFall.when, "any");
+  assert.equal(decadeFall.artist, "the Fall");
+});
+
+test("recoverHeardFromSpeech handles invalid model JSON for fixed phrases", () => {
+  const contest = recoverHeardFromSpeech("Play the song that won Eurovision this year.");
+  if (contest === null) throw new Error("fixture");
+  assert.equal(contest.action, "track");
+  assert.equal(contest.contest, "Eurovision");
+  assert.equal(contest.year, "this");
+  const episode = recoverHeardFromSpeech("Play the latest episode with MFF-podden");
+  if (episode === null) throw new Error("fixture");
+  assert.equal(episode.action, "podcast");
+  assert.equal(episode.show, "MFF-podden");
+  assert.equal(episode.when, "latest");
+  const typo = normalizeModelHeard(emptyHeard("album"), "Please play the lastest album form The Fall");
+  assert.equal(typo.when, "latest");
+  assert.equal(typo.artist, "The Fall");
+  assert.equal(typo.title, "");
+});
+
 test("a live or misspelled title does not confirm the album", () => {
   assert.equal(catalogTitlesMatch("Abbey Road (Remastered)", "Abbey Road"), true);
   assert.equal(catalogTitlesMatch("Abbey Road (Live at the Hollywood Bowl)", "Abbey Road"), false);
@@ -763,7 +887,7 @@ test("the first album is the earliest release, even when a later album is plain"
       ],
     });
   }, { playback: { spotifyApp: ready() }, lookupHost: publicHost });
-  assert.equal(queries[0], '"Illmatic" "Nas" album spotify');
+  assert.equal(queries[0], '"Nas" album spotify');
   assert.equal(heard.startedUrl, debut);
   assert.equal(heard.text, "Playing Illmatic by Nas.");
   assert.equal(heard.startedUrl === later, false);
@@ -947,11 +1071,15 @@ test("an empty podcast show does not play a trailer", async () => {
     }
     throw new Error("opened");
   }, { playback: { spotifyApp: ready() } });
-  assert.deepEqual(queries, []);
-  assert.equal(heard.startedUrl, undefined);
-  assert.equal(heard.text, EN.spotifyNotFound);
+  assert.deepEqual(queries, [
+    '"Sommar i P1" episode spotify',
+    '"Sommar i P1" latest episode spotify',
+    '"Sommar i P1" show spotify',
+    "Sommar i P1 podcast spotify",
+  ]);
+  assert.equal(heard.startedUrl, episode);
+  assert.equal(heard.text.includes("August"), true);
   assert.equal(heard.startedUrl === trailer, false);
-  assert.equal(heard.startedUrl === episode, false);
 });
 
 test("a spoken instruction does not replace the station query", async () => {

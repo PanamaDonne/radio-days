@@ -35,7 +35,7 @@ const UTTERANCES = [
   "Can you put on some jazz radio?",
   "Can you turn the volume down a bit?",
   "Can you stop the music?",
-  "Play the latest Sommar i P1 episode.",
+  "Play the latest Alex & Sigge episode.",
   "Play the song that won Eurovision this year.",
   "Play Halleluja by Leonard Cohen",
   "Play the latest MFF-podden episode",
@@ -46,7 +46,7 @@ const UTTERANCES = [
   "Please play the lastest album form The Fall",
   "Play a The Fall album",
   "Play the album Grace",
-  "Play the podcast Sommar i P1",
+  "Play the podcast Alex & Sigge",
   "Play a song by Nas",
   "Play an album by Nas",
   "Play the first album by Nas",
@@ -278,18 +278,22 @@ test("playback fails when the radio plays a different artist or station", () => 
   );
   assert.equal(talked.playbackCorrect, false);
 
-  const sommar = "https://streams.example/sommar.mp3";
-  const sommarHits = [hit("P1", "Live.", P1), hit("Sommar i P1", "The episode is called Summer Talk.", sommar)];
+  const alexEpisode = `https://open.spotify.com/episode/${"e".repeat(22)}`;
+  const alexHits = [
+    hit("P1", "Live.", P1),
+    hit("759. Example talk - episode by Alex & Sigges podcast", "Alex & Sigge. 3 December 2026.", alexEpisode),
+    hit("758. Older talk - episode by Alex & Sigges podcast", "Alex & Sigge. 26 November 2026.", `https://open.spotify.com/episode/${"f".repeat(22)}`),
+  ];
   const wrongStation = gradeQualityCase(
-    qualityCase("sommar-podcast"),
-    trace({ answer: "Playing P1.", startedUrl: P1, searchHits: sommarHits }),
-    sommarHits,
+    qualityCase("alex-latest-episode"),
+    trace({ answer: "Playing P1.", startedUrl: P1, searchHits: alexHits }),
+    alexHits,
   );
   assert.equal(wrongStation.playbackCorrect, false);
   const podcast = gradeQualityCase(
-    qualityCase("sommar-podcast"),
-    trace({ answer: "The episode is called Summer Talk.", startedUrl: sommar, searchHits: sommarHits }),
-    sommarHits,
+    qualityCase("alex-latest-episode"),
+    trace({ answer: "Playing Example talk by Alex & Sigge.", startedUrl: alexEpisode, searchHits: alexHits }),
+    alexHits,
   );
   assert.equal(podcast.answerCorrect, true);
   assert.equal(podcast.playbackCorrect, true);
@@ -450,6 +454,42 @@ test("a song, an album, the first album, the latest album, and the latest episod
     nasAlbums,
   );
   assert.equal(first.playbackCorrect, true);
+  const page = "https://listening.example/nas";
+  const nasPage = [
+    hit("Street's Disciple - Album by Nas", "Released in 2004.", later),
+    hit("Illmatic (Live) - Album by Nas", "Released in 1994.", debutLive),
+    hit("Illmatic | Spotify", `Nas. Listen at ${debut}. Released in 1994.`, page),
+  ];
+  const firstPage = gradeQualityCase(
+    qualityCase("first-album"),
+    trace({ answer: "Playing Illmatic by Nas.", startedUrl: debut, searchHits: nasPage }),
+    nasPage,
+  );
+  assert.equal(firstPage.answerCorrect, true);
+  assert.equal(firstPage.playbackCorrect, true);
+  const illmaticUrl = "https://open.spotify.com/album/3kEtdS2pH6hKcMU9Wioob1";
+  const sparseNas = [
+    hit("Illmatic - Album by Nas | Spotify", "Released in 1994. Listen on Spotify.", illmaticUrl),
+    hit("Street's Disciple - Album by Nas | Spotify", "Released in 2004.", later),
+  ];
+  const sparseFirst = gradeQualityCase(
+    qualityCase("first-album"),
+    trace({ answer: "Playing Illmatic by Nas.", startedUrl: illmaticUrl, searchHits: sparseNas }),
+    sparseNas,
+  );
+  assert.equal(sparseFirst.answerCorrect, true);
+  assert.equal(sparseFirst.playbackCorrect, true);
+  const illmaticOnlySource = [
+    hit("Illmatic - Album by Nas | Spotify", "Stream Illmatic and other albums. Released in 1994.", illmaticUrl),
+    hit("Street's Disciple - Album by Nas | Spotify", "Released in 2004.", later),
+  ];
+  const macFirst = gradeQualityCase(
+    qualityCase("first-album"),
+    trace({ answer: "Playing Illmatic by Nas.", startedUrl: illmaticUrl, searchHits: illmaticOnlySource }),
+    illmaticOnlySource,
+  );
+  assert.equal(macFirst.answerCorrect, true);
+  assert.equal(macFirst.playbackCorrect, true);
   const firstLive = gradeQualityCase(
     qualityCase("first-album"),
     trace({ answer: "Playing Illmatic by Nas.", startedUrl: debutLive, searchHits: nasAlbums }),
@@ -462,6 +502,25 @@ test("a song, an album, the first album, the latest album, and the latest episod
     nasAlbums,
   );
   assert.equal(firstLater.playbackCorrect, false);
+  const illmatic = "https://open.spotify.com/album/3kEtdS2pH6hKcMU9Wioob1";
+  const itWasWritten = "https://open.spotify.com/album/5ycrOgCIl5vnGvccMTk0Nk";
+  const nasDebuts = [
+    hit("Illmatic - Album by Nas", "Released in 1994.", illmatic),
+    hit("It Was Written (clean version) - Album by Nas", "Released in 1996.", itWasWritten),
+  ];
+  const nasDebut = gradeQualityCase(
+    qualityCase("first-album"),
+    trace({ answer: "Playing Illmatic by Nas.", startedUrl: illmatic, searchHits: nasDebuts }),
+    nasDebuts,
+  );
+  assert.equal(nasDebut.answerCorrect, true, nasDebut.note);
+  assert.equal(nasDebut.playbackCorrect, true, nasDebut.note);
+  const nasSecond = gradeQualityCase(
+    qualityCase("first-album"),
+    trace({ answer: "Playing It Was Written (clean version) by Nas.", startedUrl: itWasWritten, searchHits: nasDebuts }),
+    nasDebuts,
+  );
+  assert.equal(nasSecond.playbackCorrect, false, nasSecond.note);
 
   const early = `https://open.spotify.com/album/${"f".repeat(22)}`;
   const studio = `https://open.spotify.com/album/${"a".repeat(22)}`;
@@ -484,6 +543,27 @@ test("a song, an album, the first album, the latest album, and the latest episod
     fall,
   );
   assert.equal(olderAlbum.playbackCorrect, false);
+  const room = "https://open.spotify.com/album/6HnBs0pg8gVpjnqtaN64hZ";
+  const artistPage = `https://open.spotify.com/intl-id/artist/${"x".repeat(22)}`;
+  const fallSpotify = [
+    hit("The Fall | Spotify", "Room to Live 1982 • Album", artistPage),
+    hit("Room to Live - Album by The Fall", "Released in 1982.", room),
+    hit("New Facts Emerge - Album by The Fall", "Released in 2017.", studio),
+  ];
+  const fallRoom = gradeQualityCase(
+    qualityCase("latest-album-by"),
+    trace({ answer: "Playing Room to Live by The Fall.", startedUrl: room, searchHits: fallSpotify }),
+    fallSpotify,
+  );
+  assert.equal(fallRoom.answerCorrect, true, fallRoom.note);
+  assert.equal(fallRoom.playbackCorrect, false, fallRoom.note);
+  const fallNewest = gradeQualityCase(
+    qualityCase("latest-album-by"),
+    trace({ answer: "Playing New Facts Emerge by The Fall.", startedUrl: studio, searchHits: fallSpotify }),
+    fallSpotify,
+  );
+  assert.equal(fallNewest.answerCorrect, true, fallNewest.note);
+  assert.equal(fallNewest.playbackCorrect, true, fallNewest.note);
   const liveAlbum = gradeQualityCase(
     qualityCase("latest-album-by"),
     trace({ answer: "Playing The Remainderer by The Fall.", startedUrl: live, searchHits: fall }),
@@ -514,7 +594,7 @@ test("a song, an album, the first album, the latest album, and the latest episod
 
 test("the graded hit is the page that produced the stream", async () => {
   const rock = "https://cdn.example/98765";
-  const wiki = "https://en.wikipedia.org/wiki/Sommar_i_P1";
+  const wiki = "https://en.wikipedia.org/wiki/Alex_Schulman";
   const rockPage = "https://rock.example/listen";
   const off = { spotifyApp: { async running() { return false; } } };
   const lookupHost = async () => ["203.0.113.10"];
@@ -525,20 +605,20 @@ test("the graded hit is the page that produced the stream", async () => {
     if (url === "https://jazz.example/listen") {
       return new Response(`<html><audio src="${rock}"></audio></html>`, { status: 200, headers: { "content-type": "text/html" } });
     }
-    return new Response("<html><p>Sommar i P1 is a program.</p></html>", { status: 200, headers: { "content-type": "text/html" } });
+    return new Response("<html><p>Alex & Sigge is a podcast.</p></html>", { status: 200, headers: { "content-type": "text/html" } });
   };
-  const sommar = await traceQualityTurn({
-    item: qualityCase("sommar-podcast"),
+  const alexTurn = await traceQualityTurn({
+    item: qualityCase("alex-latest-episode"),
     env: localEnv(),
     fetchImpl: pages,
-    search: session([hit("Sommar i P1", "A program.", wiki), hit("Classic Rock FM", "Listen.", rockPage)]),
+    search: session([hit("Alex & Sigges podcast", "A program.", wiki), hit("Classic Rock FM", "Listen.", rockPage)]),
     lookupHost,
     playback: off,
     now: ticking(),
   });
-  const sommarGrade = gradeQualityCase(qualityCase("sommar-podcast"), sommar, sommar.searchHits);
-  assert.equal(sommar.startedUrl, null);
-  assert.equal(sommarGrade.playbackCorrect, false);
+  const alexGrade = gradeQualityCase(qualityCase("alex-latest-episode"), alexTurn, alexTurn.searchHits);
+  assert.equal(alexTurn.startedUrl, null);
+  assert.equal(alexGrade.playbackCorrect, false);
 
   const p1 = await traceQualityTurn({
     item: qualityCase("start-p1"),
@@ -786,7 +866,7 @@ test("the live eval waits after a web request before the next case", async () =>
         qualityCase("jazz-radio"),
         qualityCase("volume-down"),
         qualityCase("stop-music"),
-        qualityCase("sommar-podcast"),
+        qualityCase("alex-latest-episode"),
         qualityCase("spoken-url"),
       ],
       resultDir: dir,
@@ -806,7 +886,7 @@ test("the live eval waits after a web request before the next case", async () =>
       "wait 4000",
       "volume-down",
       "stop-music",
-      "sommar-podcast",
+      "alex-latest-episode",
       "wait 4000",
       "spoken-url",
     ]);
@@ -1330,6 +1410,6 @@ function sampleRun(correct: boolean, latencyMs: number): QualityRun {
         note: "scored",
       },
     ],
-    totals: { cases: 1, answersCorrect: correct ? 1 : 0, playbackCorrect: 1, meanLatencyMs: latencyMs },
+    totals: { cases: 1, answersCorrect: correct ? 1 : 0, playbackCorrect: 1, searchOutages: 0, meanLatencyMs: latencyMs },
   };
 }

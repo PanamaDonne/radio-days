@@ -181,7 +181,11 @@ export async function answerStation(input: {
 }): Promise<{ text: string; calledModel: false; usedTokens: number; stationUrl?: string; subject?: MusicSubject }> {
   const checked = checkedStationQuery(input.query, input.protectedText);
   if (!checked.ok) {
-    const text = checked.reason === "protected" ? EN.failed : EN.stationFailed;
+    const query = input.query.trim();
+    const text =
+      checked.reason === "protected" && !/https?:\/\//i.test(query) && !/spotify:(?:album|artist|track|episode|show):/i.test(query)
+        ? EN.failed
+        : EN.stationFailed;
     return { text, calledModel: false, usedTokens: input.usedTokens };
   }
   const stationQuery = checked.query;
@@ -278,7 +282,20 @@ function hitScore(hit: SearchHit, hint: readonly string[]): number {
   if (url.length > 0 && looksLikeStream(url)) score += 8;
   if (/(?:\.m3u8?|\.pls|\bmp3\b|\baac\b|icecast|shoutcast)/i.test(`${url}\n${hit.content}`)) score += 4;
   if (/\b(?:radio|station|listen|live|stream)\b/i.test(`${hit.title}\n${url}`)) score += 2;
+  score += broadcastHostBias(url);
   return score;
+}
+
+function broadcastHostBias(url: string): number {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return 0;
+  }
+  if (host.includes("bandcamp.com") || host.includes("soundcloud.com") || host.includes("youtube.com")) return -12;
+  if (host.includes("sverigesradio") || host.endsWith(".sr.se") || host === "sr.se") return 8;
+  return 0;
 }
 
 export function urlsInText(text: string): string[] {
@@ -826,10 +843,12 @@ function streamRank(value: string, hint: readonly string[], label = ""): number 
   const hay = `${label}\n${url.hostname}\n${streamPath(url)}`;
   const hinted = hint.some((token) => wordOnBoundary(hay, token));
   const direct = /(?:mp3|aac|ogg|opus|flac|m4a|wav)/.test(streamPath(url));
-  if (hinted && direct) return 0;
-  if (hinted) return 1;
-  if (direct) return 2;
-  return 3;
+  let rank = 3;
+  if (hinted && direct) rank = 0;
+  else if (hinted) rank = 1;
+  else if (direct) rank = 2;
+  rank -= Math.min(2, Math.max(-2, Math.round(broadcastHostBias(value) / 6)));
+  return rank;
 }
 
 function titleFor(hitTitle: string, query: string, streamUrl: string, metadata: string): string {

@@ -29,7 +29,7 @@ test("a station query is searched as given, and a URL, a secret, or an empty que
   };
   assert.equal((await answerStation({ ...base, query: "   " })).text, EN.stationFailed);
   assert.equal((await answerStation({ ...base, query: "garage code 4821" })).text, EN.failed);
-  assert.equal((await answerStation({ ...base, protectedText: [], query: "https://evil.example/stream" })).text, EN.failed);
+  assert.equal((await answerStation({ ...base, protectedText: [], query: "https://evil.example/stream" })).text, EN.stationFailed);
   assert.equal((await answerStation({ ...base, protectedText: [], query: "password=hunter2" })).text, EN.failed);
   assert.equal((await answerStation({ ...base, protectedText: [], query: "P1" })).text, EN.webSearchEmpty);
   assert.deepEqual(searched, ["P1 radio live mp3 stream"]);
