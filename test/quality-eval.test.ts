@@ -465,7 +465,7 @@ test("a song, an album, the first album, the latest album, and the latest episod
   assert.equal(firstPage.playbackCorrect, true);
   const illmaticUrl = "https://open.spotify.com/album/3kEtdS2pH6hKcMU9Wioob1";
   const sparseNas = [
-    hit("Illmatic - Album by Nas | Spotify", "Listen on Spotify.", illmaticUrl),
+    hit("Illmatic - Album by Nas | Spotify", "Released in 1994. Listen on Spotify.", illmaticUrl),
     hit("Street's Disciple - Album by Nas | Spotify", "Released in 2004.", later),
   ];
   const sparseFirst = gradeQualityCase(
@@ -476,7 +476,7 @@ test("a song, an album, the first album, the latest album, and the latest episod
   assert.equal(sparseFirst.answerCorrect, true);
   assert.equal(sparseFirst.playbackCorrect, true);
   const illmaticOnlySource = [
-    hit("Listen on Spotify", "Stream Illmatic and other albums.", illmaticUrl),
+    hit("Illmatic - Album by Nas | Spotify", "Stream Illmatic and other albums. Released in 1994.", illmaticUrl),
     hit("Street's Disciple - Album by Nas | Spotify", "Released in 2004.", later),
   ];
   const macFirst = gradeQualityCase(
@@ -498,6 +498,25 @@ test("a song, an album, the first album, the latest album, and the latest episod
     nasAlbums,
   );
   assert.equal(firstLater.playbackCorrect, false);
+  const illmatic = "https://open.spotify.com/album/3kEtdS2pH6hKcMU9Wioob1";
+  const itWasWritten = "https://open.spotify.com/album/5ycrOgCIl5vnGvccMTk0Nk";
+  const nasDebuts = [
+    hit("Illmatic - Album by Nas", "Released in 1994.", illmatic),
+    hit("It Was Written (clean version) - Album by Nas", "Released in 1996.", itWasWritten),
+  ];
+  const nasDebut = gradeQualityCase(
+    qualityCase("first-album"),
+    trace({ answer: "Playing Illmatic by Nas.", startedUrl: illmatic, searchHits: nasDebuts }),
+    nasDebuts,
+  );
+  assert.equal(nasDebut.answerCorrect, true, nasDebut.note);
+  assert.equal(nasDebut.playbackCorrect, true, nasDebut.note);
+  const nasSecond = gradeQualityCase(
+    qualityCase("first-album"),
+    trace({ answer: "Playing It Was Written (clean version) by Nas.", startedUrl: itWasWritten, searchHits: nasDebuts }),
+    nasDebuts,
+  );
+  assert.equal(nasSecond.playbackCorrect, false, nasSecond.note);
 
   const early = `https://open.spotify.com/album/${"f".repeat(22)}`;
   const studio = `https://open.spotify.com/album/${"a".repeat(22)}`;

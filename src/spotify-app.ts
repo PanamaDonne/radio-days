@@ -56,11 +56,13 @@ export function spotifyStatusCommand(): { command: string; args: string[] } {
       "-e",
       'tell application "Spotify"',
       "-e",
-      'if player state is not playing then return "stopped"',
+      'set sep to character id 31',
       "-e",
-      "set sep to character id 31",
+      'set state to player state as string',
       "-e",
-      'return "playing" & sep & (name of current track) & sep & (album of current track) & sep & (artist of current track) & sep & (id of current track)',
+      'if state is not "playing" and state is not "paused" then return "stopped"',
+      "-e",
+      'return state & sep & (name of current track) & sep & (album of current track) & sep & (artist of current track) & sep & (id of current track)',
       "-e",
       "end tell",
     ],
@@ -238,13 +240,20 @@ function isPlaying(result: SpotifyCommandResult, secrets: readonly string[]): bo
   return result.stdout.trim().split("\u001f")[0] === "playing";
 }
 
+function playerStateReady(state: string, target: SpotifyTarget): boolean {
+  if (state === "playing") return true;
+  return state === "paused" && (target.uri.includes(":episode:") || target.uri.includes(":show:"));
+}
+
 function confirmedSubject(
   target: SpotifyTarget,
   result: SpotifyCommandResult,
   secrets: readonly string[],
 ): { title: string; artist: string } | null {
-  if (!isPlaying(result, secrets)) return null;
+  if (result.code !== 0 || textContainsSecret(result.stdout, secrets)) return null;
   const parts = result.stdout.trim().split("\u001f");
+  const state = parts[0] ?? "";
+  if (!playerStateReady(state, target)) return null;
   const now = {
     track: plainText(parts[1] ?? ""),
     album: plainText(parts[2] ?? ""),

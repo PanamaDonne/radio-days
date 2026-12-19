@@ -380,9 +380,11 @@ export function chooseFirstAlbum(
   utterance: string,
   edition: ReadonlySet<string> = new Set(),
 ): SpotifyChoice | null {
-  const rows = artistAlbums(hits, artist, utterance, edition).filter((row) => row.year > 0);
-  rows.sort((left, right) => left.year - right.year || left.penalty - right.penalty || left.index - right.index);
-  return rows[0]?.choice ?? null;
+  const rows = artistAlbums(hits, artist, utterance, edition);
+  const dated = rows.filter((row) => row.year > 0);
+  const pool = dated.length > 0 ? dated : rows;
+  pool.sort((left, right) => left.year - right.year || left.penalty - right.penalty || left.index - right.index);
+  return pool[0]?.choice ?? null;
 }
 
 function artistAlbums(

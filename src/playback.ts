@@ -252,6 +252,15 @@ async function playSpotify(context: PlaybackContext): Promise<PlaybackOutcome> {
     choice = await searchCatalog(context, songQuery, ask, secrets);
   }
   if (choice === null && ask.kind === "track" && ask.title.length === 0 && ask.artist.length > 0) {
+    for (const hit of found.hits) {
+      const pick = chooseCatalogHit([hit], "track", context.utterance);
+      if (pick !== null && catalogArtistsMatch(ask.artist, pick.artist)) {
+        choice = pick;
+        break;
+      }
+    }
+  }
+  if (choice === null && ask.kind === "track" && ask.title.length === 0 && ask.artist.length > 0) {
     const songQuery = spotifyIdQuery("track", "", ask.artist).replace(/ track spotify$/, " song spotify");
     const blockedSong = blockedCatalogQuery(songQuery, secrets);
     if (blockedSong !== null) return blockedSong;
@@ -633,10 +642,16 @@ async function playAlbumFromCatalog(
     const named = await playNamedAlbum(context, app, picked.title, discography.artist, secrets);
     if (named.ok) return named;
     if (decade === null && artistAlbumHits.length > 0) {
+      const catalogAsk = namedAsk("album", picked.title, discography.artist);
+      const byCatalog =
+        heard.when === "first" || heard.when === "latest"
+          ? chooseSpotifyLink(artistAlbumHits, catalogAsk, context.utterance)
+          : null;
       const ranked =
-        heard.when === "first"
+        byCatalog ??
+        (heard.when === "first"
           ? chooseFirstAlbum(artistAlbumHits, discography.artist, context.utterance, editions)
-          : chooseLatestAlbum(artistAlbumHits, discography.artist, context.utterance, editions);
+          : chooseLatestAlbum(artistAlbumHits, discography.artist, context.utterance, editions));
       if (ranked !== null) {
         const started = await startSpotify(app, ranked, secrets);
         if (started.ok) return started;

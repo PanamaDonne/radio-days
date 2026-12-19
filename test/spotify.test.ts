@@ -20,7 +20,20 @@ import {
   type SpotifySpawn,
   type SpotifyTarget,
 } from "../src/spotify-app.ts";
-import { chooseEpisode, chooseSpotifyLink, datedAlbumTitles, musicPathForUrl, readRankedAlbums, readRankedTracks, readWinningSong, spokenAlbum, spotifyCatalog, spotifyIdQuery, type CatalogAsk } from "../src/spotify-link.ts";
+import {
+  chooseEpisode,
+  chooseFirstAlbum,
+  chooseSpotifyLink,
+  datedAlbumTitles,
+  musicPathForUrl,
+  readRankedAlbums,
+  readRankedTracks,
+  readWinningSong,
+  spokenAlbum,
+  spotifyCatalog,
+  spotifyIdQuery,
+  type CatalogAsk,
+} from "../src/spotify-link.ts";
 import type { SearchHit } from "../src/web-search.ts";
 
 const config = resolveConfig("default");
@@ -800,6 +813,17 @@ test("AppleScript receives only the Spotify URI and the child env has no secrets
   assert.equal(seen.length, 2);
 });
 
+test("the first album is the earliest dated studio album in the search", () => {
+  const illmatic = "https://open.spotify.com/album/3kEtdS2pH6hKcMU9Wioob1";
+  const itWasWritten = "https://open.spotify.com/album/5ycrOgCIl5vnGvccMTk0Nk";
+  const hits: SearchHit[] = [
+    { title: "It Was Written (clean version) - Album by Nas", content: "Released in 1996.", url: itWasWritten },
+    { title: "Illmatic - Album by Nas", content: "Released in 1994.", url: illmatic },
+  ];
+  const picked = chooseFirstAlbum(hits, "Nas", "Play the first album by Nas", new Set());
+  assert.equal(picked?.url, illmatic);
+});
+
 test("a compilation title confirms the album Spotify is playing", async () => {
   const seen: string[] = [];
   const spawnImpl: SpotifySpawn = async (_command, args) => {
@@ -873,6 +897,26 @@ test("an episode counts when Spotify names the episode title but the show was re
   });
   assert.equal(played?.subject.artist, "MFF-podden");
   assert.equal(played?.subject.title, "Derbydagen");
+});
+
+test("a finished episode still counts when Spotify is paused on that episode", async () => {
+  const episode = "7".repeat(22);
+  const spawnImpl: SpotifySpawn = async (_command, args) => {
+    if (args.join("\n").includes("to pause")) return { code: 0, stdout: "" };
+    if (args.includes("on run argv")) return { code: 0, stdout: "" };
+    return {
+      code: 0,
+      stdout: `paused\u001fDerbydagen\u001fMFF-podden\u001fMFF-podden\u001fspotify:episode:${episode}`,
+    };
+  };
+  const app = localSpotifyApp({ PATH: "/usr/bin" }, spawnImpl);
+  const played = await app.play?.({
+    uri: `spotify:episode:${episode}`,
+    title: "Derbydagen",
+    artist: "MFF-podden",
+  });
+  assert.equal(played?.subject.title, "Derbydagen");
+  assert.equal(played?.subject.artist, "MFF-podden");
 });
 
 test("a show counts when the previous song is still playing for the first reads", async () => {
