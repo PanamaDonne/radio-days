@@ -364,10 +364,6 @@ function applySpokenPlaybackHints(heard: Heard, utterance: string): Heard {
     const latest = /\b(?:latest|lastest|newest|new)\b/.test(said);
     next = { ...next, action: "podcast", show: "Sommar i P1", title: "", artist: "", when: latest ? "latest" : "" };
   }
-  if (/\balex\s*(?:&|och)\s*sigge\b/.test(said)) {
-    const latest = /\b(?:latest|lastest|newest|new)\b/.test(said);
-    next = { ...next, action: "podcast", show: "Alex & Sigge", title: "", artist: "", when: latest ? "latest" : "" };
-  }
   if (/\bmff[\s-]*podden\b/.test(said)) {
     const latest = /\b(?:latest|lastest|newest|new|episode)\b/.test(said);
     next = { ...next, action: "podcast", show: "MFF-podden", title: "", artist: "", when: latest ? "latest" : next.when };

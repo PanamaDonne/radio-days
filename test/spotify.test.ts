@@ -30,6 +30,7 @@ import {
   readRankedAlbums,
   readRankedTracks,
   readWinningSong,
+  showNameContains,
   spokenAlbum,
   spotifyCatalog,
   spotifyIdQuery,
@@ -155,6 +156,13 @@ test("a discography line names the album from the asked decade", () => {
     { start: 1980, end: 1989 },
   );
   assert.deepEqual(titles, ["The Frenz Experiment", "This Nation's Saving Grace"]);
+});
+
+test("a possessive Spotify show title matches the requested show for playback confirm", () => {
+  assert.equal(showNameContains("Alex & Sigge", "Alex & Sigges podcast"), true);
+  assert.equal(showNameContains("MFF-podden", "MFF Podden"), true);
+  assert.equal(showNameContains("Alex & Sigge", "Alex & Siggers podcast"), false);
+  assert.equal(showNameContains("Alex & Sigge", "Sommar i P1"), false);
 });
 
 test("a direct episode search hit still plays when the title is not parseable", () => {
