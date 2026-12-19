@@ -415,7 +415,14 @@ export function episodeChoices(
   for (let index = 0; index < hits.length; index += 1) {
     const hit = hits[index];
     if (hit === undefined) continue;
-    const choice = catalogChoice(hit, "episode", utterance, show);
+    let choice = catalogChoice(hit, "episode", utterance, show);
+    if (choice === null) {
+      const direct = hit.url?.trim() ?? "";
+      const catalog = spotifyCatalog(direct);
+      if (catalog?.kind === "episode" && musicPathForUrl(direct) === "spotify") {
+        choice = { uri: catalog.uri, url: direct, kind: "episode", title: show, artist: show };
+      }
+    }
     if (choice === null) continue;
     const key = choice.uri.toLowerCase();
     if (seen.has(key)) continue;
@@ -846,6 +853,7 @@ function namesFit(
     const artist = foldText(names.artist);
     if (title === whole || artist === whole) return true;
     if (catalogArtistsMatch(whole, names.artist) || catalogArtistsMatch(whole, names.title)) return true;
+    if (whole.split(/\s+/).every((word) => word.length > 0 && hasWord(folded, word))) return true;
   }
   return namedInRequest(names.title, utterance) || namedInRequest(names.artist, utterance);
 }

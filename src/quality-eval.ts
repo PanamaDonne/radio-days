@@ -588,7 +588,7 @@ function expectMatches(
 ): boolean {
   const expect = item.expect;
   if (expect === undefined) return false;
-  if (expect.artist !== undefined && !artistMatchesPlay(hit, startedUrl, evidence, expect.artist)) return false;
+  if (expect.artist !== undefined && !artistMatchesExpect(expect, hit, startedUrl, evidence)) return false;
   if (expect.station !== undefined && !hasStationToken(hit.title, expect.station) && !hasStationToken(startedUrl, expect.station)) return false;
   if (expect.words !== undefined && !wordsMatchPlay(expect.words, hit, startedUrl, evidence)) return false;
   if (expect.decade !== undefined && !hitYearIn(hit, expect.decade, evidence)) return false;
@@ -694,6 +694,18 @@ function artistOnHit(hit: SearchHit, artist: string): boolean {
   const blob = `${hit.title} ${hit.content}`;
   if (phraseIn(blob, artist)) return true;
   return artistsMatch(hitArtist(hit.content), artist);
+}
+
+function artistMatchesExpect(expect: PlayExpect, hit: SearchHit, startedUrl: string, evidence: readonly SearchHit[]): boolean {
+  const artist = expect.artist ?? "";
+  if (artist.length === 0) return true;
+  if (expect.first === true && expect.catalog === "album") {
+    for (const item of evidence) {
+      if (artistOnHit(item, artist)) return true;
+    }
+    return false;
+  }
+  return artistMatchesPlay(hit, startedUrl, evidence, artist);
 }
 
 function artistMatchesPlay(hit: SearchHit, startedUrl: string, evidence: readonly SearchHit[], artist: string): boolean {

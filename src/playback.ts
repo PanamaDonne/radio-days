@@ -603,10 +603,7 @@ async function playAlbumFromCatalog(
   const artist = albumArtist(heard);
   if (artist.length === 0) return null;
   const discography = await lookupDiscography(artist, context.fetchImpl, context.lookupHost, secrets);
-  if (discography === "unavailable") {
-    if (heard.when === "first" || heard.when === "latest") return { ok: false, text: EN.spotifyNotFound };
-    return null;
-  }
+  if (discography === "unavailable") return null;
   if (discography === null) return null;
   const decade = decadeBounds(heard.decade);
   const studio = discography.albums.filter((album) => album.studio);

@@ -143,6 +143,17 @@ test("a discography line names the album from the asked decade", () => {
   assert.deepEqual(titles, ["The Frenz Experiment", "This Nation's Saving Grace"]);
 });
 
+test("a direct episode search hit still plays when the title is not parseable", () => {
+  const episode = `https://open.spotify.com/episode/${"6".repeat(22)}`;
+  const chosen = chooseEpisode(
+    [{ title: "Listen on Spotify", content: "MFF-podden episode.", url: episode }],
+    "MFF-podden",
+    "Play the latest MFF-podden episode",
+    { latest: true, trailer: false },
+  );
+  assert.equal(chosen?.url, episode);
+});
+
 test("a Spotify episode page with only the show title still picks the episode link", () => {
   const episode = `https://open.spotify.com/episode/${"6".repeat(22)}`;
   const chosen = chooseEpisode(

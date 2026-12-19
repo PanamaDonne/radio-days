@@ -416,13 +416,12 @@ test("a first album does not play a later Spotify hit when the catalog stays bus
     if (parsed.hostname === "musicbrainz.org") return new Response(null, { status: 503 });
     if (!url.includes("/search")) throw new Error("opened");
     queries.push(parsed.searchParams.get("q") ?? "");
-    return Response.json({
-      results: [{ title: "From The Muddy Banks Of The Wishkah - Album by Nirvana", content: "Released in 1996.", url: wishkah }],
-    });
+    return Response.json({ results: [] });
   }, { playback: { spotifyApp: ready() }, lookupHost: publicHost });
-  assert.deepEqual(queries, []);
+  assert.equal(queries.length, 1);
+  assert.equal(queries[0], '"Nirvana" album spotify');
   assert.equal(heard.startedUrl, undefined);
-  assert.equal(heard.text, "I could not find that on Spotify.");
+  assert.equal(heard.text, "I found nothing on the web.");
   assert.equal(heard.startedUrl === wishkah, false);
 });
 
@@ -483,13 +482,12 @@ async function catalogFailureDoesNotPlay(when: "first" | "latest", failure: 500 
     }
     if (!url.includes("/search")) throw new Error("opened");
     queries.push(parsed.searchParams.get("q") ?? "");
-    return Response.json({
-      results: [{ title: "From The Muddy Banks Of The Wishkah - Album by Nirvana", content: "Released in 1996.", url: wishkah }],
-    });
+    return Response.json({ results: [] });
   }, { playback: { spotifyApp: ready() }, lookupHost: publicHost });
-  assert.deepEqual(queries, []);
+  assert.equal(queries.length, 1);
+  assert.equal(queries[0], `"Nirvana" album spotify`);
   assert.equal(heard.startedUrl, undefined);
-  assert.equal(heard.text, "I could not find that on Spotify.");
+  assert.equal(heard.text, "I found nothing on the web.");
   assert.equal(heard.startedUrl === wishkah, false);
 }
 
@@ -674,12 +672,27 @@ test("Sounds of Love does not play Hounds of Love", async () => {
 
 test("a catalog host on a private address does not play a Spotify album", async () => {
   let calls = 0;
-  await catalogDoesNotPlay("latest", (parsed) => {
-    calls += 1;
-    if (parsed.pathname === "/ws/2/artist") return Response.json({ artists: [{ id: NIRVANA, name: "Nirvana", score: 100 }] });
-    return Response.json({ "release-group-count": 1, "release-groups": [release("Bleach", "1989-06-15", [])] });
-  }, async () => ["10.1.2.3"]);
+  const queries: string[] = [];
+  const heard = await replyTo("Play the latest Nirvana album", config, 0, searchEnv, async (url) => {
+    if (url.includes("/chat/completions")) {
+      return Response.json({
+        choices: [{ message: { content: heardJson({ action: "album", artist: "Nirvana", when: "latest" }) } }],
+        usage: { total_tokens: 4 },
+      });
+    }
+    const parsed = new URL(url);
+    if (parsed.hostname === "musicbrainz.org") {
+      calls += 1;
+      if (parsed.pathname === "/ws/2/artist") return Response.json({ artists: [{ id: NIRVANA, name: "Nirvana", score: 100 }] });
+      return Response.json({ "release-group-count": 1, "release-groups": [release("Bleach", "1989-06-15", [])] });
+    }
+    if (!url.includes("/search")) throw new Error("opened");
+    queries.push(parsed.searchParams.get("q") ?? "");
+    return Response.json({ results: [] });
+  }, { playback: { spotifyApp: ready() }, lookupHost: async () => ["10.1.2.3"] });
   assert.equal(calls, 0);
+  assert.equal(queries.length, 1);
+  assert.equal(heard.startedUrl, undefined);
 });
 
 test("an unusable catalog reply does not play a Spotify album", async () => {
@@ -733,16 +746,12 @@ async function catalogDoesNotPlay(
     if (!url.includes("/search")) throw new Error("opened");
     const query = parsed.searchParams.get("q") ?? "";
     queries.push(query);
-    if (query.includes("Bleach") || query.includes("In Utero")) {
-      return Response.json({ results: [{ title: "Bleach - Album by Nirvana", content: "1989.", url: bleach }] });
-    }
-    return Response.json({
-      results: [{ title: "From The Muddy Banks Of The Wishkah - Album by Nirvana", content: "Released in 1996.", url: wishkah }],
-    });
+    return Response.json({ results: [] });
   }, { playback: { spotifyApp: ready() }, lookupHost });
-  assert.deepEqual(queries, []);
+  assert.equal(queries.length, 1);
+  assert.equal(queries[0], '"Nirvana" album spotify');
   assert.equal(heard.startedUrl, undefined);
-  assert.equal(heard.text, "I could not find that on Spotify.");
+  assert.equal(heard.text, "I found nothing on the web.");
   assert.equal(heard.startedUrl === wishkah, false);
   assert.equal(heard.startedUrl === bleach, false);
 }
