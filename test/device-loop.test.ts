@@ -197,6 +197,69 @@ test("a press during playback stops the reply and starts a new request", async (
   assert.equal(sent.includes("audio"), true);
 });
 
+test("a press during holdInput cancels playback before the player starts", async () => {
+  const replies = new AsyncQueue<ServerFrame>();
+  let releaseHold = (): void => undefined;
+  const holding = new Promise<void>((resolveHold) => {
+    releaseHold = resolveHold;
+  });
+  let holdStarted = (): void => undefined;
+  const holdBegan = new Promise<void>((resolveBegan) => {
+    holdStarted = resolveBegan;
+  });
+  let plays = 0;
+  let listens = 0;
+  let resumeListen = (): void => undefined;
+  const listeningAgain = new Promise<void>((resolveListen) => {
+    resumeListen = resolveListen;
+  });
+  await withTimeout(
+    runDeviceLoop({
+      frames: (async function* generate() {
+        await tick();
+        yield tone(BYTES_PER_SECOND);
+        yield Buffer.alloc(END_QUIET_BYTES);
+        await listeningAgain;
+        yield tone(BYTES_PER_SECOND);
+        yield Buffer.alloc(END_QUIET_BYTES);
+      })(),
+      presses: (async function* generate() {
+        yield;
+        await holdBegan;
+        yield;
+      })(),
+      replies,
+      onListen: () => {
+        listens += 1;
+        if (listens === 2) resumeListen();
+      },
+      holdInput: async () => {
+        holdStarted();
+        await holding;
+      },
+      play: async () => {
+        plays += 1;
+        return 20;
+      },
+      stopPlay: () => {
+        releaseHold();
+      },
+      send: (frame) => {
+        if (frame.type === "end") {
+          replies.push({ type: "speech", pcmBase64: Buffer.from([1, 0]).toString("base64"), sampleRateHz: 16_000 });
+          replies.push({ type: "done", latencyMs: 20 });
+          if (listens >= 2) replies.close();
+        }
+      },
+      close: () => {
+        replies.close();
+      },
+    }),
+  );
+  assert.equal(plays, 1);
+  assert.equal(listens, 2);
+});
+
 test("the radio listens for an answer after it asks, without another press", async () => {
   const replies = new AsyncQueue<ServerFrame>();
   const sent: string[] = [];

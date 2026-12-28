@@ -4,11 +4,16 @@ import test from "node:test";
 import { Readable } from "node:stream";
 
 import {
+  beginPlayback,
   benchPresses,
   captureFrames,
   closeEar,
   guardDevice,
   openEar,
+  playPcm,
+  playbackSpawnCount,
+  playbackStopPending,
+  stopPlayback,
   type CaptureGate,
   type SignalHooks,
 } from "../src/radio-main.ts";
@@ -211,3 +216,12 @@ for (const name of ["SIGINT", "SIGTERM"] as const) {
     }
   });
 }
+
+test("a barge-in before the player starts does not spawn playback", async () => {
+  beginPlayback();
+  stopPlayback();
+  const spawned = playbackSpawnCount();
+  await playPcm("default", { pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 });
+  assert.equal(playbackStopPending(), true);
+  assert.equal(playbackSpawnCount(), spawned);
+});
