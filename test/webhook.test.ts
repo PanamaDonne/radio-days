@@ -307,3 +307,112 @@ test("barge-in cancels the waiting request and a late callback is not spoken", a
     await server.close();
   }
 });
+
+function watchUnhandled(): { reasons: unknown[]; stop: () => void } {
+  const reasons: unknown[] = [];
+  const onUnhandled = (reason: unknown): void => {
+    reasons.push(reason);
+  };
+  process.on("unhandledRejection", onUnhandled);
+  return {
+    reasons,
+    stop: () => {
+      process.off("unhandledRejection", onUnhandled);
+    },
+  };
+}
+
+test("an already aborted wait rejects without hanging or posting", async () => {
+  const pending = new PendingReplies();
+  const abort = new AbortController();
+  abort.abort();
+  const started = Date.now();
+  await assert.rejects(pending.wait("req-aborted", 5_000, abort.signal), (error: unknown) => {
+    assert.ok(error instanceof RequestCancelled);
+    return true;
+  });
+  assert.equal(Date.now() - started < 500, true);
+
+  let posted = 0;
+  const complete = botCompleter({
+    env: botEnv(),
+    pending,
+    tokenCap: 4_000,
+    fetchImpl: async () => {
+      posted += 1;
+      return new Response(null, { status: 202 });
+    },
+  });
+  await assert.rejects(complete("Vad är klockan?", 0, abort.signal), (error: unknown) => {
+    assert.ok(error instanceof RequestCancelled);
+    return true;
+  });
+  assert.equal(posted, 0);
+});
+
+test("barge-in during an in-flight webhook POST does not crash", async () => {
+  const pending = new PendingReplies();
+  const abort = new AbortController();
+  const watch = watchUnhandled();
+  let releasePost = (): void => undefined;
+  const posted = new Promise<void>((resolvePosted) => {
+    releasePost = resolvePosted;
+  });
+  const complete = botCompleter({
+    env: botEnv(),
+    pending,
+    tokenCap: 4_000,
+    createId: () => "req-inflight",
+    fetchImpl: (_url, init) =>
+      new Promise((_resolve, reject) => {
+        releasePost();
+        init?.signal?.addEventListener("abort", () => {
+          reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+        });
+      }),
+  });
+  try {
+    const done = complete("Vad är klockan?", 0, abort.signal);
+    await posted;
+    abort.abort();
+    await assert.rejects(done, (error: unknown) => {
+      assert.ok(error instanceof RequestCancelled);
+      return true;
+    });
+    await new Promise((resolveWait) => {
+      setTimeout(resolveWait, 20);
+    });
+    assert.deepEqual(watch.reasons, []);
+    assert.equal(pending.deliver("req-inflight", "För sent.").kind, "cancelled");
+  } finally {
+    watch.stop();
+  }
+});
+
+test("a short reply timeout during a slow webhook POST does not crash", async () => {
+  const pending = new PendingReplies();
+  const watch = watchUnhandled();
+  const complete = botCompleter({
+    env: botEnv({ RADIO_DAYS_WEBHOOK_TIMEOUT_MS: "1000" }),
+    pending,
+    tokenCap: 4_000,
+    createId: () => "req-slow",
+    fetchImpl: (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+        });
+      }),
+  });
+  try {
+    const reply = await complete("Vad är klockan?", 0);
+    await new Promise((resolveWait) => {
+      setTimeout(resolveWait, 20);
+    });
+    assert.equal(reply.text, EN.webhookTimeout);
+    assert.deepEqual(watch.reasons, []);
+    assert.equal(pending.deliver("req-slow", "För sent.").kind, "expired");
+  } finally {
+    watch.stop();
+  }
+});

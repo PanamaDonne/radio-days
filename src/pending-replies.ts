@@ -48,15 +48,17 @@ export class PendingReplies {
         onAbort: null,
         signal: signal ?? null,
       };
+      if (signal?.aborted) {
+        clearTimeout(waiting.timer);
+        this.#closed.set(requestId, "cancelled");
+        reject(new RequestCancelled());
+        return;
+      }
       if (signal !== undefined) {
         const onAbort = (): void => {
           this.#settle(requestId, waiting, "cancelled", new RequestCancelled());
         };
         waiting.onAbort = onAbort;
-        if (signal.aborted) {
-          onAbort();
-          return;
-        }
         signal.addEventListener("abort", onAbort, { once: true });
       }
       this.#waiting.set(requestId, waiting);

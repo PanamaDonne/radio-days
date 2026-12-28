@@ -26,9 +26,12 @@ export function botCompleter(input: {
     const promptTokens = estimateTokens(command);
     if (usedTokens + promptTokens > input.tokenCap) return { ...idle, text: EN.tokenCap };
 
+    if (signal?.aborted) throw new RequestCancelled();
     const requestId = createId();
     const waiting = input.pending.wait(requestId, config.timeoutMs, signal);
+    void waiting.catch(() => undefined);
     try {
+      if (signal?.aborted) throw new RequestCancelled();
       await postWebhook({
         config,
         transcript: command,
@@ -44,9 +47,16 @@ export function botCompleter(input: {
       };
     } catch (error) {
       input.pending.cancel(requestId);
-      await waiting.catch(() => undefined);
-      if (error instanceof RequestCancelled || signal?.aborted === true) throw new RequestCancelled();
-      if (error instanceof RequestTimedOut) return { ...idle, text: EN.webhookTimeout };
+      let waitError: unknown;
+      try {
+        await waiting;
+      } catch (caught) {
+        waitError = caught;
+      }
+      if (error instanceof RequestCancelled || signal?.aborted) throw new RequestCancelled();
+      if (error instanceof RequestTimedOut || waitError instanceof RequestTimedOut) {
+        return { ...idle, text: EN.webhookTimeout };
+      }
       return { ...idle, text: EN.webhookFailed };
     }
   };
