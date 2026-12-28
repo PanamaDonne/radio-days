@@ -6,8 +6,6 @@ const REPORTED = new Set<string>([
   EN.serverUnreachable,
   EN.serverRemote,
   EN.voiceMissing,
-  EN.memoryRemote,
-  EN.memoryFailed,
 ]);
 
 export type RadioArgs = {

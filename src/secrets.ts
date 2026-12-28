@@ -1,3 +1,13 @@
+export function textContainsSecret(value: string, secrets: readonly string[]): boolean {
+  const haystack = value.toLocaleLowerCase("en-US");
+  for (const secret of secrets) {
+    const trimmed = secret.trim();
+    if (trimmed.length === 0) continue;
+    if (haystack.includes(trimmed.toLocaleLowerCase("en-US"))) return true;
+  }
+  return false;
+}
+
 export function scrubSecrets(text: string, secrets: readonly string[]): string {
   const needles = new Set<string>();
   for (const secret of secrets) {

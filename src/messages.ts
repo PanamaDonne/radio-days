@@ -12,28 +12,6 @@ export const EN = {
   unknownArg: "Unknown argument.",
   serverUnreachable: "The home server is not reachable.",
   serverRemote: "The home server must be on the local network.",
-  memoryRemote: "The memory database must be on the local home server.",
-  memoryFailed: "Memory storage could not be reached.",
-  musicRefused: "That music event was not saved.",
-  tasteRefused: "That taste statement was not saved.",
   speechRemote: "Speech stays on the local home server.",
   speechMissing: "The local speech provider is not selected.",
-  webSearchEmpty: "I found nothing on the web.",
-  webSearchFailed: "I could not search the web.",
-  webSearchRemote: "Web search stays on the local home server.",
-  webSearchKey: "The search key is only sent over https on the home network.",
-  stationFailed: "I could not play that station.",
-  noStationFit: "I could not find a station that fits.",
-  playbackFailed: "I could not play that.",
-  playbackStopped: "I stopped the music.",
-  spotifyNotRunning: "Spotify is not running.",
-  spotifyNotFound: "I could not find that on Spotify.",
-  spotifyNotHeard: "That did not play on the radio.",
-  spotifyFailed: "I could not play that on Spotify.",
-  volumeDown: "The volume is down.",
-  volumeUp: "The volume is up.",
 } as const;
-
-export function patternQuestion(subject: string): string {
-  return `I notice you've liked a lot of ${subject} lately. Shall I add that?`;
-}

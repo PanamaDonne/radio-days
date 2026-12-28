@@ -1,6 +1,6 @@
 # Radio Days hardware
 
-The radio unit is an ESP32-S3 thin client with a speaker, a microphone, and buttons. The enclosure the user builds first is a BASF CC Recorder 9100, 150×265×65 mm. The product rules are in [SPEC.md](SPEC.md). The parts budget is the rule in that spec.
+The radio unit is an ESP32-S3 thin client with a speaker, a microphone, and buttons. The enclosure is a BASF CC Recorder 9100, 150×265×65 mm. The product rules are in [SPEC.md](SPEC.md). The parts budget is the rule in that spec.
 
 ## Parts
 

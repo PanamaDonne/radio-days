@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { EN } from "../src/messages.ts";
-import { scrubError, scrubSecrets } from "../src/secrets.ts";
+import { scrubError, scrubSecrets, textContainsSecret } from "../src/secrets.ts";
 
 const KEY = "fake-key";
 const USER = "MARKER-USER-TEXT";
@@ -26,6 +26,13 @@ test("scrubbing removes the raw secret and its trimmed form", () => {
   assert.equal(scrubbed.includes(KEY), false);
   assert.equal(scrubbed.includes(raw), false);
   assert.match(scrubbed, /\[REDACTED\]/);
+});
+
+test("a secret matches any length and any case", () => {
+  assert.equal(textContainsSecret("SECRET-DB", ["secret-db"]), true);
+  assert.equal(textContainsSecret("Band tok1234", ["tok1234"]), true);
+  assert.equal(textContainsSecret("Björk", ["secret-db", "tok1234"]), false);
+  assert.equal(textContainsSecret("Björk", ["", "   "]), false);
 });
 
 test("a provider failure becomes fixed text with the key and user text removed", () => {
