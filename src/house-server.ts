@@ -141,7 +141,7 @@ export async function acceptHouseSession(input: {
   messages: AsyncIterable<string>;
   send: (frame: ServerFrame) => void;
   transcribe: (pcm: Buffer) => Promise<string>;
-  complete: (command: string, usedTokens: number) => Promise<Reply>;
+  complete: (command: string, usedTokens: number, signal?: AbortSignal) => Promise<Reply>;
   speak: (text: string) => Promise<{ pcm: Buffer; sampleRateHz: number }>;
   now?: () => number;
   usedTokens?: number;
@@ -154,6 +154,9 @@ export async function acceptHouseSession(input: {
   let usedTokens = input.usedTokens ?? 0;
   let armed = false;
   let armedAt: number | null = null;
+  let generation = 0;
+  let abort: AbortController | null = null;
+  let inflight: Promise<void> = Promise.resolve();
 
   const reset = (): void => {
     pending = [];
@@ -163,7 +166,13 @@ export async function acceptHouseSession(input: {
     usedTokens = 0;
   };
 
-  const finish = async (): Promise<void> => {
+  const stopTurn = (): void => {
+    generation += 1;
+    abort?.abort();
+    abort = null;
+  };
+
+  const finish = async (turn: number, signal: AbortSignal): Promise<void> => {
     const pcm = Buffer.concat(pending);
     pending = [];
     pendingBytes = 0;
@@ -182,7 +191,9 @@ export async function acceptHouseSession(input: {
       transcribe: input.transcribe,
       complete: input.complete,
       speak: input.speak,
+      signal,
     });
+    if (turn !== generation || signal.aborted) return;
     usedTokens = answered.usedTokens;
     armed = answered.armed;
     if (!armed) armedAt = null;
@@ -199,6 +210,16 @@ export async function acceptHouseSession(input: {
     input.send({ type: "error", code: "failed" });
   };
 
+  const startTurn = (): void => {
+    stopTurn();
+    const turn = generation;
+    abort = new AbortController();
+    const signal = abort.signal;
+    inflight = finish(turn, signal).catch(() => {
+      if (turn === generation && !signal.aborted) input.send({ type: "error", code: "failed" });
+    });
+  };
+
   const handleDevice = async (raw: string): Promise<void> => {
     const frame = decodeDeviceFrame(raw);
     if (frame === null || frame.type === "ready") return;
@@ -207,7 +228,8 @@ export async function acceptHouseSession(input: {
       return;
     }
     if (frame.type === "end") {
-      await finish();
+      startTurn();
+      await inflight;
       return;
     }
     if (frame.type === "audio") {
@@ -223,15 +245,83 @@ export async function acceptHouseSession(input: {
       }
       pending.push(chunk);
       pendingBytes += chunk.length;
-      if (pendingBytes > MAX_UTTERANCE_BYTES) await finish();
+      if (pendingBytes > MAX_UTTERANCE_BYTES) {
+        startTurn();
+        await inflight;
+      }
       return;
     }
     const unreachable: never = frame;
     return unreachable;
   };
 
-  for await (const raw of input.messages) {
+  const handoff = new MessageHandoff();
+  const reading = (async (): Promise<void> => {
+    try {
+      for await (const raw of input.messages) {
+        if (decodeDeviceFrame(raw)?.type === "cancel") stopTurn();
+        await handoff.put(raw);
+      }
+    } finally {
+      handoff.close();
+    }
+  })();
+
+  for (;;) {
+    const raw = await handoff.take();
+    if (raw === null) break;
     await handleDevice(raw);
+  }
+  await reading;
+  await inflight;
+}
+
+class MessageHandoff {
+  #value: string | null = null;
+  #closed = false;
+  #putWait: (() => void) | null = null;
+  #takeWait: (() => void) | null = null;
+
+  async put(value: string): Promise<void> {
+    while (this.#value !== null && !this.#closed) {
+      await new Promise<void>((resolveWait) => {
+        this.#putWait = resolveWait;
+      });
+    }
+    if (this.#closed) return;
+    this.#value = value;
+    const takeWait = this.#takeWait;
+    this.#takeWait = null;
+    takeWait?.();
+    while (this.#value !== null && !this.#closed) {
+      await new Promise<void>((resolveWait) => {
+        this.#putWait = resolveWait;
+      });
+    }
+  }
+
+  async take(): Promise<string | null> {
+    while (this.#value === null && !this.#closed) {
+      await new Promise<void>((resolveWait) => {
+        this.#takeWait = resolveWait;
+      });
+    }
+    const value = this.#value;
+    this.#value = null;
+    const putWait = this.#putWait;
+    this.#putWait = null;
+    putWait?.();
+    return value;
+  }
+
+  close(): void {
+    this.#closed = true;
+    const takeWait = this.#takeWait;
+    const putWait = this.#putWait;
+    this.#takeWait = null;
+    this.#putWait = null;
+    takeWait?.();
+    putWait?.();
   }
 }
 
@@ -240,7 +330,7 @@ export async function startHouseServer(input: {
   port: number;
   pairingKey: string;
   transcribe: (pcm: Buffer) => Promise<string>;
-  complete: (command: string, usedTokens: number) => Promise<Reply>;
+  complete: (command: string, usedTokens: number, signal?: AbortSignal) => Promise<Reply>;
   speak: (text: string) => Promise<{ pcm: Buffer; sampleRateHz: number }>;
 }): Promise<{ url: string; close: () => Promise<void> }> {
   const urlHost = input.host.includes(":") && !input.host.startsWith("[") ? `[${input.host}]` : input.host;

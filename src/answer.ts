@@ -8,8 +8,9 @@ export async function answerUtterance(input: {
   lamp: Lamp;
   now: () => number;
   transcribe: (pcm: Buffer) => Promise<string>;
-  complete: (command: string, usedTokens: number) => Promise<Reply>;
+  complete: (command: string, usedTokens: number, signal?: AbortSignal) => Promise<Reply>;
   speak: (text: string) => Promise<{ pcm: Buffer; sampleRateHz: number }>;
+  signal?: AbortSignal;
 }): Promise<{
   armed: boolean;
   usedTokens: number;
@@ -31,12 +32,13 @@ export async function answerUtterance(input: {
     armed: true,
     speechEndedAt: input.speechEndedAt,
     lamp: input.lamp,
-    complete: (command) => input.complete(command, input.usedTokens),
+    complete: (command) => input.complete(command, input.usedTokens, input.signal),
     speak: async (line) => {
       const audio = await input.speak(line);
       speech = audio;
       return { firstByteAt: input.now() };
     },
+    signal: input.signal,
   });
   const settled = settleAfterTurn(
     { armed: true, armedAt: input.speechEndedAt, pending: Buffer.alloc(0), usedTokens: input.usedTokens },

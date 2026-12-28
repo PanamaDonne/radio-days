@@ -14,4 +14,7 @@ export const EN = {
   serverRemote: "Hemservern måste vara på det lokala nätverket.",
   speechRemote: "Talet stannar på den lokala hemservern.",
   speechMissing: "Den lokala talleverantören är inte vald.",
+  webhookMissing: "Radio Days är inte konfigurerad.",
+  webhookFailed: "Kunde inte skicka frågan.",
+  webhookTimeout: "Svaret kom inte i tid.",
 } as const;
