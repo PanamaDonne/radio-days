@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import test from "node:test";
 
 import { Lamp } from "../src/lamp.ts";
@@ -221,11 +221,42 @@ test("a failure to speak still returns the radio to idle", async () => {
   assert.equal(lamp.state, "idle");
 });
 
-test("the voice worker transcribes the whole clip with multilingual small whisper", () => {
-  const source = readFileSync("scripts/voice-worker.py", "utf8");
-  assert.equal(source.includes("vad_filter=False"), true);
-  assert.equal(source.includes("local_files_only=offline"), true);
-  assert.equal(source.includes("language="), false);
-  assert.equal(source.includes("en_US-amy-medium"), true);
-  assert.equal(source.includes("Systran/faster-whisper-small"), true);
+test("a markdown reply is spoken as plain text", async () => {
+  const spoken: string[] = [];
+  const answered = await handleHeard(
+    heard({
+      text: "vad är klockan",
+      complete: async () => ({
+        text: "**Klockan** är [tre](https://example.com).",
+        calledModel: true,
+      }),
+      speak: async (text) => {
+        spoken.push(text);
+        return { firstByteAt: 1_100 };
+      },
+    }),
+  );
+
+  assert.deepEqual(spoken, ["Klockan är tre."]);
+  assert.equal(answered.reply, "Klockan är tre.");
+});
+
+test("speech recognition defaults to Swedish and uses English only when that language is clear", () => {
+  const chosen = spawnSync(
+    "python3",
+    [
+      "-c",
+      [
+        "import importlib.util",
+        "spec = importlib.util.spec_from_file_location('voice_worker', 'scripts/voice-worker.py')",
+        "mod = importlib.util.module_from_spec(spec)",
+        "spec.loader.exec_module(mod)",
+        "cases = [('sv', 0.99), ('en', 0.91), ('en', 0.2), ('no', 0.88), ('', 0.0), (None, None)]",
+        "print('\\n'.join(mod.choose_listen_language(detected, probability) for detected, probability in cases))",
+      ].join("\n"),
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(chosen.status, 0, chosen.stderr);
+  assert.deepEqual(chosen.stdout.trim().split("\n"), ["sv", "en", "sv", "sv", "sv", "sv"]);
 });

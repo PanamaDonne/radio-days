@@ -1,6 +1,7 @@
 import { Lamp } from "./lamp.ts";
 import { armAfterHeard, overlapTail } from "./listen.ts";
 import { EN } from "./messages.ts";
+import { spokenPlainText } from "./spoken-text.ts";
 
 export type Reply = {
   text: string;
@@ -101,12 +102,12 @@ export async function handleHeard(input: HeardInput): Promise<HeardResult> {
   input.lamp.set("thinking");
   try {
     const completed = await input.complete(command);
-    const spoken = await input.speak(completed.text);
+    const spoken = await input.speak(lineToSpeak(completed.text));
     input.lamp.set("idle");
     return {
       armed: false,
       spoke: true,
-      reply: completed.text,
+      reply: lineToSpeak(completed.text),
       latencyMs: spoken.firstByteAt - input.speechEndedAt,
       usedTokens: completed.usedTokens ?? null,
       lamp: input.lamp,
@@ -114,6 +115,11 @@ export async function handleHeard(input: HeardInput): Promise<HeardResult> {
   } catch {
     return sayFailure(input);
   }
+}
+
+function lineToSpeak(text: string): string {
+  const spoken = spokenPlainText(text);
+  return spoken.length > 0 ? spoken : EN.failed;
 }
 
 async function sayFailure(input: HeardInput): Promise<HeardResult> {

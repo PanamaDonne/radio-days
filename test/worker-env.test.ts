@@ -80,14 +80,14 @@ test("the speech worker receives the selected engine and voice and no speech key
     },
     {
       RADIO_DAYS_TTS: "piper",
-      RADIO_DAYS_TTS_VOICE: "en_US-amy-medium",
+      RADIO_DAYS_TTS_VOICE: "sv_SE-nst-medium",
       RADIO_DAYS_TTS_API_KEY: "overlay-key",
       RADIO_DAYS_TTS_BASE_URL: "https://overlay.example/v1",
     },
   );
 
   assert.equal(child.RADIO_DAYS_TTS, "piper");
-  assert.equal(child.RADIO_DAYS_TTS_VOICE, "en_US-amy-medium");
+  assert.equal(child.RADIO_DAYS_TTS_VOICE, "sv_SE-nst-medium");
   assert.equal(child.PATH, "/usr/bin");
   assert.equal(child.RADIO_DAYS_TTS_API_KEY, undefined);
   assert.equal(child.RADIO_DAYS_TTS_BASE_URL, undefined);

@@ -126,6 +126,7 @@ export async function runDeviceLoop(input: {
   setEar?: (open: boolean) => Promise<void> | void;
   now?: () => number;
   play: (audio: { pcm: Buffer; sampleRateHz: number }) => Promise<number>;
+  stopPlay?: () => Promise<void> | void;
   holdInput?: () => Promise<void> | void;
   releaseInput?: () => Promise<void> | void;
   onVolume?: (level: number) => Promise<void> | void;
@@ -135,6 +136,7 @@ export async function runDeviceLoop(input: {
 }): Promise<void> {
   const now = input.now ?? Date.now;
   const playback = { active: false };
+  const barge = { pending: false, skipDone: false };
   const follow = { up: false };
   const stopped = { mic: false };
   let answerId: string | undefined;
@@ -151,7 +153,15 @@ export async function runDeviceLoop(input: {
     for (;;) {
       const next = await pressIterator.next();
       if (next.done === true) return;
-      if (playback.active) continue;
+      if (playback.active) {
+        barge.pending = true;
+        try {
+          await input.stopPlay?.();
+        } catch {
+          // Playback still ends in the speaker loop.
+        }
+        continue;
+      }
       const lampState = input.lamp?.state ?? "idle";
       if (pressButton(lampState).effect !== "push-to-talk") continue;
       const armed = armFromButton(state, now());
@@ -227,6 +237,17 @@ export async function runDeviceLoop(input: {
           } catch {
             // Listening resumes on the next frame.
           }
+          if (barge.pending) {
+            barge.pending = false;
+            barge.skipDone = true;
+            const armed = armFromButton(emptyDeviceState(), now());
+            state = armed.state;
+            follow.up = false;
+            answerId = undefined;
+            input.lamp?.set("listening");
+            input.onListen?.(EN.listening);
+            await input.setEar?.(true);
+          }
         }
         continue;
       }
@@ -240,6 +261,10 @@ export async function runDeviceLoop(input: {
         continue;
       }
       if (reply.type === "done" || reply.type === "error") {
+        if (barge.skipDone) {
+          barge.skipDone = false;
+          continue;
+        }
         const tag = answerId;
         state = emptyDeviceState();
         follow.up = false;

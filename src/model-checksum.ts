@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { WHISPER_BASE } from "./models.ts";
 
 export const VOICE_SHA256 = {
-  "en_US-amy-medium.onnx": "cf9ccdec59f05adee47173f6fb4d89e8b0c5f30c178748d2572fe4efd1d2724c",
-  "en_US-amy-medium.onnx.json": "27490c2197e3e7b566b051fc0b1dae21200e72b44c209731419effdbbe0789e5",
+  "sv_SE-nst-medium.onnx": "df011f56825a59dd1efc080c38a65a1ef70407e60f63050e9246f43a3d7e471e",
+  "sv_SE-nst-medium.onnx.json": "d45dd74cbb4eca58694bf04a97e243044092476f28a55ae26424f0653086980a",
 } as const;
 
 export const WHISPER_SHA256 = {

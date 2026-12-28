@@ -8,7 +8,10 @@ import sys
 from pathlib import Path
 
 WHISPER_MODEL = "Systran/faster-whisper-small"
-DEFAULT_VOICE = "en_US-amy-medium"
+DEFAULT_VOICE = "sv_SE-nst-medium"
+DEFAULT_LANGUAGE = "sv"
+ENGLISH_LANGUAGE = "en"
+ENGLISH_MIN_PROBABILITY = 0.5
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / "models"
 
@@ -40,6 +43,12 @@ def piper_voice_file():
     return path
 
 
+def choose_listen_language(detected, probability):
+    if detected == ENGLISH_LANGUAGE and isinstance(probability, (int, float)) and probability >= ENGLISH_MIN_PROBABILITY:
+        return ENGLISH_LANGUAGE
+    return DEFAULT_LANGUAGE
+
+
 def load_models(engine):
     try:
         import numpy as np
@@ -68,8 +77,14 @@ def load_models(engine):
 
 def transcribe(np, whisper, pcm):
     audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+    language = DEFAULT_LANGUAGE
+    try:
+        detected, probability, _all = whisper.detect_language(audio)
+        language = choose_listen_language(detected, probability)
+    except Exception:
+        language = DEFAULT_LANGUAGE
     # The whole clip is transcribed. A voice-activity filter drops the gaps inside a request.
-    segments, _info = whisper.transcribe(audio, vad_filter=False)
+    segments, _info = whisper.transcribe(audio, vad_filter=False, language=language)
     return "".join(segment.text for segment in segments).strip()
 
 
