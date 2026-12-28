@@ -37,19 +37,20 @@ export function playbackFileCommand(platform: NodeJS.Platform, device: string, s
   return { command: "aplay", args: [...playbackArgs(device, sampleRate), file] };
 }
 
-export function whenProcessExits(player: ChildProcess): Promise<void> {
+export function whenProcessExits(player: ChildProcess, stopped?: () => boolean): Promise<void> {
   return new Promise((resolveDone, reject) => {
     let settled = false;
     const fail = (): void => {
       if (settled) return;
       settled = true;
-      reject(new Error(EN.audioMissing));
+      if (stopped?.() === true) resolveDone();
+      else reject(new Error(EN.audioMissing));
     };
     player.on("error", fail);
     player.on("close", (code) => {
       if (settled) return;
       settled = true;
-      if (code === 0) resolveDone();
+      if (code === 0 || stopped?.() === true) resolveDone();
       else reject(new Error(EN.audioMissing));
     });
   });

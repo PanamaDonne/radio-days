@@ -20,19 +20,19 @@ prepare() {
     .venv/bin/pip install --disable-pip-version-check -r requirements.txt
   fi
   mkdir -p models
-  voice=models/en_US-amy-medium.onnx
-  voice_json=models/en_US-amy-medium.onnx.json
+  voice=models/sv_SE-nst-medium.onnx
+  voice_json=models/sv_SE-nst-medium.onnx.json
   if [ -L "$voice" ] || [ -L "$voice_json" ]; then
     echo "The voice file is a link." >&2
     exit 1
   fi
-  base=https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium
+  base=https://huggingface.co/rhasspy/piper-voices/resolve/main/sv/sv_SE/nst/medium
   if [ ! -f "$voice" ]; then
-    curl -fL --retry 3 -o "$voice.part" "$base/en_US-amy-medium.onnx"
+    curl -fL --retry 3 -o "$voice.part" "$base/sv_SE-nst-medium.onnx"
     mv "$voice.part" "$voice"
   fi
   if [ ! -f "$voice_json" ]; then
-    curl -fL --retry 3 -o "$voice_json.part" "$base/en_US-amy-medium.onnx.json"
+    curl -fL --retry 3 -o "$voice_json.part" "$base/sv_SE-nst-medium.onnx.json"
     mv "$voice_json.part" "$voice_json"
   fi
   if [ ! -e models/whisper/models--Systran--faster-whisper-small/refs/main ]; then

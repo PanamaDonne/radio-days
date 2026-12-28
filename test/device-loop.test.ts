@@ -134,12 +134,22 @@ test("without a button the loop sends no audio", async () => {
   assert.deepEqual(sent, []);
 });
 
-test("a press during playback does not start another request", async () => {
+test("a press during playback stops the reply and starts a new request", async () => {
   const replies = new AsyncQueue<ServerFrame>();
   const sent: string[] = [];
-  let release = (): void => undefined;
-  const playing = new Promise<void>((resolveStarted) => {
-    release = resolveStarted;
+  let releasePlay = (): void => undefined;
+  const playing = new Promise<void>((resolvePlay) => {
+    releasePlay = resolvePlay;
+  });
+  let startedPlay = (): void => undefined;
+  const playStarted = new Promise<void>((resolveStarted) => {
+    startedPlay = resolveStarted;
+  });
+  let ends = 0;
+  let listens = 0;
+  let resumeListen = (): void => undefined;
+  const listeningAgain = new Promise<void>((resolveListen) => {
+    resumeListen = resolveListen;
   });
   await withTimeout(
     runDeviceLoop({
@@ -147,26 +157,35 @@ test("a press during playback does not start another request", async () => {
         await tick();
         yield tone(BYTES_PER_SECOND);
         yield Buffer.alloc(END_QUIET_BYTES);
-        await playing;
-        yield tone(BYTES_PER_SECOND * 2);
+        await listeningAgain;
+        yield tone(BYTES_PER_SECOND);
         yield Buffer.alloc(END_QUIET_BYTES);
       })(),
       presses: (async function* generate() {
         yield;
-        await playing;
+        await playStarted;
         yield;
       })(),
       replies,
+      onListen: () => {
+        listens += 1;
+        if (listens === 2) resumeListen();
+      },
       play: async () => {
-        release();
-        await tick();
+        startedPlay();
+        await playing;
         return 20;
+      },
+      stopPlay: () => {
+        releasePlay();
       },
       send: (frame) => {
         sent.push(frame.type);
         if (frame.type === "end") {
+          ends += 1;
           replies.push({ type: "speech", pcmBase64: Buffer.from([1, 0]).toString("base64"), sampleRateHz: 16_000 });
           replies.push({ type: "done", latencyMs: 20 });
+          if (ends === 2) replies.close();
         }
       },
       close: () => {
@@ -174,7 +193,8 @@ test("a press during playback does not start another request", async () => {
       },
     }),
   );
-  assert.equal(sent.filter((type) => type === "end").length, 1);
+  assert.equal(ends, 2);
+  assert.equal(sent.includes("audio"), true);
 });
 
 test("the radio listens for an answer after it asks, without another press", async () => {

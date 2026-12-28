@@ -68,6 +68,13 @@ test("a player that exits is the audio line and does not crash", async () => {
   await assert.rejects(whenProcessExits(child), { message: EN.audioMissing });
 });
 
+test("an intentional playback stop is not treated as a missing audio device", async () => {
+  const child = spawn(process.execPath, ["-e", "setTimeout(() => process.exit(1), 50)"]);
+  const stopped = whenProcessExits(child, () => true);
+  child.kill("SIGTERM");
+  await stopped;
+});
+
 test("silence is a low signal and a raised frame is not", () => {
   const quiet = Buffer.alloc(32);
   const loud = Buffer.alloc(32);

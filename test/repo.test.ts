@@ -334,8 +334,10 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(agents, "User-facing speech in v1 is Swedish.");
   says(agents, "If the user speaks English, the reply is in English.");
   says(agents, "Docs, pull requests, code comments, and doc tests call the household the user and do not name the owner.");
-  says(agents, "The current default text-to-speech is local Piper with the English voice `en_US-amy-medium`.");
+  says(agents, "The default speech-to-text language is Swedish (`sv`), with English when the user speaks English.");
+  says(agents, "The default text-to-speech is local Piper with the Swedish voice `sv_SE-nst-medium`.");
   says(agents, "Kokoro is the other local provider, selected with `RADIO_DAYS_TTS=kokoro`.");
+  says(agents, "Barge-in or a physical stop interrupts playback.");
   says(agents, "The model server base URL may only point to loopback or the home LAN.");
   says(agents, "Speech provider addresses stay on loopback or the home LAN and are tested the same way as the model server.");
   says(agents, "Without a press, the radio does not listen and sends no audio onward.");
@@ -356,7 +358,7 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(readme, "The house server accepts a paired radio, or a browser on localhost.");
   says(readme, "A page from another host, including a lookalike such as localhost.evil.com or evil.local, is refused before the connection opens.");
   says(readme, "Downloaded models are checked against their sha256 before use.");
-  says(readme, "rhasspy/piper-voices (`en_US-amy-medium`) is MIT, piper-tts 1.8.0 is GPL-3.0-or-later, and faster-whisper 1.2.1 and Systran/faster-whisper-small are MIT.");
+  says(readme, "rhasspy/piper-voices (`sv_SE-nst-medium`) is MIT, piper-tts 1.8.0 is GPL-3.0-or-later, and faster-whisper 1.2.1 and Systran/faster-whisper-small are MIT.");
   says(readme, "On this bench, `npm run radio` in the foreground treats a key, or a USB button that types a key, as that button.");
   says(readme, "Without a press, it sends no audio.");
   assert.match(readme, /npm run server/);
@@ -367,7 +369,9 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.ok(precheck >= 0 && precheck < server);
   assert.match(readme, /127\.0\.0\.1/);
   assert.match(readme, /Systran\/faster-whisper-small/);
-  assert.match(readme, /en_US-amy-medium/);
+  assert.match(readme, /sv_SE-nst-medium/);
+  says(readme, "The voice worker transcribes Swedish by default, and English when the user speaks English.");
+  says(readme, "If the house server is not reachable, the radio writes `Hemservern går inte att nå.`");
   assert.match(readme, /Mac mini M4/);
   assert.match(agents, /Vera/);
   assert.match(agents, /Lazek/);

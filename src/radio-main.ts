@@ -290,6 +290,9 @@ async function runDevice(audioDevice: string | null): Promise<void> {
         else closeEar(captureGate);
       },
       play: (audio) => playPcm(config.audioDevice, audio),
+      stopPlay: () => {
+        stopPlayback();
+      },
       holdInput: () => holdCapture(captureGate),
       releaseInput: () => {
         releaseCapture(captureGate);
@@ -426,16 +429,27 @@ async function* framesFrom(stream: NodeJS.ReadableStream): AsyncGenerator<Buffer
   }
 }
 
+const playbackStop = { requested: false, child: null as ChildProcess | null };
+
+export function stopPlayback(): void {
+  playbackStop.requested = true;
+  const child = playbackStop.child;
+  if (child !== null && child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+}
+
 async function playPcm(device: string, audio: VoiceReply): Promise<number> {
+  playbackStop.requested = false;
   const file = join(tmpdir(), `radio-days-${randomBytes(8).toString("hex")}.raw`);
   await writeFile(file, audio.pcm, { flag: "wx" });
   try {
     try {
       return await playFile(device, audio.sampleRateHz, file);
     } catch {
+      if (playbackStop.requested) return Date.now();
       return await playFile(device, audio.sampleRateHz, file);
     }
   } finally {
+    playbackStop.child = null;
     await rm(file, { force: true });
   }
 }
@@ -446,8 +460,9 @@ async function playFile(device: string, sampleRateHz: number, file: string): Pro
     stdio: "ignore",
     env: envForLocalModels(process.env),
   });
+  playbackStop.child = child;
   const firstByteAt = Date.now();
-  await whenProcessExits(child);
+  await whenProcessExits(child, () => playbackStop.requested);
   return firstByteAt;
 }
 
