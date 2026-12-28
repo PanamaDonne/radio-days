@@ -584,7 +584,7 @@ test("the Eurovision song stays on Spotify and does not fall back to web radio",
       results: [
         { title: "Jazz stream", content: "Live radio.", url: STREAM },
         { title: "Tattoo - song and lyrics by Loreen | Spotify", content: "Lyrics.", url: `https://open.spotify.com/track/${"f".repeat(22)}` },
-        { title: "Eurovision Song Contest", content: 'The winner was Austria with the song "Wasted Love".', url: "https://news.example/eurovision" },
+        { title: "Eurovision Song Contest", content: 'The winner was Austria with the song "Wasted Love", performed by JJ.', url: "https://news.example/eurovision" },
         {
           title: song,
           content: "Eurovision Song Contest won by the winning song.",
@@ -604,7 +604,7 @@ test("the Eurovision song stays on Spotify and does not fall back to web radio",
       },
     },
   });
-  assert.equal(heard.text, `Playing ${song}.`);
+  assert.equal(heard.text, `Playing ${song} by JJ.`);
   assert.equal(heard.startedUrl, TRACK_URL);
   assert.equal(heard.stationUrl, undefined);
   assert.deepEqual(played.map((item) => item.uri), [`spotify:track:${TRACK}`]);
