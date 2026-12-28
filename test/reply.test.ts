@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { resolveConfig } from "../src/config.ts";
-import { replyTo } from "./spoken.ts";
 import { EN } from "../src/messages.ts";
+import { replyTo } from "../src/reply.ts";
 
 const config = resolveConfig("default");
 
@@ -56,65 +56,24 @@ test("replyTo does not call a public address, link-local, or a cloud URL", async
   }
 });
 
-test("replyTo does not search for a general question, and a play request that includes a stored note is refused", async () => {
+test("a question that contains a protected secret is refused and is not sent to the model", async () => {
   const secret = "garage code 4821";
-  const mail = "subject-marker-zz";
-  const event = "title-marker-zz";
   const urls: string[] = [];
-  const general = await replyTo(
-    "search for what you remember about bread",
-    config,
-    0,
-    { ...localEnv, RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080", RADIO_DAYS_SEARCH_TOKEN: "search-token" },
-    async (target) => {
-      urls.push(target);
-      return Response.json({ choices: [{ message: { content: "OK." } }], usage: { total_tokens: 2 } });
-    },
-    { protectedText: [secret, mail, event] },
-  );
-  assert.equal(general.calledModel, true);
-  assert.equal(general.stationUrl, undefined);
-  assert.equal(general.text, "OK.");
-  assert.equal(urls.some((url) => url.includes("/search")), false);
-  assert.equal(urls.some((url) => url.includes(secret)), false);
-  assert.equal(general.text.includes(secret), false);
-
-  urls.length = 0;
   const leaked = await replyTo(
-    `play ${secret}`,
+    `what is ${secret}`,
     config,
     0,
-    { ...localEnv, RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080" },
+    localEnv,
     async (target) => {
       urls.push(target);
       return new Response("no");
     },
-    { protectedText: [secret, mail, event] },
+    { protectedText: [secret] },
   );
   assert.equal(urls.length, 0);
   assert.equal(leaked.calledModel, false);
   assert.equal(leaked.text, EN.failed);
   assert.equal(leaked.text.includes(secret), false);
-  assert.equal(leaked.text.includes(mail), false);
-});
-
-test("replyTo searches for turn on P1", async () => {
-  const urls: string[] = [];
-  const played = await replyTo("turn on P1", config, 0, {
-    ...localEnv,
-    RADIO_DAYS_SEARCH_URL: "http://127.0.0.1:8080",
-  }, async (target) => {
-    urls.push(target);
-    if (target.includes("/search")) {
-      return Response.json({ results: [{ title: "P1", content: "Live.", url: "https://streams.example/p1" }] });
-    }
-    return new Response(null, { status: 200, headers: { "icy-name": "P1" } });
-  }, {
-    lookupHost: async () => ["203.0.113.10"],
-  });
-  assert.equal(played.stationUrl, "https://streams.example/p1");
-  assert.equal(new URL(urls[0] ?? "").searchParams.get("q"), "P1 radio live mp3 stream");
-  assert.equal(urls.some((url) => url.includes("/chat/completions")), false);
 });
 
 test("replyTo does not call the model when the speech provider is not local", async () => {

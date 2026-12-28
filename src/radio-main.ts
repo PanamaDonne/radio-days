@@ -14,17 +14,10 @@ import { parseRadioArgs, reportedFailure } from "./cli.ts";
 import { runDeviceLoop, type ServerFrame } from "./device-loop.ts";
 import { benchPress, Lamp } from "./lamp.ts";
 import { currentHouseLevel, scalePcm } from "./loudness.ts";
-import { housePairingForServer } from "./admin/store.ts";
 import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseServer } from "./house-server.ts";
-import { clearStoredNotes } from "./memory/open.ts";
-import { startNightlyTasteJob } from "./music/nightly.ts";
-import { openMusicLog, openTasteProfile, openTasteProposals } from "./music/open.ts";
 import { EN } from "./messages.ts";
-import { householdExtras } from "./household.ts";
 import { houseCompleter } from "./reply.ts";
 import { scrubSecrets } from "./secrets.ts";
-import { openSearchSession, type SearchSession } from "./web-search.ts";
-import { playStationFrame, setStationVolume, stopStationPlayback } from "./station.ts";
 import { openHouseVoice, type VoiceReply } from "./voice-client.ts";
 import { discardStderr } from "./worker-process.ts";
 import { envForCapture, envForLocalModels, secretValues } from "./worker-env.ts";
@@ -202,29 +195,14 @@ function oneLine(text: string): string {
   return spaced.replace(/ {2,}/g, " ").trim();
 }
 
-export function serverNote(kind: "Heard" | "Search" | "Reply", text: string, secrets: readonly string[]): string {
+export function serverNote(kind: "Heard" | "Reply", text: string, secrets: readonly string[]): string {
   const clean = oneLine(scrubSecrets(text, secrets));
   if (kind === "Reply") return clean;
   return `${kind}: ${clean}`;
 }
 
-export function notingSearch(
-  session: SearchSession,
-  secrets: readonly string[],
-  write: (line: string) => void,
-): SearchSession {
-  return {
-    async search(query) {
-      const result = await session.search(query);
-      const outcome = result.ok ? String(result.hits.length) : result.reason;
-      write(`${serverNote("Search", query, secrets)} (${outcome})\n`);
-      return result;
-    },
-  };
-}
-
 function turnSecrets(): string[] {
-  return [...secretValues(process.env), ...householdExtras(resolve("data"), process.env).protectedText];
+  return secretValues(process.env);
 }
 
 function loggedHouseReply<T extends { text: string }>(
@@ -251,78 +229,21 @@ async function runServer(): Promise<void> {
     return;
   }
   const voice = opened.voice;
-  let musicLog: Awaited<ReturnType<typeof openMusicLog>>;
-  let tasteProfile: Awaited<ReturnType<typeof openTasteProfile>>;
-  let stopNightly = (): void => undefined;
-  try {
-    await clearStoredNotes(process.env);
-    const secrets = secretValues(process.env);
-    musicLog = await openMusicLog(process.env, undefined, undefined, { secrets });
-    tasteProfile = await openTasteProfile(process.env, undefined, undefined, { secrets });
-    if (musicLog !== null && tasteProfile !== null) {
-      await tasteProfile.sync(await musicLog.list());
-      const proposals = await openTasteProposals(process.env, undefined, undefined, { secrets });
-      if (proposals !== null) {
-        const fetchPage = (url: string, init?: RequestInit): Promise<Response> => fetch(url, init);
-        const nightly = startNightlyTasteJob({
-          log: musicLog,
-          profile: tasteProfile,
-          proposals,
-          secrets,
-          watch: {
-            session: openSearchSession(process.env, fetchPage),
-            fetchImpl: fetchPage,
-          },
-          warn: (line) => {
-            process.stderr.write(`${line}\n`);
-          },
-        });
-        stopNightly = nightly.stop;
-      }
-    }
-  } catch (error) {
-    stopNightly();
-    voice.stop();
-    throw error;
-  }
   try {
     const house = await startHouseServer({
       host,
       port,
       pairingKey: process.env.RADIO_DAYS_PAIRING_KEY ?? "",
-      pairingKeyHashForConnection: housePairingForServer(resolve("data"), process.env),
       transcribe: (pcm) => voice.transcribe(pcm),
-      complete: loggedHouseReply(
-        houseCompleter(
-          config,
-          process.env,
-          resolve("data"),
-          undefined,
-          undefined,
-          musicLog,
-          tasteProfile,
-          undefined,
-          undefined,
-          (session) => ({
-            async search(query) {
-              return notingSearch(session, turnSecrets(), (line) => {
-                process.stderr.write(line);
-              }).search(query);
-            },
-          }),
-        ),
-        turnSecrets,
-      ),
+      complete: loggedHouseReply(houseCompleter(config, process.env), turnSecrets),
       speak: async (text) => {
         const spoken = await voice.speak(text);
         return { pcm: scalePcm(spoken.pcm, currentHouseLevel()), sampleRateHz: spoken.sampleRateHz };
       },
-      profile: tasteProfile,
     });
     process.stderr.write(`${houseListeningLine(house.url)}\n`);
     await new Promise(() => undefined);
   } catch (error) {
-    stopNightly();
     voice.stop();
     throw error;
   }
@@ -372,13 +293,6 @@ async function runDevice(audioDevice: string | null): Promise<void> {
       holdInput: () => holdCapture(captureGate),
       releaseInput: () => {
         releaseCapture(captureGate);
-      },
-      onVolume: (level) => setStationVolume(level),
-      onStation: async (url, volume) => {
-        await playStationFrame(url, process.env, undefined, undefined, volume ?? currentHouseLevel());
-      },
-      onStop: () => {
-        stopStationPlayback();
       },
       send: (frame) => {
         socket.send(JSON.stringify(frame));

@@ -1,15 +1,11 @@
 node_modules/
 dist/
-.next/
-admin/.next/
 *.tsbuildinfo
 .env
 .env.*
 !.env.example
 coverage/
 models/
-data/
-eval-results/
 .venv/
 __pycache__/
 *.pyc

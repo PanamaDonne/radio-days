@@ -2,7 +2,7 @@
   "name": "radio-days",
   "version": "0.0.0",
   "private": true,
-  "description": "Music taste service. Spec in SPEC.md",
+  "description": "Screen-free voice client. Spec in SPEC.md",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -16,26 +16,17 @@
     "sync-skills": "node --experimental-strip-types src/sync-skills.ts",
     "server": "node --env-file=.env --experimental-strip-types src/radio-main.ts --server",
     "radio": "node --env-file=.env --experimental-strip-types src/radio-main.ts",
-    "latency-report": "node --experimental-strip-types src/precheck-cli.ts",
-    "eval": "node --env-file=.env --experimental-strip-types src/quality-eval-cli.ts",
-    "admin": "node --env-file=.env --experimental-strip-types src/admin/main.ts"
+    "latency-report": "node --experimental-strip-types src/precheck-cli.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.10",
-    "@types/pg": "^8.23.1",
-    "@types/react": "^19.2.7",
-    "@types/react-dom": "^19.2.3",
     "@types/ws": "^8.18.2",
     "eslint": "^10.15.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0"
   },
   "dependencies": {
-    "next": "^16.5.0",
-    "pg": "^8.23.1",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
     "ws": "^8.23.1"
   }
 }

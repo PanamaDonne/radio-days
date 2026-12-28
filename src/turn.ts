@@ -6,9 +6,6 @@ export type Reply = {
   text: string;
   calledModel: boolean;
   usedTokens?: number;
-  stationUrl?: string;
-  startedUrl?: string;
-  stopped?: boolean;
 };
 
 export type HeardInput = {
@@ -28,9 +25,6 @@ export type HeardResult = {
   reply: string | null;
   latencyMs: number | null;
   usedTokens: number | null;
-  stationUrl?: string;
-  startedUrl?: string;
-  stopped?: boolean;
   lamp: Lamp;
 };
 
@@ -105,10 +99,8 @@ export async function handleHeard(input: HeardInput): Promise<HeardResult> {
   }
 
   input.lamp.set("thinking");
-  let stopped = false;
   try {
     const completed = await input.complete(command);
-    stopped = completed.stopped === true;
     const spoken = await input.speak(completed.text);
     input.lamp.set("idle");
     return {
@@ -117,14 +109,10 @@ export async function handleHeard(input: HeardInput): Promise<HeardResult> {
       reply: completed.text,
       latencyMs: spoken.firstByteAt - input.speechEndedAt,
       usedTokens: completed.usedTokens ?? null,
-      stationUrl: completed.stationUrl,
-      startedUrl: completed.startedUrl,
-      stopped: completed.stopped,
       lamp: input.lamp,
     };
   } catch {
-    const failed = await sayFailure(input);
-    return stopped ? { ...failed, stopped: true } : failed;
+    return sayFailure(input);
   }
 }
 

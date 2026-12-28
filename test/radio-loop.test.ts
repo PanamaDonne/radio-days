@@ -339,8 +339,8 @@ test("a lookalike web origin is refused before the connection opens", async () =
       const outcome = await openOutcome(server.url, { Origin: origin });
       assert.equal(outcome, "denied", origin);
     }
-    const admin = await openOutcome(server.url, { Origin: "http://127.0.0.1:3000" });
-    assert.equal(admin, "open");
+    const local = await openOutcome(server.url, { Origin: "http://127.0.0.1:3000" });
+    assert.equal(local, "open");
     assert.equal(heard, 0);
   } finally {
     await server.close();

@@ -1,5 +1,3 @@
-import { spotifySetVolume, type SpotifySpawn } from "./spotify-app.ts";
-
 export const HOUSE_VOLUME_MAX = 100;
 export const HOUSE_VOLUME_STEP = 20;
 
@@ -17,16 +15,6 @@ export function stepHouseLevel(direction: "up" | "down"): number {
   const next = direction === "up" ? level + HOUSE_VOLUME_STEP : level - HOUSE_VOLUME_STEP;
   level = Math.min(HOUSE_VOLUME_MAX, Math.max(0, next));
   return level;
-}
-
-export async function spokenVolume(
-  direction: "up" | "down",
-  env: NodeJS.ProcessEnv,
-  spawnImpl?: SpotifySpawn,
-): Promise<number> {
-  const next = stepHouseLevel(direction);
-  await spotifySetVolume(env, next, spawnImpl);
-  return next;
 }
 
 export function scalePcm(pcm: Buffer, volume: number): Buffer {
