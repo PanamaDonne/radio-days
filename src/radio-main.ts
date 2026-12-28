@@ -14,13 +14,16 @@ import { parseRadioArgs, reportedFailure } from "./cli.ts";
 import { runDeviceLoop, type ServerFrame } from "./device-loop.ts";
 import { benchPress, Lamp } from "./lamp.ts";
 import { currentHouseLevel, scalePcm } from "./loudness.ts";
+import { startCallbackServer } from "./callback-server.ts";
+import { botCompleter } from "./bot-reply.ts";
 import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseServer } from "./house-server.ts";
 import { EN } from "./messages.ts";
-import { houseCompleter } from "./reply.ts";
+import { PendingReplies } from "./pending-replies.ts";
 import { scrubSecrets } from "./secrets.ts";
+import { readBotConfig } from "./webhook.ts";
 import { openHouseVoice, type VoiceReply } from "./voice-client.ts";
 import { discardStderr } from "./worker-process.ts";
-import { envForCapture, envForLocalModels, secretValues } from "./worker-env.ts";
+import { envForCapture, envForLocalModels } from "./worker-env.ts";
 
 export function closeRadio(stop: () => void): { line: string; exitCode: 1 } {
   stop();
@@ -201,23 +204,6 @@ export function serverNote(kind: "Heard" | "Reply", text: string, secrets: reado
   return `${kind}: ${clean}`;
 }
 
-function turnSecrets(): string[] {
-  return secretValues(process.env);
-}
-
-function loggedHouseReply<T extends { text: string }>(
-  complete: (command: string, usedTokens: number) => Promise<T>,
-  secrets: () => readonly string[],
-): (command: string, usedTokens: number) => Promise<T> {
-  return async (command, usedTokens) => {
-    const hidden = secrets();
-    process.stderr.write(`${serverNote("Heard", command, hidden)}\n`);
-    const reply = await complete(command, usedTokens);
-    process.stderr.write(`${serverNote("Reply", reply.text, hidden)}\n`);
-    return reply;
-  };
-}
-
 async function runServer(): Promise<void> {
   const config = loadRuntimeConfig(null);
   const host = houseBindHost(process.env);
@@ -229,13 +215,25 @@ async function runServer(): Promise<void> {
     return;
   }
   const voice = opened.voice;
+  const pending = new PendingReplies();
+  const bot = readBotConfig(process.env);
+  let callback: { close: () => Promise<void> } | null = null;
   try {
+    if (bot !== null) {
+      callback = await startCallbackServer({
+        host: "127.0.0.1",
+        port: readCallbackPort(process.env.RADIO_DAYS_CALLBACK_PORT),
+        secret: bot.callbackSecret,
+        callbackUrl: bot.callbackUrl,
+        pending,
+      });
+    }
     const house = await startHouseServer({
       host,
       port,
       pairingKey: process.env.RADIO_DAYS_PAIRING_KEY ?? "",
       transcribe: (pcm) => voice.transcribe(pcm),
-      complete: loggedHouseReply(houseCompleter(config, process.env), turnSecrets),
+      complete: botCompleter({ env: process.env, pending, tokenCap: config.tokenCap }),
       speak: async (text) => {
         const spoken = await voice.speak(text);
         return { pcm: scalePcm(spoken.pcm, currentHouseLevel()), sampleRateHz: spoken.sampleRateHz };
@@ -245,6 +243,8 @@ async function runServer(): Promise<void> {
     await new Promise(() => undefined);
   } catch (error) {
     voice.stop();
+    pending.cancelAll();
+    await callback?.close().catch(() => undefined);
     throw error;
   }
 }
@@ -371,6 +371,11 @@ function readPort(value: string | undefined): number {
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65_535) throw new Error(EN.unknownArg);
   return parsed;
+}
+
+export function readCallbackPort(value: string | undefined): number {
+  if (value === undefined || value.trim().length === 0) return 8_098;
+  return readPort(value);
 }
 
 function socketFrames(socket: Awaited<ReturnType<typeof connectLocalHouse>>): AsyncIterable<ServerFrame> {

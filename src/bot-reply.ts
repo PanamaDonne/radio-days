@@ -1,0 +1,53 @@
+import { randomUUID } from "node:crypto";
+
+import { estimateTokens } from "./provider.ts";
+import { EN } from "./messages.ts";
+import { PendingReplies, RequestCancelled, RequestTimedOut } from "./pending-replies.ts";
+import { textContainsSecret } from "./secrets.ts";
+import type { Reply } from "./turn.ts";
+import { postWebhook, readBotConfig, type FetchLike } from "./webhook.ts";
+import { secretValues } from "./worker-env.ts";
+
+export function botCompleter(input: {
+  env: NodeJS.ProcessEnv;
+  pending: PendingReplies;
+  tokenCap: number;
+  fetchImpl?: FetchLike;
+  createId?: () => string;
+}): (command: string, usedTokens: number, signal?: AbortSignal) => Promise<Reply> {
+  const fetchImpl = input.fetchImpl ?? ((url, init) => fetch(url, init));
+  const createId = input.createId ?? randomUUID;
+  return async (command, usedTokens, signal) => {
+    const idle = { calledModel: false, usedTokens };
+    const config = readBotConfig(input.env);
+    if (config === null) return { ...idle, text: EN.webhookMissing };
+    const protectedText = secretValues(input.env);
+    if (textContainsSecret(command, protectedText)) return { ...idle, text: EN.failed };
+    const promptTokens = estimateTokens(command);
+    if (usedTokens + promptTokens > input.tokenCap) return { ...idle, text: EN.tokenCap };
+
+    const requestId = createId();
+    const waiting = input.pending.wait(requestId, config.timeoutMs, signal);
+    try {
+      await postWebhook({
+        config,
+        transcript: command,
+        requestId,
+        fetchImpl,
+        signal,
+      });
+      const text = await waiting;
+      return {
+        text,
+        calledModel: true,
+        usedTokens: usedTokens + promptTokens + estimateTokens(text),
+      };
+    } catch (error) {
+      input.pending.cancel(requestId);
+      await waiting.catch(() => undefined);
+      if (error instanceof RequestCancelled || signal?.aborted === true) throw new RequestCancelled();
+      if (error instanceof RequestTimedOut) return { ...idle, text: EN.webhookTimeout };
+      return { ...idle, text: EN.webhookFailed };
+    }
+  };
+}

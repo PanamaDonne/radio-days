@@ -24,6 +24,10 @@ test("the local voice process does not receive the API key", () => {
     RADIO_DAYS_SEARCH_TOKEN: "search-token",
     RADIO_DAYS_MAIL_TOKEN: "mail-token",
     RADIO_DAYS_MAIL_URL: "http://127.0.0.1:8098/mail",
+    RADIO_DAYS_WEBHOOK_URL: "https://webhook.example/hook",
+    RADIO_DAYS_WEBHOOK_SECRET: "webhook-secret",
+    RADIO_DAYS_CALLBACK_URL: "https://radio.example/callback",
+    RADIO_DAYS_CALLBACK_SECRET: "callback-secret",
     RADIO_DAYS_TTS: "kokoro",
     PATH: "/usr/bin",
   });
@@ -41,6 +45,10 @@ test("the local voice process does not receive the API key", () => {
   assert.equal(child.RADIO_DAYS_SEARCH_TOKEN, undefined);
   assert.equal(child.RADIO_DAYS_MAIL_TOKEN, undefined);
   assert.equal(child.RADIO_DAYS_MAIL_URL, undefined);
+  assert.equal(child.RADIO_DAYS_WEBHOOK_URL, undefined);
+  assert.equal(child.RADIO_DAYS_WEBHOOK_SECRET, undefined);
+  assert.equal(child.RADIO_DAYS_CALLBACK_URL, undefined);
+  assert.equal(child.RADIO_DAYS_CALLBACK_SECRET, undefined);
   assert.equal(child.RADIO_DAYS_TTS, "kokoro");
   assert.equal(child.PATH, "/usr/bin");
   assert.equal(JSON.stringify(child).includes("fake-key"), false);
@@ -55,6 +63,10 @@ test("the local voice process does not receive the API key", () => {
   assert.equal(JSON.stringify(child).includes("search-token"), false);
   assert.equal(JSON.stringify(child).includes("mail-token"), false);
   assert.equal(JSON.stringify(child).includes("8098"), false);
+  assert.equal(JSON.stringify(child).includes("webhook-secret"), false);
+  assert.equal(JSON.stringify(child).includes("callback-secret"), false);
+  assert.equal(JSON.stringify(child).includes("webhook.example"), false);
+  assert.equal(JSON.stringify(child).includes("radio.example"), false);
 });
 
 test("the microphone process does not receive SoX options or the API key", () => {

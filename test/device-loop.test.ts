@@ -134,6 +134,55 @@ test("without a button the loop sends no audio", async () => {
   assert.deepEqual(sent, []);
 });
 
+test("a press while waiting for a reply cancels it and starts a new request", async () => {
+  const replies = new AsyncQueue<ServerFrame>();
+  const sent: string[] = [];
+  const lamp = new Lamp();
+  let listens = 0;
+  let resumeListen = (): void => undefined;
+  const listeningAgain = new Promise<void>((resolveListen) => {
+    resumeListen = resolveListen;
+  });
+  await withTimeout(
+    runDeviceLoop({
+      frames: (async function* generate() {
+        await tick();
+        yield tone(BYTES_PER_SECOND);
+        yield Buffer.alloc(END_QUIET_BYTES);
+        await listeningAgain;
+        yield tone(BYTES_PER_SECOND);
+        yield Buffer.alloc(END_QUIET_BYTES);
+      })(),
+      presses: (async function* generate() {
+        yield;
+        while (lamp.state !== "thinking") await tick();
+        yield;
+      })(),
+      replies,
+      lamp,
+      onListen: () => {
+        listens += 1;
+        if (listens === 2) resumeListen();
+      },
+      play: async () => 20,
+      send: (frame) => {
+        sent.push(frame.type);
+        if (frame.type === "end" && sent.filter((type) => type === "end").length === 2) {
+          replies.push({ type: "speech", pcmBase64: Buffer.from([1, 0]).toString("base64"), sampleRateHz: 16_000 });
+          replies.push({ type: "done", latencyMs: 20 });
+          replies.close();
+        }
+      },
+      close: () => {
+        replies.close();
+      },
+    }),
+  );
+  assert.equal(sent.includes("cancel"), true);
+  assert.equal(sent.filter((type) => type === "end").length, 2);
+  assert.equal(lamp.history.includes("thinking"), true);
+});
+
 test("a press during playback stops the reply and starts a new request", async () => {
   const replies = new AsyncQueue<ServerFrame>();
   const sent: string[] = [];
