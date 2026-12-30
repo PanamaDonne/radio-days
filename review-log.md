@@ -323,3 +323,4 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-30 | #94 | `f157c50` | `src/reply.ts:37` empty RADIO_DAYS_MODEL makes local weather/small talk answer "The chat model is not selected." instead of default llama3.2 or bot | Pass 1 | vera | - |  |
 | 2026-12-30 | #94 | `f157c50` | PR description lacks a "Not done" section | Pass 1 | vera | - |  |
 | 2026-12-30 | #94 | ab9cc14 | Whole-question clock/date lists miss common phrasings ("What time is it now?", "Vad är klockan nu?", "What is today's date?"), which now go to the local model without the current time (`src/route.ts:13-29,57-61`) | vera | — | — | |
+| 2026-12-30 | #99 | 36a85b5 | Music commands with a broad local word ("Hej, spela Kent") route to the local model, so Spotify does not start (`src/route.ts:37-46`) | vera | — | — | |
