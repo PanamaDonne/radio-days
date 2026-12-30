@@ -6,6 +6,8 @@ import { textContainsSecret } from "./secrets.ts";
 import { speechForTurn } from "./speech.ts";
 import { secretValues } from "./worker-env.ts";
 
+const DEFAULT_CHAT_MODEL = "llama3.2";
+
 export type ReplyGate = {
   speech?: SpeechHop;
   protectedText?: readonly string[];
@@ -34,7 +36,7 @@ export async function replyTo(
   const result = await completeChat({
     apiKey: env.RADIO_DAYS_API_KEY ?? "",
     baseUrl: env.RADIO_DAYS_PROVIDER_BASE_URL ?? "",
-    model: env.RADIO_DAYS_MODEL ?? "",
+    model: selectedChatModel(env),
     providerId: env.RADIO_DAYS_PROVIDER_ID ?? config.providerId,
     userText: command,
     tokenCap: config.tokenCap,
@@ -43,6 +45,11 @@ export async function replyTo(
     signal,
   });
   return { text: result.text, calledModel: result.calledModel, usedTokens: result.usedTokens };
+}
+
+function selectedChatModel(env: NodeJS.ProcessEnv): string {
+  const named = (env.RADIO_DAYS_MODEL ?? "").trim();
+  return named.length === 0 ? DEFAULT_CHAT_MODEL : named;
 }
 
 export function houseCompleter(

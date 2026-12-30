@@ -10,8 +10,25 @@ export type AnswerPath = "local" | "bot";
 const BOT_PATTERN =
   /\b(calendar|kalender|schedule|appointment|meeting|möte|email|e-mail|e-post|epost|inbox|inkorg|mejl|mail|github|linear|slack|notion|påminnelse|reminder|nyheter|news)\b/iu;
 
-const TIME_PATTERN = /\b(klockan|what time|what's the time|hur mycket är klockan)\b/iu;
-const DATE_PATTERN = /\b(datum|what day|vilken dag|what date|vilket datum|today'?s date|dagens datum)\b/iu;
+const TIME_QUESTIONS = new Set([
+  "what time is it",
+  "what's the time",
+  "what is the time",
+  "vad är klockan",
+  "hur mycket är klockan",
+]);
+const DATE_QUESTIONS = new Set([
+  "what day is it",
+  "what date is it",
+  "what's the date",
+  "what is the date",
+  "today's date",
+  "vilket datum är det",
+  "vilken dag är det",
+  "dagens datum",
+]);
+const POLITE_PREFIX = /^(please tell me|could you tell me|can you tell me|please|snälla säg|snälla)\s+/u;
+const POLITE_SUFFIX = /\s+(please|tack|snälla)$/u;
 const LOCAL_PATTERN =
   /\b(klockan|what time|what's the time|hur mycket är klockan|datum|what day|vilken dag|what date|vilket datum|today'?s date|dagens datum|väder|vädret|weather|forecast|prognos|hello|hi|hej|hallå|thanks|thank you|tack|hur mår|how are you|god morgon|good morning|good night|god natt|läget|capital of|huvudstad|who wrote|vem skrev|who is|vem är|what is|vad är|vad betyder|what does|how many|hur många|varför|why is|why do)\b/iu;
 
@@ -31,9 +48,16 @@ export function questionLanguage(text: string): "sv" | "en" {
 }
 
 export function clockReply(text: string, now: Date, language: "sv" | "en"): string | null {
-  if (TIME_PATTERN.test(text)) return formatTime(now, language);
-  if (DATE_PATTERN.test(text)) return formatDate(now, language);
+  const question = wholeQuestion(text);
+  if (TIME_QUESTIONS.has(question)) return formatTime(now, language);
+  if (DATE_QUESTIONS.has(question)) return formatDate(now, language);
   return null;
+}
+
+function wholeQuestion(text: string): string {
+  let question = text.trim().toLowerCase().replace(/[?!.,]+$/u, "").replace(/\s+/gu, " ");
+  question = question.replace(POLITE_PREFIX, "").replace(POLITE_SUFFIX, "").trim();
+  return question.replace(/[?!.,]+$/u, "");
 }
 
 export function routeCompleter(input: {
