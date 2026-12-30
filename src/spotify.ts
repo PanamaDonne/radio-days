@@ -21,7 +21,7 @@ export type BotCallback = {
 export type SpotifyPlayResult = "playing" | "missing" | "failed";
 
 export type SpotifyControl = {
-  play(uri: string): Promise<SpotifyPlayResult>;
+  play(uri: string, signal?: AbortSignal): Promise<SpotifyPlayResult>;
   stop(): Promise<void>;
 };
 
@@ -42,7 +42,7 @@ const PLAY_SCRIPT = [
   "end run",
 ] as const;
 
-const STOP_SCRIPT = 'tell application "Spotify" to pause';
+const STOP_SCRIPT = 'if application "Spotify" is running then tell application "Spotify" to pause';
 const STATE_SCRIPT = 'tell application "Spotify" to player state as string';
 
 const CONFIRM_TRIES = 8;
@@ -92,8 +92,8 @@ export function spotifyStateCommand(): { command: string; args: string[] } {
 export function localSpotify(env: NodeJS.ProcessEnv, spawnImpl?: SpotifySpawn): SpotifyControl {
   const spawnCommand = spawnImpl ?? spawnSpotifyCommand;
   return {
-    play(uri) {
-      return playSpotify(env, uri, spawnCommand);
+    play(uri, signal) {
+      return playSpotify(env, uri, spawnCommand, signal);
     },
     stop() {
       return stopSpotify(env, spawnCommand);
@@ -104,15 +104,22 @@ export function localSpotify(env: NodeJS.ProcessEnv, spawnImpl?: SpotifySpawn): 
 export async function applySpotifyAction(
   reply: BotCallback,
   spotify: SpotifyControl | undefined,
+  signal?: AbortSignal,
 ): Promise<string> {
   if (reply.action === null || spotify === undefined) return reply.text;
   switch (reply.action.type) {
     case "spotify_stop":
     case "spotify_pause":
+      if (signal?.aborted) return reply.text;
       await spotify.stop();
       return reply.text;
     case "spotify_play": {
-      const result = await spotify.play(reply.action.uri);
+      if (signal?.aborted) return reply.text;
+      const result = await spotify.play(reply.action.uri, signal);
+      if (signal?.aborted) {
+        await spotify.stop();
+        return reply.text;
+      }
       switch (result) {
         case "playing":
           return reply.text;
@@ -161,16 +168,21 @@ async function playSpotify(
   env: NodeJS.ProcessEnv,
   uri: string,
   spawnImpl: SpotifySpawn,
+  signal?: AbortSignal,
 ): Promise<SpotifyPlayResult> {
   const launch = spotifyPlayCommand(uri);
   if (launch === null) return "failed";
+  if (signal?.aborted) return "failed";
   const childEnv = envForLocalModels(env);
   try {
     const started = await spawnImpl(launch.command, launch.args, childEnv);
+    if (signal?.aborted) return "failed";
     if (started.code !== 0) return "failed";
     const stateLaunch = spotifyStateCommand();
     for (let attempt = 0; attempt < CONFIRM_TRIES; attempt += 1) {
+      if (signal?.aborted) return "failed";
       const status = await spawnImpl(stateLaunch.command, stateLaunch.args, childEnv);
+      if (signal?.aborted) return "failed";
       if (status.code === 0 && status.stdout.trim() === "playing") return "playing";
       if (attempt + 1 < CONFIRM_TRIES) await delay(CONFIRM_GAP_MS);
     }

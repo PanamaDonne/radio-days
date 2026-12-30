@@ -248,11 +248,7 @@ export async function acceptHouseSession(input: {
       pending.push(chunk);
       pendingBytes += chunk.length;
       if (started) {
-        try {
-          await input.pauseMusic?.();
-        } catch {
-          // A failed pause still lets the new request continue.
-        }
+        void input.pauseMusic?.().catch(() => undefined);
       }
       if (pendingBytes > MAX_UTTERANCE_BYTES) {
         startTurn();

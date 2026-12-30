@@ -42,7 +42,7 @@ export function botCompleter(input: {
         signal,
       });
       const callback = await waiting;
-      const text = await applySpotifyAction(callback, input.spotify);
+      const text = await applySpotifyAction(callback, input.spotify, signal);
       return {
         text,
         calledModel: true,

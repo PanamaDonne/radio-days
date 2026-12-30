@@ -348,9 +348,254 @@ test("a listen start pauses Spotify and a pause action pauses it by voice", asyn
       },
       pauseMusic: () => spotify.stop(),
     });
+    await waitFor(() => spotify.stops >= 2);
     assert.equal(spotify.stops >= 2, true);
     assert.deepEqual(spoken, ["Pausar."]);
   } finally {
     await server.close();
   }
 });
+
+test("cancel while Spotify play is running stops the music after play returns", async () => {
+  const pending = new PendingReplies();
+  const events: string[] = [];
+  let releasePlay = (): void => undefined;
+  const playGate = new Promise<void>((resolvePlay) => {
+    releasePlay = resolvePlay;
+  });
+  let playStarted = (): void => undefined;
+  const playing = new Promise<void>((resolveStarted) => {
+    playStarted = resolveStarted;
+  });
+  const spotify: SpotifyControl = {
+    async play(uri: string) {
+      events.push(`play-start ${uri}`);
+      playStarted();
+      await playGate;
+      events.push("play-finished");
+      return "playing";
+    },
+    async stop() {
+      events.push("stop");
+    },
+  };
+  const server = await startCallbackServer({
+    host: "127.0.0.1",
+    port: 0,
+    secret: SECRET,
+    callbackUrl: "https://radio.example/callback",
+    pending,
+  });
+  let markAborted = (): void => undefined;
+  const aborted = new Promise<void>((resolveAbort) => {
+    markAborted = resolveAbort;
+  });
+  try {
+    const complete = botCompleter({
+      env: botEnv(),
+      pending,
+      tokenCap: 4_000,
+      createId: () => "req-cancel-play",
+      spotify,
+      fetchImpl: async () => {
+        const accepted = await postCallback(
+          server.url,
+          {
+            request_id: "req-cancel-play",
+            text: "Spelar Kent.",
+            action: { type: "spotify_play", uri: ARTIST_URI },
+          },
+          SECRET,
+        );
+        assert.equal(accepted.status, 200);
+        return new Response(null, { status: 202 });
+      },
+    });
+    const session = acceptHouseSession({
+      messages: (async function* frames() {
+        yield JSON.stringify({ type: "audio", pcmBase64: tone().toString("base64") });
+        yield JSON.stringify({ type: "end" });
+        await playing;
+        yield JSON.stringify({ type: "cancel" });
+      })(),
+      send: () => undefined,
+      transcribe: async () => "spela Kent",
+      complete: (command, usedTokens, signal) => {
+        signal?.addEventListener("abort", () => markAborted(), { once: true });
+        return complete(command, usedTokens, signal);
+      },
+      speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
+      pauseMusic: () => spotify.stop(),
+    });
+    await aborted;
+    releasePlay();
+    await session;
+    const finishedAt = events.indexOf("play-finished");
+    const stoppedAfter = events.slice(finishedAt + 1).includes("stop");
+    assert.equal(finishedAt >= 0, true);
+    assert.equal(stoppedAfter, true);
+  } finally {
+    releasePlay();
+    await server.close();
+  }
+});
+
+test("cancel before the callback never starts Spotify play", async () => {
+  const pending = new PendingReplies();
+  const spotify = mockSpotify("playing");
+  let posted = (): void => undefined;
+  const postedOnce = new Promise<void>((resolvePosted) => {
+    posted = resolvePosted;
+  });
+  const server = await startCallbackServer({
+    host: "127.0.0.1",
+    port: 0,
+    secret: SECRET,
+    callbackUrl: "https://radio.example/callback",
+    pending,
+  });
+  try {
+    const complete = botCompleter({
+      env: botEnv(),
+      pending,
+      tokenCap: 4_000,
+      createId: () => "req-late-play",
+      spotify,
+      fetchImpl: async () => {
+        posted();
+        return new Response(null, { status: 202 });
+      },
+    });
+    const session = acceptHouseSession({
+      messages: (async function* frames() {
+        yield JSON.stringify({ type: "audio", pcmBase64: tone().toString("base64") });
+        yield JSON.stringify({ type: "end" });
+        await postedOnce;
+        yield JSON.stringify({ type: "cancel" });
+      })(),
+      send: () => undefined,
+      transcribe: async () => "spela Kent",
+      complete,
+      speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
+      pauseMusic: () => spotify.stop(),
+    });
+    await postedOnce;
+    await session;
+    const late = await postCallback(
+      server.url,
+      {
+        request_id: "req-late-play",
+        text: "Spelar Kent.",
+        action: { type: "spotify_play", uri: ARTIST_URI },
+      },
+      SECRET,
+    );
+    assert.equal(late.status, 410);
+    assert.deepEqual(spotify.plays, []);
+  } finally {
+    await server.close();
+  }
+});
+
+test("barge-in during Spotify confirmation pauses the music", async () => {
+  const pending = new PendingReplies();
+  let releaseState = (): void => undefined;
+  const stateGate = new Promise<void>((resolveState) => {
+    releaseState = resolveState;
+  });
+  let stateStarted = (): void => undefined;
+  const confirming = new Promise<void>((resolveConfirm) => {
+    stateStarted = resolveConfirm;
+  });
+  let pauses = 0;
+  const spawnImpl: SpotifySpawn = async (_command, args) => {
+    if (args.some((part) => part.includes("player state"))) {
+      stateStarted();
+      await stateGate;
+      return { code: 0, stdout: "playing\n" };
+    }
+    if (args.some((part) => part.includes("pause"))) {
+      pauses += 1;
+      return { code: 0, stdout: "" };
+    }
+    return { code: 0, stdout: "" };
+  };
+  const spotify = localSpotify({ PATH: "/usr/bin" }, spawnImpl);
+  const server = await startCallbackServer({
+    host: "127.0.0.1",
+    port: 0,
+    secret: SECRET,
+    callbackUrl: "https://radio.example/callback",
+    pending,
+  });
+  try {
+    const complete = botCompleter({
+      env: botEnv(),
+      pending,
+      tokenCap: 4_000,
+      createId: () => "req-confirm",
+      spotify,
+      fetchImpl: async () => {
+        const accepted = await postCallback(
+          server.url,
+          {
+            request_id: "req-confirm",
+            text: "Spelar Kent.",
+            action: { type: "spotify_play", uri: ARTIST_URI },
+          },
+          SECRET,
+        );
+        assert.equal(accepted.status, 200);
+        return new Response(null, { status: 202 });
+      },
+    });
+    let markAborted = (): void => undefined;
+    const aborted = new Promise<void>((resolveAbort) => {
+      markAborted = resolveAbort;
+    });
+    const session = acceptHouseSession({
+      messages: (async function* frames() {
+        yield JSON.stringify({ type: "audio", pcmBase64: tone().toString("base64") });
+        yield JSON.stringify({ type: "end" });
+        await confirming;
+        yield JSON.stringify({ type: "cancel" });
+      })(),
+      send: () => undefined,
+      transcribe: async () => "spela Kent",
+      complete: (command, usedTokens, signal) => {
+        signal?.addEventListener("abort", () => markAborted(), { once: true });
+        return complete(command, usedTokens, signal);
+      },
+      speak: async () => ({ pcm: Buffer.from([1, 0]), sampleRateHz: 16_000 }),
+      pauseMusic: async () => undefined,
+    });
+    await aborted;
+    const pausesBeforeCancel = pauses;
+    releaseState();
+    await session;
+    await waitFor(() => pauses > pausesBeforeCancel);
+    assert.equal(pauses > pausesBeforeCancel, true);
+  } finally {
+    releaseState();
+    await server.close();
+  }
+});
+
+function botEnv(): NodeJS.ProcessEnv {
+  return {
+    RADIO_DAYS_WEBHOOK_URL: "https://webhook.example/hook",
+    RADIO_DAYS_WEBHOOK_SECRET: "webhook-secret",
+    RADIO_DAYS_CALLBACK_URL: "https://radio.example/callback",
+    RADIO_DAYS_CALLBACK_SECRET: SECRET,
+    RADIO_DAYS_WEBHOOK_TIMEOUT_MS: "5000",
+  };
+}
+
+async function waitFor(ready: () => boolean): Promise<void> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (ready()) return;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
+  }
+}
