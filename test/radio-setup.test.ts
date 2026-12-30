@@ -57,6 +57,46 @@ test("a client without the access-point password cannot save setup", () => {
   assert.equal(store.loadCloud(), null);
 });
 
+test("a saved radio can open setup again with a new hold", () => {
+  const store = new MemoryRadioStore();
+  const setup = new SetupWindow(AP_PASSWORD);
+  setup.openFromHold(0);
+  assert.equal(setup.save({ ...WIFI, ...CLOUD, apPassword: AP_PASSWORD, now: 500 }, store), true);
+
+  setup.openFromHold(1_000);
+  const next = {
+    ssid: "OtherNet",
+    password: "other-secret-fake",
+    endpoint: CLOUD.endpoint,
+    token: CLOUD.token,
+    apPassword: AP_PASSWORD,
+    now: 1_500,
+  };
+  assert.equal(setup.save(next, store), true);
+  assert.deepEqual(store.loadWifi(), { ssid: "OtherNet", password: "other-secret-fake" });
+});
+
+test("setup save refuses an https endpoint with userinfo", () => {
+  const store = new MemoryRadioStore();
+  store.saveCloud(CLOUD);
+  const setup = new SetupWindow(AP_PASSWORD);
+  setup.openFromHold(0);
+
+  const saved = setup.save(
+    {
+      ...WIFI,
+      endpoint: "https://user:pass@example.supabase.co/functions/v1/radio-audio",
+      token: CLOUD.token,
+      apPassword: AP_PASSWORD,
+      now: 500,
+    },
+    store,
+  );
+
+  assert.equal(saved, false);
+  assert.deepEqual(store.loadCloud(), CLOUD);
+});
+
 test("setup save inside a held window stores settings across a restart", () => {
   const store = new MemoryRadioStore();
   const setup = new SetupWindow(AP_PASSWORD);

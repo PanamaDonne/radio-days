@@ -1,7 +1,7 @@
 import { scrubSecrets } from "./secrets.ts";
 
 export const UPLOAD_TIMEOUT_MS = 15_000;
-export const UPLOAD_CONTENT_TYPE = "audio/L16; rate=16000; channels=1";
+export const UPLOAD_CONTENT_TYPE = "audio/pcm; rate=16000; channels=1; format=s16le";
 
 export async function uploadUtterance(input: {
   endpoint: string;

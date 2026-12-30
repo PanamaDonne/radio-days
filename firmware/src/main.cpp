@@ -243,7 +243,7 @@ static bool uploadUtterance() {
     return false;
   }
   https.addHeader("Authorization", String("Bearer ") + token);
-  https.addHeader("Content-Type", "audio/L16; rate=16000; channels=1");
+  https.addHeader("Content-Type", "audio/pcm; rate=16000; channels=1; format=s16le");
   int status = https.POST(utterance, utteranceBytes);
   https.end();
   token = "";
@@ -317,6 +317,11 @@ void setup() {
   registerSetupHandlers();
   utterance = (uint8_t *)ps_malloc(MAX_UTTERANCE_BYTES);
   if (utterance == nullptr) utterance = (uint8_t *)malloc(MAX_UTTERANCE_BYTES);
+  if (utterance == nullptr) {
+    lamp = LAMP_ERROR;
+    writeLamp(millis());
+    return;
+  }
 
   if (!haveWifi()) {
     lamp = LAMP_OFFLINE;
@@ -341,7 +346,9 @@ void loop() {
   if (!listening && shortPress) {
     if (WiFi.status() != WL_CONNECTED) {
       lamp = LAMP_OFFLINE;
-    } else if (utterance != nullptr) {
+    } else if (utterance == nullptr) {
+      lamp = LAMP_ERROR;
+    } else {
       listening = true;
       listenStartedAt = now;
       lastVoiceAt = now;

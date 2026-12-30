@@ -11,7 +11,7 @@ import {
 import { StandaloneRadio, type RadioCloud, type RadioMic, type RadioWifi } from "../src/standalone-radio.ts";
 import { MemoryRadioStore } from "../src/radio-store.ts";
 import { nextReconnectDelayMs } from "../src/radio-wifi.ts";
-import { uploadUtterance } from "../src/radio-upload.ts";
+import { UPLOAD_CONTENT_TYPE, uploadUtterance } from "../src/radio-upload.ts";
 
 const TOKEN = "device-token-fake";
 const ENDPOINT = "https://example.supabase.co/functions/v1/radio-audio";
@@ -161,9 +161,10 @@ test("speech that starts in time is uploaded even if it continues past ten secon
   await bootOnline(radio, store, wifi);
 
   radio.pressListen(0);
-  radio.feedAudio(tone(BYTES_PER_SECOND), 1_000);
-  radio.feedAudio(tone(BYTES_PER_SECOND * 10), 11_000);
-  radio.feedAudio(silence(END_QUIET_BYTES), 12_000);
+  for (let at = 1_000; at <= 12_000; at += 1_000) {
+    radio.feedAudio(tone(BYTES_PER_SECOND), at);
+  }
+  radio.feedAudio(silence(END_QUIET_BYTES), 12_800);
   await radio.flush();
 
   assert.equal(cloud.uploads.length, 1);
@@ -222,6 +223,40 @@ test("reconnect delay grows and then stays capped", () => {
   assert.equal(nextReconnectDelayMs(2), 4_000);
   assert.ok(nextReconnectDelayMs(8) <= 30_000);
   assert.equal(nextReconnectDelayMs(8), nextReconnectDelayMs(20));
+});
+
+test("upload refuses an https endpoint with userinfo", async () => {
+  await assert.rejects(
+    () =>
+      uploadUtterance({
+        endpoint: "https://user:pass@example.supabase.co/functions/v1/radio-audio",
+        token: TOKEN,
+        audio: tone(64),
+        fetchImpl: async () => new Response(null, { status: 204 }),
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.equal(error.message, "The cloud endpoint must use HTTPS.");
+      return true;
+    },
+  );
+});
+
+test("upload labels little-endian PCM without calling it audio/L16", async () => {
+  let contentType: string | null = null;
+  await uploadUtterance({
+    endpoint: ENDPOINT,
+    token: TOKEN,
+    audio: tone(32),
+    fetchImpl: async (_url, init) => {
+      contentType = new Headers(init?.headers).get("content-type");
+      return new Response(null, { status: 204 });
+    },
+  });
+
+  assert.equal(UPLOAD_CONTENT_TYPE.includes("audio/L16"), false);
+  assert.equal(contentType, UPLOAD_CONTENT_TYPE);
+  assert.match(UPLOAD_CONTENT_TYPE, /s16le/);
 });
 
 test("upload refuses a non-https endpoint and keeps the token out of the error", async () => {
@@ -322,6 +357,28 @@ test("an upload failure sets the error lamp and a later press still works", asyn
   radio.feedAudio(silence(END_QUIET_BYTES), 3_200);
   await radio.flush();
   assert.equal(cloud.uploads.length, 1);
+});
+
+test("a failed audio buffer allocation shows the error lamp", async () => {
+  const store = new MemoryRadioStore();
+  const wifi = new FakeWifi();
+  const mic = new FakeMic();
+  const cloud = new FakeCloud();
+  const radio = new StandaloneRadio({
+    store,
+    wifi,
+    mic,
+    cloud,
+    allocateUtterance: () => null,
+  });
+  store.saveWifi(WIFI);
+  store.saveCloud({ endpoint: ENDPOINT, token: TOKEN });
+  await radio.start(0);
+
+  assert.equal(radio.lamp, "error");
+  radio.pressListen(100);
+  assert.equal(mic.starts, 0);
+  assert.equal(cloud.uploads.length, 0);
 });
 
 test("missing cloud settings refuse the upload and show error", async () => {

@@ -39,17 +39,20 @@ export class StandaloneRadio {
   private nextReconnectAt = 0;
   private linkUp = false;
   private inflight: Promise<void> = Promise.resolve();
+  private readonly bufferReady: boolean;
 
   constructor(input: {
     store: MemoryRadioStore;
     wifi: RadioWifi;
     mic: RadioMic;
     cloud: RadioCloud;
+    allocateUtterance?: () => Buffer | null;
   }) {
     this.store = input.store;
     this.wifi = input.wifi;
     this.mic = input.mic;
     this.cloud = input.cloud;
+    this.bufferReady = input.allocateUtterance === undefined || input.allocateUtterance() !== null;
   }
 
   saveWifi(ssid: string, password: string): void {
@@ -61,6 +64,10 @@ export class StandaloneRadio {
   }
 
   async start(now: number): Promise<void> {
+    if (!this.bufferReady) {
+      this.lamp = "error";
+      return;
+    }
     this.nextReconnectAt = now;
     await this.poll(now);
   }
@@ -104,6 +111,10 @@ export class StandaloneRadio {
 
   pressListen(now: number): void {
     if (this.listening) return;
+    if (!this.bufferReady) {
+      this.lamp = "error";
+      return;
+    }
     if (!this.wifi.isConnected()) {
       this.lamp = "offline";
       return;
