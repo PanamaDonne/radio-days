@@ -164,7 +164,22 @@ export async function runDeviceLoop(input: {
         continue;
       }
       const lampState = input.lamp?.state ?? "idle";
-      if (pressButton(lampState).effect !== "push-to-talk") continue;
+      const effect = pressButton(lampState).effect;
+      if (effect === "barge-in") {
+        const tag = answerId;
+        input.send(tag === undefined ? { type: "cancel" } : { type: "cancel", answerId: tag });
+        state = emptyDeviceState();
+        follow.up = false;
+        answerId = undefined;
+        const armed = armFromButton(state, now());
+        if (!armed.started) continue;
+        state = armed.state;
+        input.lamp?.set("listening");
+        input.onListen?.(EN.listening);
+        await input.setEar?.(true);
+        continue;
+      }
+      if (effect !== "push-to-talk") continue;
       const armed = armFromButton(state, now());
       if (!armed.started) continue;
       state = armed.state;
@@ -192,6 +207,7 @@ export async function runDeviceLoop(input: {
         speechEndedAt = now();
         follow.up = false;
         input.send(tag === undefined ? { type: "end" } : { type: "end", answerId: tag });
+        input.lamp?.set("thinking");
         await input.setEar?.(false);
       } else if (stepped.effect.kind === "cancel") {
         follow.up = false;

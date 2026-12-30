@@ -16,7 +16,7 @@ test("the scale lamp records idle, listening, and thinking", () => {
 test("the button is push-to-talk until the radio is waiting", () => {
   assert.equal(pressButton("idle").effect, "push-to-talk");
   assert.equal(pressButton("listening").effect, "push-to-talk");
-  assert.equal(pressButton("thinking").effect, "ignored");
+  assert.equal(pressButton("thinking").effect, "barge-in");
 
   const waiting = pressButton("waiting");
   assert.equal(waiting.effect, "approval-unused");

@@ -1,6 +1,7 @@
 import { Lamp } from "./lamp.ts";
 import { armAfterHeard, overlapTail } from "./listen.ts";
 import { EN } from "./messages.ts";
+import { RequestCancelled } from "./pending-replies.ts";
 import { spokenPlainText } from "./spoken-text.ts";
 
 export type Reply = {
@@ -18,6 +19,7 @@ export type HeardInput = {
   lamp: Lamp;
   complete: (command: string) => Promise<Reply>;
   speak: (text: string) => Promise<{ firstByteAt: number }>;
+  signal?: AbortSignal;
 };
 
 export type HeardResult = {
@@ -102,6 +104,10 @@ export async function handleHeard(input: HeardInput): Promise<HeardResult> {
   input.lamp.set("thinking");
   try {
     const completed = await input.complete(command);
+    if (input.signal?.aborted === true) {
+      input.lamp.set("idle");
+      return quiet;
+    }
     const spoken = await input.speak(lineToSpeak(completed.text));
     input.lamp.set("idle");
     return {
@@ -112,7 +118,11 @@ export async function handleHeard(input: HeardInput): Promise<HeardResult> {
       usedTokens: completed.usedTokens ?? null,
       lamp: input.lamp,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof RequestCancelled || input.signal?.aborted === true) {
+      input.lamp.set("idle");
+      return quiet;
+    }
     return sayFailure(input);
   }
 }

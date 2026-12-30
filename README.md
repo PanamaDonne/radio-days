@@ -1,6 +1,6 @@
 # Radio Days
 
-Radio Days is a pure screen-free voice client. The radio unit is an ESP32-S3 with a speaker, a microphone, and buttons. The enclosure is a BASF CC Recorder 9100, 150×265×65 mm. Parts and the cassette-bay lamp are in [HARDWARE.md](HARDWARE.md). It talks to a local home server. The spec is [SPEC.md](SPEC.md) (v3.0). The product language in v1 is Swedish. If the user speaks English, the reply is in English. The Radio Days Grok Bot webhook is the next answer-path ticket. Until then the house server answers with the local chat model.
+Radio Days is a pure screen-free voice client. The radio unit is an ESP32-S3 with a speaker, a microphone, and buttons. The enclosure is a BASF CC Recorder 9100, 150×265×65 mm. Parts and the cassette-bay lamp are in [HARDWARE.md](HARDWARE.md). It talks to a local home server. The spec is [SPEC.md](SPEC.md) (v3.0). The product language in v1 is Swedish. If the user speaks English, the reply is in English. The transcribed question goes to the Radio Days Grok Bot webhook. The spoken reply returns through Tailscale Funnel.
 
 ## Demo video
 
@@ -23,7 +23,7 @@ sh scripts/precheck-container.sh
 
 `npm ci` installs the house server, including the WebSocket package. The pre-check downloads Piper `sv_SE-nst-medium` and multilingual faster-whisper (`Systran/faster-whisper-small`) when they are missing, and checks the voice sha256. The voice files are `models/sv_SE-nst-medium.onnx` and `models/sv_SE-nst-medium.onnx.json`. The voice stays loaded between replies. The voice worker transcribes Swedish by default, and English when the user speaks English. Tests use mocks and do not call the models.
 
-Start a local model on this Mac, for example Ollama serving Qwen 2.5 7B or Llama 3.1 8B. Copy `.env.example` to `.env` in this directory, then set `RADIO_DAYS_PROVIDER_BASE_URL` and `RADIO_DAYS_MODEL` in that file. A shell export does not replace the file. In one terminal:
+Copy `.env.example` to `.env` in this directory. Set `RADIO_DAYS_WEBHOOK_URL` to the Radio Days Grok Bot webhook, `RADIO_DAYS_WEBHOOK_SECRET` to the webhook key, `RADIO_DAYS_CALLBACK_URL` to the Tailscale Funnel HTTPS address of this Mac, and `RADIO_DAYS_CALLBACK_SECRET` to the callback shared secret. `RADIO_DAYS_WEBHOOK_TIMEOUT_MS` is how long the radio waits for the callback. `RADIO_DAYS_CALLBACK_PORT` is the local callback port, default 8098. Tailscale Funnel forwards that HTTPS callback to the Mac mini. A shell export does not replace the file. In one terminal:
 
 ```sh
 export PATH="$PWD/.venv/bin:$PATH"
@@ -31,7 +31,7 @@ test -f .env || cp .env.example .env
 npm run server
 ```
 
-`RADIO_DAYS_PROVIDER_BASE_URL` must be loopback or the home LAN. An https cloud URL or a public IP is refused and is not called. A name such as localhost or a .local name is used only when every address it resolves to is loopback or on the home LAN. The call goes to that resolved address. A redirect is not followed. Choose the model with `RADIO_DAYS_MODEL`. An optional key in `RADIO_DAYS_API_KEY` is sent there, as a bearer token, only when the address is local. On loopback the token stays on this machine. On the home LAN the address must be https, so the token is encrypted on the network. The house server listens on `ws://127.0.0.1:8097`.
+The webhook URL may leave the house. The webhook secret is sent there as a bearer token. A redirect is not followed. The callback URL must be https. The callback is refused when the shared secret is missing or wrong, and when the `request_id` is not waiting. The house server listens on `ws://127.0.0.1:8097`. The callback listens on `127.0.0.1` and the configured callback port. If the webhook or the callback times out or fails, the radio says a short Swedish error and is ready for a new question. A late callback after timeout or barge-in is not spoken. Kokoro speech still uses `RADIO_DAYS_TTS_BASE_URL`. That address must be loopback or the home LAN. An https cloud URL or a public IP is refused and is not called. A name such as localhost or a .local name is used only when every address it resolves to is loopback or on the home LAN. The call goes to that resolved address. A redirect is not followed. On the home LAN the address must be https, so the token is encrypted on the network.
 
 Speech defaults to Piper with the Swedish voice `sv_SE-nst-medium`, inside the voice process on this machine. Set `RADIO_DAYS_TTS=kokoro` and `RADIO_DAYS_TTS_BASE_URL` to a Kokoro server on loopback or the home LAN to use Kokoro instead. The Kokoro voice is `af_heart` unless `RADIO_DAYS_TTS_VOICE` names another English Kokoro voice. An https cloud URL or a public IP is refused and is not called. A name such as localhost or a .local name is used only when every address it resolves to is loopback or on the home LAN. A redirect is not followed. An optional key in `RADIO_DAYS_TTS_API_KEY` is sent there, as a bearer token, only when the address is local. On the home LAN that address must be https. Spoken replies are plain text: markdown, lists, and links are not read aloud. A press while the radio is speaking stops playback, and the next question can start.
 

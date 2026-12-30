@@ -1,6 +1,6 @@
 export type LampState = "idle" | "listening" | "thinking" | "waiting";
 
-export type ButtonEffect = "push-to-talk" | "ignored" | "approval-unused";
+export type ButtonEffect = "push-to-talk" | "barge-in" | "approval-unused";
 
 export class Lamp {
   state: LampState = "idle";
@@ -24,7 +24,7 @@ export function pressButton(state: LampState): { effect: ButtonEffect; ranOutsid
     case "listening":
       return { effect: "push-to-talk", ranOutsideAction: false };
     case "thinking":
-      return { effect: "ignored", ranOutsideAction: false };
+      return { effect: "barge-in", ranOutsideAction: false };
     case "waiting":
       return { effect: "approval-unused", ranOutsideAction: false };
     default: {
