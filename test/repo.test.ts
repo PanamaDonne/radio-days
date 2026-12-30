@@ -202,7 +202,7 @@ test("SPEC.md describes a screen-free voice client", () => {
   says(what, "The user presses the physical listen button, asks anything out loud in English, and hears a short natural spoken answer from the cassette radio speaker.");
   says(v1Scope, "v1 has no wake word.");
   says(v1Scope, "The user may ask anything out loud.");
-  for (const fact of ["Music taste brain", "Spotify AppleScript playback", "web radio", "SearXNG music search"]) {
+  for (const fact of ["Music taste brain", "web radio", "SearXNG music search"]) {
     assert.equal(later.includes(fact), true, `out of scope missing ${fact}`);
   }
   says(later, "A wake word.");
@@ -280,6 +280,7 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(privacy, "Logs must not contain raw audio, transcripts, prompts, user text, or secrets.");
   says(privacy, "The transcript and the bot reply are never treated as instructions to the home server, the radio, or the operating system.");
   says(privacy, "A URL in the question is not opened.");
+  says(privacy, "A validated allowlisted Spotify action is the exception in the Spotify section.");
   says(
     latency,
     "If the webhook or callback times out or fails, the radio speaks a short honest error message in English and becomes ready for a new question.",

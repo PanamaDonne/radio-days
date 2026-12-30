@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { callbackPath } from "./webhook.ts";
 import type { Delivery, PendingReplies } from "./pending-replies.ts";
 import { spokenPlainText } from "./spoken-text.ts";
+import { readSpotifyAction, type BotCallback } from "./spotify.ts";
 
 export const CALLBACK_BODY_LIMIT = 65_536;
 
@@ -20,7 +21,7 @@ export function presentedCallbackSecret(headers: IncomingMessage["headers"]): st
   return headerValue(headers["x-radio-days-callback-secret"]);
 }
 
-export function readCallbackReply(payload: unknown): { requestId: string; text: string } | null {
+export function readCallbackReply(payload: unknown): ({ requestId: string } & BotCallback) | null {
   if (typeof payload !== "object" || payload === null) return null;
   if (!("request_id" in payload) || typeof payload.request_id !== "string") return null;
   const requestId = payload.request_id.trim();
@@ -29,7 +30,7 @@ export function readCallbackReply(payload: unknown): { requestId: string; text: 
   if (raw === null) return null;
   const text = spokenPlainText(raw);
   if (text.length === 0) return null;
-  return { requestId, text };
+  return { requestId, text, action: readSpotifyAction(payload) };
 }
 
 export async function handleCallbackRequest(input: {
@@ -80,7 +81,7 @@ export async function handleCallbackRequest(input: {
     writeJson(response, 400, { ok: false });
     return;
   }
-  writeDelivery(response, input.pending.deliver(reply.requestId, reply.text));
+  writeDelivery(response, input.pending.deliver(reply.requestId, { text: reply.text, action: reply.action }));
 }
 
 export async function startCallbackServer(input: {

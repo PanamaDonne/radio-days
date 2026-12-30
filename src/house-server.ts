@@ -235,6 +235,7 @@ export async function acceptHouseSession(input: {
     if (frame.type === "audio") {
       const chunk = pcmFrom(frame.pcmBase64);
       if (chunk === null) return;
+      const started = !armed;
       if (!armed) {
         armed = true;
         armedAt = now();
@@ -245,6 +246,9 @@ export async function acceptHouseSession(input: {
       }
       pending.push(chunk);
       pendingBytes += chunk.length;
+      if (started) {
+        void input.pauseMusic?.().catch(() => undefined);
+      }
       if (pendingBytes > MAX_UTTERANCE_BYTES) {
         startTurn();
         await inflight;

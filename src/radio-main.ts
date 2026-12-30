@@ -21,6 +21,7 @@ import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseSer
 import { EN } from "./messages.ts";
 import { PendingReplies } from "./pending-replies.ts";
 import { scrubSecrets } from "./secrets.ts";
+import { localSpotify } from "./spotify.ts";
 import { readBotConfig } from "./webhook.ts";
 import { openHouseVoice, type VoiceReply } from "./voice-client.ts";
 import { discardStderr } from "./worker-process.ts";
@@ -217,6 +218,7 @@ async function runServer(): Promise<void> {
   }
   const voice = opened.voice;
   const pending = new PendingReplies();
+  const spotify = localSpotify(process.env);
   const bot = readBotConfig(process.env);
   let callback: { close: () => Promise<void> } | null = null;
   try {

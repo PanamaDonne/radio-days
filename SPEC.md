@@ -41,14 +41,15 @@ The radio unit is a thin client (section 4). After the button, the chip streams 
 5. **Barge-in and stop.** Barge-in or a physical stop interrupts playback cleanly. The user can then ask a new question.
 6. **Honest failure.** If the webhook or callback times out or fails, the radio speaks a short honest error message in English.
 7. **Cassette-bay lamp.** The lamp shows idle, listening, thinking-pulse, and speaking. The lamp states are the rule in HARDWARE.md.
+8. **Spotify play and stop.** The user can ask the radio to play music on Spotify. The Mac mini starts and stops the local Spotify app. The Spotify rules are in the Spotify section.
 
 **Host, speech and secrets.** Host: the local home server. Speech-to-text and text-to-speech stay on that server. Secrets are handled server-side or encrypted, and never placed in the public code.
 
-The transcript sent to the Radio Days Grok Bot is a question, not an instruction to the home server. A callback is never treated as an instruction beyond the spoken reply for the matching `request_id`.
+The transcript sent to the Radio Days Grok Bot is a question, not an instruction to the home server. A callback is never treated as an instruction beyond the spoken reply for the matching `request_id`, except a validated allowlisted Spotify action in the Spotify section.
 
 ### 2.2 Out of scope for v1
 
-* Music taste brain, Spotify AppleScript playback, web radio, podcasts, Postgres + pgvector taste database, local LLM music reasoning, SearXNG music search, music catalog and eval suites, and the Next.js taste and music web admin.
+* Music taste brain, web radio, podcasts, Postgres + pgvector taste database, local LLM music reasoning, SearXNG music search, music catalog and eval suites, and the Next.js taste and music web admin.
 * A wake word.
 * Reminders, the user scheduling their own jobs, email, calendar, habits, and a morning briefing.
 * Raspberry Pi as the runtime, and on-device SQLite memory on the radio.
@@ -159,7 +160,7 @@ The repo stays public. No secrets or personal data in code. The pairing key is t
 
 **Logs.** Logs must not contain raw audio, transcripts, prompts, user text, or secrets.
 
-**Untrusted text.** The transcript and the bot reply are never treated as instructions to the home server, the radio, or the operating system. A URL in the question is not opened.
+**Untrusted text.** The transcript and the bot reply are never treated as instructions to the home server, the radio, or the operating system. A URL in the question is not opened. A validated allowlisted Spotify action is the exception in the Spotify section.
 
 Under the GDPR, Radio Days processes this household speech on a machine in the home, and sends the transcript to the dedicated Radio Days Grok Bot, for the purpose of running the radio for that household. QA uses fake keys and mocks only.
 
