@@ -123,8 +123,28 @@ test("the house server speaks with Piper and does not call out", async () => {
   assert.equal(overlay.RADIO_DAYS_TTS, "piper");
   assert.equal(overlay.RADIO_DAYS_TTS_VOICE, PIPER_ENGLISH_VOICE);
   assert.equal(overlay.RADIO_DAYS_TTS_BASE_URL, undefined);
-  assert.equal(worker.written.some((line) => line.includes('"op":"speak"')), true);
+  assert.equal(worker.written.some((line) => line.includes('"op":"speak"') && line.includes('"language":"en"')), true);
   assert.equal(audio.sampleRateHz, 22_050);
+  opened.voice.stop();
+});
+
+test("Piper speaks Swedish after speech recognition hears Swedish", async () => {
+  const worker = languageWorker("sv");
+  const opened = await openHouseVoice(
+    {},
+    {
+      spawnVoice: () => worker,
+    },
+  );
+  assert.equal(opened.ok, true);
+  if (!opened.ok) return;
+  const heard = await opened.voice.transcribe(Buffer.from([0, 1]));
+  assert.equal(heard, "Vad är klockan?");
+  await opened.voice.speak("Klockan är tre.");
+  assert.equal(
+    worker.written.some((line) => line.includes('"op":"speak"') && line.includes('"language":"sv"')),
+    true,
+  );
   opened.voice.stop();
 });
 
@@ -320,6 +340,10 @@ function kokoro(url: string): SpeechSelection {
 }
 
 function readyWorker() {
+  return languageWorker("en");
+}
+
+function languageWorker(language: "en" | "sv") {
   const written: string[] = [];
   const pending: string[] = ['{"op":"ready"}'];
   const waiters: Array<(line: string) => void> = [];
@@ -341,6 +365,17 @@ function readyWorker() {
     stdin: {
       write(chunk: string) {
         written.push(chunk);
+        const request = JSON.parse(chunk) as { op?: string };
+        if (request.op === "transcribe") {
+          lines.push(
+            JSON.stringify({
+              op: "transcript",
+              text: language === "sv" ? "Vad är klockan?" : "What time is it?",
+              language,
+            }),
+          );
+          return;
+        }
         lines.push(
           JSON.stringify({
             op: "audio",

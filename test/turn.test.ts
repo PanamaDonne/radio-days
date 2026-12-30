@@ -251,12 +251,12 @@ test("speech recognition defaults to English and uses Swedish only when that lan
         "spec = importlib.util.spec_from_file_location('voice_worker', 'scripts/voice-worker.py')",
         "mod = importlib.util.module_from_spec(spec)",
         "spec.loader.exec_module(mod)",
-        "cases = [('sv', 0.99), ('en', 0.91), ('en', 0.2), ('no', 0.88), ('', 0.0), (None, None)]",
+        "cases = [('sv', 0.99), ('sv', 0.49), ('en', 0.91), ('en', 0.2), ('no', 0.88), ('', 0.0), (None, None)]",
         "print('\\n'.join(mod.choose_listen_language(detected, probability) for detected, probability in cases))",
       ].join("\n"),
     ],
     { encoding: "utf8" },
   );
   assert.equal(chosen.status, 0, chosen.stderr);
-  assert.deepEqual(chosen.stdout.trim().split("\n"), ["sv", "en", "en", "en", "en", "en"]);
+  assert.deepEqual(chosen.stdout.trim().split("\n"), ["sv", "en", "en", "en", "en", "en", "en"]);
 });
