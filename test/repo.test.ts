@@ -296,6 +296,32 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(rollout, "PAN-409 tracks this spec revision.");
 });
 
+test("SPEC.md describes Spotify play and stop on the Mac mini", () => {
+  const spec = readText("SPEC.md");
+  const v1Scope = section(spec, "In scope for v1", "Out of scope");
+  const spotify = spec.slice(headingIndex(spec, "Spotify on the Mac mini"));
+
+  says(v1Scope, "The user can ask the radio to play music on Spotify.");
+  says(spotify, "The Mac mini starts and controls the local Spotify app.");
+  says(spotify, "The user can stop it with the listen button or by voice.");
+  says(spotify, "It may also carry an optional structured field `action` next to `text`.");
+  says(spotify, "The Radio Days Grok Bot looks up the Spotify item.");
+  says(spotify, "The Mac mini does not search.");
+  says(spotify, "spotify_play");
+  says(spotify, "spotify_stop");
+  says(spotify, "spotify_pause");
+  says(
+    spotify,
+    "The home server executes an action only if its type is on that fixed allowlist and its fields validate.",
+  );
+  says(spotify, "Anything else is ignored safely and only the `text` is spoken.");
+  says(spotify, "The Mac mini validates the play target strictly.");
+  says(spotify, "The validated URI is untrusted input.");
+  says(spotify, "It is never interpolated into a shell or AppleScript source.");
+  says(spotify, "If Spotify finds nothing, the radio says so briefly in English: `Spotify found nothing.`");
+  says(spotify, "A listen-button press while Spotify is playing pauses that music and starts a new request.");
+});
+
 test("SPEC.md records English as the default spoken language", () => {
   const spec = readText("SPEC.md");
   const heading = headingIndex(spec, "English default language");

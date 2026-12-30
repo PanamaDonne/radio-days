@@ -74,7 +74,7 @@ This revision changes that as follows.
 | Answers | Local language model on the home server | Simple questions on the local home server; personal or fresh data through the Radio Days Grok Bot webhook |
 | Return path | Spoken replies on the local WebSocket | Tailscale Funnel HTTPS callback, verified with a shared secret or signature and correlated by `request_id` |
 | Speech | Local English Piper or Kokoro | Local English STT and local English TTS on the Mac mini, with the Swedish voice as fallback |
-| Dropped | — | Music taste brain, Spotify, web radio, podcasts, taste database, local LLM music reasoning, SearXNG music search, music evals, Next.js taste and music web admin |
+| Dropped | — | Music taste brain, web radio, podcasts, taste database, local LLM music reasoning, SearXNG music search, music evals, Next.js taste and music web admin. Simple Spotify play and stop return in v3.1 |
 
 Workflow is unchanged: TypeScript, `AGENTS.md`, CI, Vera and Lazek on every PR, only the user merges, no secrets in chat or code.
 
@@ -235,7 +235,8 @@ These changes follow the user’s decisions of 2026-12-28.
 | [PAN-407](https://linear.app/panamadonnes/issue/PAN-407/webhook-brygga-till-radio-days-botten-med-tailscale-funnel-returvag) | Todo | **In v1.** Webhook to the Radio Days Grok Bot and Tailscale Funnel return path |
 | [PAN-408](https://linear.app/panamadonnes/issue/PAN-408/end-to-end-rosttest-for-demovideo) | Todo | **In v1.** End-to-end Swedish voice loop on the hardware |
 | [PAN-412](https://linear.app/panamadonnes/issue/PAN-412/snabbare-svar-fran-kassettradion) | In progress | **This revision.** Fast local answers for simple questions |
-| v2.1 music taste issues | Canceled or superseded | **Out of the product.** Taste, Spotify, web radio, podcasts, taste admin, and music evals leave v1 |
+| [PAN-411](https://linear.app/panamadonnes/issue/PAN-411/starta-spotify-via-kassettradion) | In progress | **In v3.1.** Play and stop Spotify on the Mac mini through an allowlisted callback action |
+| v2.1 music taste issues | Canceled or superseded | **Out of the product.** Taste, web radio, podcasts, taste admin, and music evals leave v1 |
 
 ---
 
@@ -274,3 +275,29 @@ The user decided that v1 speech is English by default. Local speech-to-text defa
 If the user speaks Swedish, the reply is in Swedish. The Swedish Piper voice `sv_SE-nst-medium` stays available as the fallback, mirroring the earlier English fallback. Fast local answers follow the same rule.
 
 Kokoro remains the other local provider, selected with `RADIO_DAYS_TTS=kokoro`, and keeps an English voice.
+
+---
+
+## 16. Spotify on the Mac mini
+
+This section is the v3.1 decision for PAN-411. The Radio Days Grok Bot still owns the spoken reply. The Mac mini starts and controls the local Spotify app. Music taste, web radio, podcasts, and the taste admin stay out.
+
+The user can ask the radio to play an artist, a song, or a playlist, for example "play Kent". The Radio Days Grok Bot looks up the Spotify item. The Mac mini does not search. The music starts on the Mac mini. The user can stop it with the listen button or by voice.
+
+**Callback contract.** The callback still carries `request_id` and `text`. It may also carry an optional structured field `action` next to `text`. The bot side uses this contract.
+
+Allowed actions, and only these:
+
+- `{ "type": "spotify_play", "uri": "spotify:artist:0LcJLqbBmaGUft1e9Mm8HV" }` — `uri` is a Spotify URI, or the equivalent `open.spotify.com` URL.
+- `{ "type": "spotify_stop" }` — pause local Spotify playback. No `uri`.
+- `{ "type": "spotify_pause" }` — pause local Spotify playback. No `uri`.
+
+The home server executes an action only if its type is on that fixed allowlist and its fields validate. Anything else is ignored safely and only the `text` is spoken.
+
+The Mac mini validates the play target strictly. It accepts only `spotify:(track|album|artist|playlist):` followed by a 22-character base62 id, or an `https://open.spotify.com/` URL for the same kinds, which it normalizes to that URI form. The validated URI is untrusted input. It is passed as an argument to a fixed local command. It is never interpolated into a shell or AppleScript source. The Mac mini does not search Spotify.
+
+If Spotify finds nothing, the radio says so briefly in English: `Spotify found nothing.`
+
+A listen-button press while Spotify is playing pauses that music and starts a new request. Barge-in, lamp states, and honest English errors stay as they are.
+
+The local Spotify app may contact Spotify to play the requested URI. The home server does not open a URL from the question or the reply.

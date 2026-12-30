@@ -58,7 +58,17 @@ test("time and date are answered from the home server clock", () => {
 });
 
 test("the clock shortcut answers only a whole current-time or today's-date question", () => {
-  const clockQuestions = ["What time is it?", "Vad är klockan?", "What day is it?", "Vilket datum är det?"];
+  const clockQuestions = [
+    "What time is it?",
+    "What time is it now?",
+    "Vad är klockan?",
+    "Vad är klockan nu?",
+    "What day is it?",
+    "What day is it today?",
+    "What is today's date?",
+    "Vilket datum är det?",
+    "Vilken dag är det idag?",
+  ];
   for (const question of clockQuestions) {
     assert.notEqual(clockReply(question, NOW, questionLanguage(question)), null, question);
   }
@@ -70,6 +80,9 @@ test("the clock shortcut answers only a whole current-time or today's-date quest
     "Vilken dag fyller mamma år?",
     "Datum för påsk?",
     "Klockan tre ska jag gå.",
+    "Vad är klockan i Tokyo?",
+    "Vilket datum är det i Tokyo?",
+    "Vilken dag är det idag i Tokyo?",
   ];
   for (const question of otherQuestions) {
     assert.equal(clockReply(question, NOW, "en"), null, question);
@@ -207,7 +220,7 @@ test("a calendar question is posted to the bot and does not call the local model
       fetchImpl: async () => {
         webhook += 1;
         queueMicrotask(() => {
-          pending.deliver("req-cal", "Du har ett möte klockan tre.");
+          pending.deliver("req-cal", { text: "Du har ett möte klockan tre.", action: null });
         });
         return new Response(null, { status: 202 });
       },

@@ -314,6 +314,12 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-28 | #89 | `38db1a8` | `src/radio-main.ts:441` resets `requested = false` on playback start, dropping barge-in presses during `holdInput`/`writeFile` | Pass 1 | vera | - |  |
 | 2026-12-28 | #91 | `4ce4a95` | `src/bot-reply.ts:30,39` unhandled rejection on `waiting` crashes Node 24 on barge-in or timeout during in-flight POST | Pass 1 | vera | - |  |
 | 2026-12-28 | #91 | `4ce4a95` | `src/pending-replies.ts:56-58,91` already-aborted signal calls `#settle` before registering entry, hanging session and still posting cancelled transcript | Pass 1 | vera | - |  |
+| 2026-12-30 | #93 | `00e0650` | `src/spotify.ts:37` played via `spotify:search:` which likely only opens the search page (fixed in `c0f0694`) | Pass 1 | vera | - |  |
+| 2026-12-30 | #93 | `c0f0694` | `src/bot-reply.ts:44-45` Spotify play gets no abort signal; barge-in while play starts leaves music playing | Pass 1 | vera | - |  |
+| 2026-12-30 | #93 | `c0f0694` | `src/spotify.ts:172-177` confirmation only checks player state, false "Spelar" if something was already playing | Pass 1 | vera | - |  |
+| 2026-12-30 | #93 | `c0f0694` | `src/house-server.ts:239-256` pause awaited on every listen's first audio frame, can launch Spotify and eat the listen timeout | Pass 1 | vera | - |  |
+| 2026-12-30 | #93 | bf92359 | Listen-start pause not ordered against later play; slow pause can land after play and radio says "Spelar" while paused (`src/house-server.ts:251`, `src/spotify.ts:178`) | vera | — | — | |
 | 2026-12-30 | #94 | `f157c50` | `src/route.ts:13-14,33-36` clock/date shortcut answers current time/date for "What time does the sun set?", "What day is Christmas?", "Klockan tre ska jag gå." | Pass 1 | vera | - |  |
 | 2026-12-30 | #94 | `f157c50` | `src/reply.ts:37` empty RADIO_DAYS_MODEL makes local weather/small talk answer "The chat model is not selected." instead of default llama3.2 or bot | Pass 1 | vera | - |  |
 | 2026-12-30 | #94 | `f157c50` | PR description lacks a "Not done" section | Pass 1 | vera | - |  |
+| 2026-12-30 | #94 | ab9cc14 | Whole-question clock/date lists miss common phrasings ("What time is it now?", "Vad är klockan nu?", "What is today's date?"), which now go to the local model without the current time (`src/route.ts:13-29,57-61`) | vera | — | — | |

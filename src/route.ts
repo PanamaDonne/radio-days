@@ -14,17 +14,22 @@ const TIME_QUESTIONS = new Set([
   "what time is it",
   "what's the time",
   "what is the time",
+  "what time is it now",
   "vad är klockan",
+  "vad är klockan nu",
   "hur mycket är klockan",
 ]);
 const DATE_QUESTIONS = new Set([
   "what day is it",
+  "what day is it today",
   "what date is it",
   "what's the date",
   "what is the date",
+  "what is today's date",
   "today's date",
   "vilket datum är det",
   "vilken dag är det",
+  "vilken dag är det idag",
   "dagens datum",
 ]);
 const POLITE_PREFIX = /^(please tell me|could you tell me|can you tell me|please|snälla säg|snälla)\s+/u;
