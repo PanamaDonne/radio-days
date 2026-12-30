@@ -20,7 +20,7 @@ export function botCompleter(input: {
   const fetchImpl = input.fetchImpl ?? ((url, init) => fetch(url, init));
   const createId = input.createId ?? randomUUID;
   return async (command, usedTokens, signal) => {
-    const idle = { calledModel: false, usedTokens };
+    const idle = { calledModel: false, usedTokens, path: "bot" as const };
     const config = readBotConfig(input.env);
     if (config === null) return { ...idle, text: EN.webhookMissing };
     const protectedText = secretValues(input.env);
@@ -47,6 +47,7 @@ export function botCompleter(input: {
         text,
         calledModel: true,
         usedTokens: usedTokens + promptTokens + estimateTokens(text),
+        path: "bot",
       };
     } catch (error) {
       input.pending.cancel(requestId);

@@ -8,6 +8,7 @@ export type Reply = {
   text: string;
   calledModel: boolean;
   usedTokens?: number;
+  path?: "local" | "bot";
 };
 
 export type HeardInput = {
@@ -28,6 +29,7 @@ export type HeardResult = {
   reply: string | null;
   latencyMs: number | null;
   usedTokens: number | null;
+  path: "local" | "bot" | null;
   lamp: Lamp;
 };
 
@@ -85,6 +87,7 @@ export async function handleHeard(input: HeardInput): Promise<HeardResult> {
     reply: null,
     latencyMs: null,
     usedTokens: null,
+    path: null,
     lamp: input.lamp,
   };
   if (input.playbackActive) {
@@ -116,6 +119,7 @@ export async function handleHeard(input: HeardInput): Promise<HeardResult> {
       reply: lineToSpeak(completed.text),
       latencyMs: spoken.firstByteAt - input.speechEndedAt,
       usedTokens: completed.usedTokens ?? null,
+      path: completed.path ?? null,
       lamp: input.lamp,
     };
   } catch (error) {
@@ -142,6 +146,7 @@ async function sayFailure(input: HeardInput): Promise<HeardResult> {
       reply: EN.failed,
       latencyMs: spoken.firstByteAt - input.speechEndedAt,
       usedTokens: null,
+      path: null,
       lamp: input.lamp,
     };
   } catch {
@@ -152,6 +157,7 @@ async function sayFailure(input: HeardInput): Promise<HeardResult> {
       reply: EN.failed,
       latencyMs: null,
       usedTokens: null,
+      path: null,
       lamp: input.lamp,
     };
   }

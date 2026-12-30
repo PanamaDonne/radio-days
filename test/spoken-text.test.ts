@@ -12,9 +12,9 @@ test("spoken text drops markdown, links, and list markers", () => {
   assert.equal(spokenPlainText("Läs https://example.com nu."), "Läs nu.");
 });
 
-test("the honest error fallback is a short Swedish sentence", () => {
-  assert.equal(EN.failed, "Samtalet kunde inte slutföras.");
-  assert.equal(EN.listening, "Lyssnar.");
-  assert.equal(EN.pressTheButton, "Tryck på knappen.");
-  assert.equal(EN.tokenCap, "Samtalet har nått sin gräns.");
+test("the honest error fallback is a short English sentence", () => {
+  assert.equal(EN.failed, "The conversation could not be finished.");
+  assert.equal(EN.listening, "Listening.");
+  assert.equal(EN.pressTheButton, "Press the button.");
+  assert.equal(EN.tokenCap, "This conversation has reached its limit.");
 });

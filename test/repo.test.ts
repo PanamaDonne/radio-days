@@ -131,27 +131,27 @@ test("SPEC.md is the Radio Days v3.1 product spec", () => {
     "Status: proposed. Direction decided by the user 2026-12-28; this spec becomes accepted when the user merges this PR.",
   );
   assert.match(spec, /PanamaDonne\/radio-days/);
-  says(preamble, "User-facing speech in v1 is Swedish.");
-  says(preamble, "If the user speaks English, the reply is in English.");
+  says(preamble, "User-facing speech in v1 is English.");
+  says(preamble, "If the user speaks Swedish, the reply is in Swedish.");
 });
 
-test("SPEC.md records local Swedish speech and the Radio Days Grok Bot", () => {
+test("SPEC.md records local English speech and the Radio Days Grok Bot", () => {
   const spec = readText("SPEC.md");
   const voice = section(spec, "Architecture", "The Radio Days bot");
   const bot = section(spec, "The Radio Days bot", "Privacy");
   const cost = section(spec, "Running cost", "Plan");
 
-  says(voice, "Local Swedish STT on the Mac mini");
-  says(voice, "Local Swedish TTS on the Mac mini");
-  says(voice, "Dedicated Radio Days Grok Bot");
+  says(voice, "Local English STT on the Mac mini");
+  says(voice, "Local English TTS on the Mac mini");
+  says(voice, "Radio Days Grok Bot for personal or fresh data");
   says(
     bot,
-    "Swedish is the default language for local speech-to-text, local text-to-speech, and the dedicated Radio Days Grok Bot.",
+    "English is the default language for local speech-to-text, local text-to-speech, and the dedicated Radio Days Grok Bot.",
   );
-  says(bot, "If the user speaks English, the reply is in English.");
+  says(bot, "If the user speaks Swedish, the reply is in Swedish.");
   says(bot, "The spoken reply is 1–3 sentences, with no markdown, lists, or links.");
   assert.match(bot, /(?<![\d.])1–3 sentences/);
-  says(cost, "Local Swedish STT and local Swedish TTS on the Mac mini have no hosted speech fee.");
+  says(cost, "Local English STT and local English TTS on the Mac mini have no hosted speech fee.");
 });
 
 test("SPEC.md targets the BASF cassette radio, an ESP32-S3 thin client, and a local home server", () => {
@@ -199,7 +199,7 @@ test("SPEC.md describes a screen-free voice client", () => {
     assert.ok(headingIndex(spec, title) >= 0, title);
   }
 
-  says(what, "The user presses the physical listen button, asks anything out loud in Swedish, and hears a short natural spoken answer from the cassette radio speaker.");
+  says(what, "The user presses the physical listen button, asks anything out loud in English, and hears a short natural spoken answer from the cassette radio speaker.");
   says(v1Scope, "v1 has no wake word.");
   says(v1Scope, "The user may ask anything out loud.");
   for (const fact of ["Music taste brain", "web radio", "SearXNG music search"]) {
@@ -212,7 +212,7 @@ test("SPEC.md describes a screen-free voice client", () => {
   );
   says(
     voice,
-    "The Mac mini runs local Swedish STT and sends the transcribed question to the dedicated Radio Days Grok Bot webhook, with a `request_id` and a callback URL. The lamp pulses in thinking state.",
+    "The Mac mini runs local English STT and classifies the transcribed question. A simple question is answered on the Mac mini. Any other question is sent to the dedicated Radio Days Grok Bot webhook, with a `request_id` and a callback URL. The lamp pulses in thinking state.",
   );
   says(
     voice,
@@ -220,7 +220,7 @@ test("SPEC.md describes a screen-free voice client", () => {
   );
   says(
     voice,
-    "The Mac mini runs local Swedish TTS and plays the audio through the radio speaker while the lamp shows speaking state.",
+    "The Mac mini runs local English TTS and plays the audio through the radio speaker while the lamp shows speaking state.",
   );
   says(latency, "Latency is measured on the radio plus the local home server, with the radio on the home network, not in CI.");
   says(latency, "A mock measurement is not reply latency.");
@@ -248,7 +248,7 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(v1Scope, "v1 has no wake word.");
   says(v1Scope, "On the bench prototype, a key or a USB button starts the request.");
   says(v1Scope, "Barge-in or a physical stop interrupts playback cleanly.");
-  says(v1Scope, "If the webhook or callback times out or fails, the radio speaks a short honest error message in Swedish.");
+  says(v1Scope, "If the webhook or callback times out or fails, the radio speaks a short honest error message in English.");
   says(v1Scope, "Host: the local home server.");
   says(v1Scope, "Secrets are handled server-side or encrypted, and never placed in the public code.");
   says(voice, "Both ends authenticate with that key.");
@@ -266,7 +266,8 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(bot, "It does not send raw audio to the bot.");
   says(privacy, "Audio goes from the radio over the home network to the local home server.");
   says(privacy, "Raw audio is not sent to the Radio Days Grok Bot.");
-  says(privacy, "The transcribed question, the `request_id`, and the callback URL go to the Radio Days Grok Bot webhook.");
+  says(privacy, "A question that needs personal or fresh data sends the transcribed question, the `request_id`, and the callback URL to the Radio Days Grok Bot webhook.");
+  says(privacy, "A simple local question does not send the transcript to the bot.");
   says(privacy, "The spoken text reply returns through Tailscale Funnel.");
   says(privacy, "Tailscale Funnel is the return path for the bot reply.");
   says(privacy, "The callback is a direct HTTPS request to the Mac mini.");
@@ -282,7 +283,7 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(privacy, "A validated allowlisted Spotify action is the exception in the Spotify section.");
   says(
     latency,
-    "If the webhook or callback times out or fails, the radio speaks a short honest error message in Swedish and becomes ready for a new question.",
+    "If the webhook or callback times out or fails, the radio speaks a short honest error message in English and becomes ready for a new question.",
   );
   says(latency, "A late reply after that timeout is not spoken.");
   says(milestone1, "Barge-in or a physical stop interrupts playback.");
@@ -295,30 +296,30 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(rollout, "PAN-409 tracks this spec revision.");
 });
 
-test("SPEC.md describes Spotify play and stop on the Mac mini", () => {
+test("SPEC.md records English as the default spoken language", () => {
   const spec = readText("SPEC.md");
-  const v1Scope = section(spec, "In scope for v1", "Out of scope");
-  const spotify = spec.slice(headingIndex(spec, "Spotify on the Mac mini"));
+  const heading = headingIndex(spec, "English default language");
+  const body = spec.slice(heading);
 
-  says(v1Scope, "The user can ask the radio to play music on Spotify.");
-  says(spotify, "The Mac mini starts and controls the local Spotify app.");
-  says(spotify, "The user can stop it with the listen button or by voice.");
-  says(spotify, "It may also carry an optional structured field `action` next to `text`.");
-  says(spotify, "The Radio Days Grok Bot looks up the Spotify item.");
-  says(spotify, "The Mac mini does not search.");
-  says(spotify, "spotify_play");
-  says(spotify, "spotify_stop");
-  says(spotify, "spotify_pause");
-  says(
-    spotify,
-    "The home server executes an action only if its type is on that fixed allowlist and its fields validate.",
-  );
-  says(spotify, "Anything else is ignored safely and only the `text` is spoken.");
-  says(spotify, "The Mac mini validates the play target strictly.");
-  says(spotify, "The validated URI is untrusted input.");
-  says(spotify, "It is never interpolated into a shell or AppleScript source.");
-  says(spotify, "If Spotify finds nothing, the radio says so briefly in Swedish: `Spotify hittade inget.`");
-  says(spotify, "A listen-button press while Spotify is playing pauses that music and starts a new request.");
+  says(body, "Local speech-to-text defaults to English.");
+  says(body, "Local text-to-speech uses the English Piper voice `en_US-lessac-medium` by default.");
+  says(body, "Spoken status and error prompts are English.");
+  says(body, "If the user speaks Swedish, the reply is in Swedish.");
+  says(body, "The Swedish Piper voice `sv_SE-nst-medium` stays available as the fallback, mirroring the earlier English fallback.");
+});
+
+test("SPEC.md records fast local answers and bot forwarding when unsure", () => {
+  const spec = readText("SPEC.md");
+  const heading = headingIndex(spec, "Fast local answers");
+  const body = spec.slice(heading);
+
+  says(body, "Time, date, weather, general knowledge, and small talk are answered on the home server.");
+  says(body, "Calendar, email, GitHub, Linear, and similar questions that need personal or fresh data go to the Radio Days Grok Bot.");
+  says(body, "When the check is unsure, the question is forwarded to the bot.");
+  says(body, "A local answer aims to start speaking within 5 seconds of the end of speech on the Mac mini M4 reference.");
+  assert.match(body, /(?<![\d.])5 seconds/);
+  says(body, "Latency is reported for both paths.");
+  says(body, "A mock measurement is not reply latency.");
 });
 
 test("SPEC.md and AGENTS.md keep doc tests on short key facts", () => {
@@ -358,11 +359,11 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.match(agents, /SPEC\.md/);
   assert.match(agents, /v3\.1/);
   assert.match(agents, /A doc test for a number or limit must match with a boundary/);
-  says(agents, "User-facing speech in v1 is Swedish.");
-  says(agents, "If the user speaks English, the reply is in English.");
+  says(agents, "User-facing speech in v1 is English.");
+  says(agents, "If the user speaks Swedish, the reply is in Swedish.");
   says(agents, "Docs, pull requests, code comments, and doc tests call the household the user and do not name the owner.");
-  says(agents, "The default speech-to-text language is Swedish (`sv`), with English when the user speaks English.");
-  says(agents, "The default text-to-speech is local Piper with the Swedish voice `sv_SE-nst-medium`.");
+  says(agents, "The default speech-to-text language is English (`en`), with Swedish when the user speaks Swedish.");
+  says(agents, "The default text-to-speech is local Piper with the English voice `en_US-lessac-medium`.");
   says(agents, "Kokoro is the other local provider, selected with `RADIO_DAYS_TTS=kokoro`.");
   says(agents, "Barge-in or a physical stop interrupts playback.");
   says(agents, "The model server base URL may only point to loopback or the home LAN.");
@@ -385,7 +386,7 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   says(readme, "The house server accepts a paired radio, or a browser on localhost.");
   says(readme, "A page from another host, including a lookalike such as localhost.evil.com or evil.local, is refused before the connection opens.");
   says(readme, "Downloaded models are checked against their sha256 before use.");
-  says(readme, "rhasspy/piper-voices (`sv_SE-nst-medium`) is MIT, piper-tts 1.8.0 is GPL-3.0-or-later, and faster-whisper 1.2.1 and Systran/faster-whisper-small are MIT.");
+  says(readme, "rhasspy/piper-voices (`en_US-lessac-medium` and `sv_SE-nst-medium`) is MIT, piper-tts 1.8.0 is GPL-3.0-or-later, and faster-whisper 1.2.1 and Systran/faster-whisper-small are MIT.");
   says(readme, "On this bench, `npm run radio` in the foreground treats a key, or a USB button that types a key, as that button.");
   says(readme, "Without a press, it sends no audio.");
   assert.match(readme, /npm run server/);
@@ -396,9 +397,9 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.ok(precheck >= 0 && precheck < server);
   assert.match(readme, /127\.0\.0\.1/);
   assert.match(readme, /Systran\/faster-whisper-small/);
-  assert.match(readme, /sv_SE-nst-medium/);
-  says(readme, "The voice worker transcribes Swedish by default, and English when the user speaks English.");
-  says(readme, "If the house server is not reachable, the radio writes `Hemservern går inte att nå.`");
+  assert.match(readme, /en_US-lessac-medium/);
+  says(readme, "The voice worker transcribes English by default, and Swedish when the user speaks Swedish.");
+  says(readme, "If the house server is not reachable, the radio writes `The home server cannot be reached.`");
   assert.match(readme, /Mac mini M4/);
   assert.match(agents, /Vera/);
   assert.match(agents, /Lazek/);

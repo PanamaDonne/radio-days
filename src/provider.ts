@@ -26,6 +26,7 @@ export type ChatInput = {
   systemPrompt?: string;
   temperature?: number;
   jsonObject?: boolean;
+  signal?: AbortSignal;
 };
 
 async function defaultLookup(hostname: string): Promise<readonly string[]> {
@@ -40,7 +41,7 @@ export type ChatResult = {
 };
 
 const SYSTEM_PROMPT =
-  "You are Radio Days. Answer briefly in Swedish, in 1–3 sentences, with no markdown, lists, or links. If the user writes in English, answer in English.";
+  "You are Radio Days. Answer briefly in English, in 1–3 sentences, with no markdown, lists, or links. If the user writes in Swedish, answer in Swedish.";
 
 export function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
@@ -116,7 +117,10 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
         ...(input.jsonObject === true ? { response_format: { type: "json_object" } } : {}),
       }),
       redirect: "manual",
-      signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
+      signal:
+        input.signal === undefined
+          ? AbortSignal.timeout(CHAT_TIMEOUT_MS)
+          : AbortSignal.any([AbortSignal.timeout(CHAT_TIMEOUT_MS), input.signal]),
     });
   } catch (error) {
     throw scrubError(error, secrets, EN.failed);

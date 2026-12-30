@@ -55,6 +55,7 @@ async function startVoice(
     RADIO_DAYS_TTS_VOICE: selection.voice,
   });
   let readySeen = false;
+  let language: "en" | "sv" = "en";
   const wakeClosed = (): void => {
     if (!readySeen) lines.push("{\"op\":\"error\"}");
   };
@@ -74,13 +75,14 @@ async function startVoice(
       child.stdin?.write(
         `${JSON.stringify({ op: "transcribe", pcmBase64: pcm.toString("base64"), sampleRateHz: 16_000 })}\n`,
       );
-      const response = JSON.parse(await lines.next()) as { text?: string };
+      const response = JSON.parse(await lines.next()) as { text?: string; language?: string };
+      language = response.language === "sv" ? "sv" : "en";
       return typeof response.text === "string" ? response.text : "";
     },
     async speak(text: string): Promise<VoiceReply> {
       switch (selection.engine) {
         case "piper":
-          return speakPiper(child, lines, text);
+          return speakPiper(child, lines, text, language);
         case "kokoro": {
           const spoken = await speakKokoro({
             selection,
@@ -101,8 +103,13 @@ async function startVoice(
   };
 }
 
-async function speakPiper(child: VoiceProcess, lines: VoiceLines, text: string): Promise<VoiceReply> {
-  child.stdin?.write(`${JSON.stringify({ op: "speak", text })}\n`);
+async function speakPiper(
+  child: VoiceProcess,
+  lines: VoiceLines,
+  text: string,
+  language: "en" | "sv",
+): Promise<VoiceReply> {
+  child.stdin?.write(`${JSON.stringify({ op: "speak", text, language })}\n`);
   const response = JSON.parse(await lines.next()) as { pcmBase64?: string; sampleRateHz?: number };
   if (typeof response.pcmBase64 !== "string" || typeof response.sampleRateHz !== "number") {
     throw new Error(EN.voiceMissing);

@@ -20,21 +20,28 @@ prepare() {
     .venv/bin/pip install --disable-pip-version-check -r requirements.txt
   fi
   mkdir -p models
-  voice=models/sv_SE-nst-medium.onnx
-  voice_json=models/sv_SE-nst-medium.onnx.json
-  if [ -L "$voice" ] || [ -L "$voice_json" ]; then
-    echo "The voice file is a link." >&2
-    exit 1
-  fi
-  base=https://huggingface.co/rhasspy/piper-voices/resolve/main/sv/sv_SE/nst/medium
-  if [ ! -f "$voice" ]; then
-    curl -fL --retry 3 -o "$voice.part" "$base/sv_SE-nst-medium.onnx"
-    mv "$voice.part" "$voice"
-  fi
-  if [ ! -f "$voice_json" ]; then
-    curl -fL --retry 3 -o "$voice_json.part" "$base/sv_SE-nst-medium.onnx.json"
-    mv "$voice_json.part" "$voice_json"
-  fi
+  fetch_voice() {
+    voice=$1
+    voice_json=$2
+    base=$3
+    file=$4
+    if [ -L "$voice" ] || [ -L "$voice_json" ]; then
+      echo "The voice file is a link." >&2
+      exit 1
+    fi
+    if [ ! -f "$voice" ]; then
+      curl -fL --retry 3 -o "$voice.part" "$base/$file.onnx"
+      mv "$voice.part" "$voice"
+    fi
+    if [ ! -f "$voice_json" ]; then
+      curl -fL --retry 3 -o "$voice_json.part" "$base/$file.onnx.json"
+      mv "$voice_json.part" "$voice_json"
+    fi
+  }
+  fetch_voice models/en_US-lessac-medium.onnx models/en_US-lessac-medium.onnx.json \
+    https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium en_US-lessac-medium
+  fetch_voice models/sv_SE-nst-medium.onnx models/sv_SE-nst-medium.onnx.json \
+    https://huggingface.co/rhasspy/piper-voices/resolve/main/sv/sv_SE/nst/medium sv_SE-nst-medium
   if [ ! -e models/whisper/models--Systran--faster-whisper-small/refs/main ]; then
     .venv/bin/python3 -c 'from faster_whisper import WhisperModel; WhisperModel("Systran/faster-whisper-small", device="cpu", compute_type="int8", download_root="models/whisper")'
   fi

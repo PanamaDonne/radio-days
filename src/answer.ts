@@ -17,12 +17,13 @@ export async function answerUtterance(input: {
   spoke: boolean;
   speech: { pcm: Buffer; sampleRateHz: number } | null;
   latencyMs: number | null;
+  path: "local" | "bot" | null;
 }> {
   let text: string;
   try {
     text = await input.transcribe(input.pcm);
   } catch {
-    return { armed: false, usedTokens: 0, spoke: false, speech: null, latencyMs: null };
+    return { armed: false, usedTokens: 0, spoke: false, speech: null, latencyMs: null, path: null };
   }
   let speech: { pcm: Buffer; sampleRateHz: number } | null = null;
   const heard = await handleHeard({
@@ -57,5 +58,6 @@ export async function answerUtterance(input: {
     spoke: heard.spoke,
     speech,
     latencyMs: heard.latencyMs,
+    path: heard.path,
   };
 }

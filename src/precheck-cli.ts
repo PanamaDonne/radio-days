@@ -7,12 +7,12 @@ import { pathToFileURL } from "node:url";
 import { readProcessCgroupLimits } from "./cgroup.ts";
 import { buildPrecheckReport } from "./precheck.ts";
 import { EN } from "./messages.ts";
-import { PIPER_SWEDISH_VOICE } from "./speech.ts";
+import { PIPER_ENGLISH_VOICE } from "./speech.ts";
 import { envForLocalModels } from "./worker-env.ts";
 
-const VOICE_FILE = "models/sv_SE-nst-medium.onnx";
+const VOICE_FILE = "models/en_US-lessac-medium.onnx";
 const UTTERANCE_FILE = "test/fixtures/utterance-16k-s16le.pcm";
-const mockedChatReply = "Klockan är tre.";
+const mockedChatReply = "It is three.";
 
 export async function runPrecheck(): Promise<void> {
   const latencyMs = await measureLocalReplyLatency();
@@ -43,7 +43,7 @@ function offlineEnv(): NodeJS.ProcessEnv {
   env.HF_HUB_DISABLE_TELEMETRY = "1";
   env.TRANSFORMERS_OFFLINE = "1";
   env.RADIO_DAYS_TTS = "piper";
-  env.RADIO_DAYS_TTS_VOICE = PIPER_SWEDISH_VOICE;
+  env.RADIO_DAYS_TTS_VOICE = PIPER_ENGLISH_VOICE;
   return env;
 }
 
