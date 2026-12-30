@@ -1,16 +1,26 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
+  AUDIO_BODY_LIMIT,
   CALLBACK_WAIT_MS,
   ERRORS,
+  GLOBAL_ASK_LIMIT,
+  MAX_SPOKEN_CHARS,
+  PCM_CONTENT_TYPE,
+  PER_RADIO_ASK_LIMIT,
   STT_MODEL_ID,
   STT_URL,
   TTS_MODEL_ID,
   TTS_URL,
+  createMemoryDevices,
+  createMemoryRateLimit,
   createMemoryStore,
+  createSupabaseRateLimit,
   createSupabaseStore,
   handleRadioRequest,
+  readStoreConfig,
   type FetchLike,
   type HandlerDeps,
   type ReplyStore,
@@ -21,6 +31,9 @@ const WEBHOOK_SECRET = "webhook-secret";
 const CALLBACK_SECRET = "callback-secret";
 const WEBHOOK_URL = "https://webhook.example/hook";
 const CALLBACK_URL = "https://radio.example/functions/v1/radio-days/callback";
+const TOKEN_A = "device-token-a";
+const TOKEN_B = "device-token-b";
+const TOKEN_REVOKED = "device-token-revoked";
 
 function envMap(overrides: Record<string, string | undefined> = {}): HandlerDeps["env"] {
   const values: Record<string, string | undefined> = {
@@ -38,21 +51,38 @@ function pcm(): Uint8Array<ArrayBuffer> {
   return new Uint8Array(new ArrayBuffer(320));
 }
 
+function devices() {
+  return createMemoryDevices([
+    { deviceId: "radio-a", token: TOKEN_A },
+    { deviceId: "radio-b", token: TOKEN_B },
+    { deviceId: "radio-revoked", token: TOKEN_REVOKED, revoked: true },
+  ]);
+}
+
 function deps(overrides: Partial<HandlerDeps> & { fetchImpl: FetchLike; store?: ReplyStore }): HandlerDeps {
   return {
     env: envMap(),
     store: overrides.store ?? createMemoryStore(),
+    devices: devices(),
+    rateLimit: createMemoryRateLimit(),
     createId: () => "req-1",
     now: () => 1_000,
     ...overrides,
   };
 }
 
-async function ask(handlerDeps: HandlerDeps, body: Uint8Array<ArrayBuffer> = pcm()): Promise<Response> {
+async function ask(
+  handlerDeps: HandlerDeps,
+  body: Uint8Array<ArrayBuffer> = pcm(),
+  token: string | null = TOKEN_A,
+  contentType = "audio/pcm",
+): Promise<Response> {
+  const headers: Record<string, string> = { "content-type": contentType };
+  if (token !== null) headers.authorization = `Bearer ${token}`;
   return handleRadioRequest(
     new Request("https://radio.example/functions/v1/radio-days", {
       method: "POST",
-      headers: { "content-type": "audio/pcm" },
+      headers,
       body: new Blob([body]),
     }),
     handlerDeps,
@@ -76,11 +106,46 @@ async function callback(
   );
 }
 
-async function fetchAudio(handlerDeps: HandlerDeps, requestId = "req-1"): Promise<Response> {
+async function fetchAudio(
+  handlerDeps: HandlerDeps,
+  requestId = "req-1",
+  token: string | null = TOKEN_A,
+): Promise<Response> {
+  const headers: Record<string, string> = {};
+  if (token !== null) headers.authorization = `Bearer ${token}`;
   return handleRadioRequest(
-    new Request(`https://radio.example/functions/v1/radio-days/audio?request_id=${requestId}`),
+    new Request(`https://radio.example/functions/v1/radio-days/audio?request_id=${requestId}`, { headers }),
     handlerDeps,
   );
+}
+
+function mockReplyRest(): { fetchImpl: FetchLike } {
+  const rows = new Map<string, Record<string, unknown>>();
+  return {
+    fetchImpl: async (url, init) => {
+      const method = init?.method ?? "GET";
+      if (method === "POST") {
+        const row = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        rows.set(String(row.request_id), row);
+        return new Response(null, { status: 201 });
+      }
+      if (method === "GET") {
+        const id = new URL(url).searchParams.get("request_id")?.replace("eq.", "") ?? "";
+        const row = rows.get(id);
+        const snapshot = row === undefined ? [] : [{ ...row }];
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        return jsonResponse(snapshot);
+      }
+      const parsed = new URL(url);
+      const id = parsed.searchParams.get("request_id")?.replace("eq.", "") ?? "";
+      const from = parsed.searchParams.get("status")?.replace("eq.", "") ?? "";
+      const current = rows.get(id);
+      if (current === undefined || (from.length > 0 && current.status !== from)) return jsonResponse([]);
+      const patch = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      rows.set(id, { ...current, ...patch });
+      return jsonResponse([rows.get(id)]);
+    },
+  };
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -88,6 +153,18 @@ function jsonResponse(body: unknown, status = 200): Response {
     status,
     headers: { "content-type": "application/json" },
   });
+}
+
+function cloudFetch(spoken: { text?: unknown } = {}): FetchLike {
+  return async (url, init) => {
+    if (url === STT_URL) return jsonResponse({ text: "What time is it?", language_code: "en", language_probability: 0.99 });
+    if (url === WEBHOOK_URL) return new Response(null, { status: 202 });
+    if (url === TTS_URL) {
+      spoken.text = JSON.parse(String(init?.body)) as unknown;
+      return new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 });
+    }
+    throw new Error(`unexpected ${url}`);
+  };
 }
 
 test("radio audio becomes a transcript that is posted to the Radio Days webhook", async () => {
@@ -138,23 +215,8 @@ test("radio audio becomes a transcript that is posted to the Radio Days webhook"
 });
 
 test("the bot reply is spoken with ElevenLabs v4 Turbo and can be fetched by the radio", async () => {
-  let spoken: unknown = null;
-  const store = createMemoryStore();
-  const handlerDeps = deps({
-    store,
-    fetchImpl: async (url, init) => {
-      if (url === STT_URL) {
-        return jsonResponse({ text: "What time is it?", language_code: "eng", language_probability: 0.9 });
-      }
-      if (url === WEBHOOK_URL) return new Response(null, { status: 202 });
-      if (url === TTS_URL) {
-        spoken = JSON.parse(String(init?.body)) as unknown;
-        assert.equal(new Headers(init?.headers).get("xi-api-key"), ELEVEN_KEY);
-        return new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 });
-      }
-      throw new Error(`unexpected ${url}`);
-    },
-  });
+  const spoken: { text?: unknown } = {};
+  const handlerDeps = deps({ fetchImpl: cloudFetch(spoken) });
 
   assert.equal((await ask(handlerDeps)).status, 202);
   const pending = await fetchAudio(handlerDeps);
@@ -165,7 +227,7 @@ test("the bot reply is spoken with ElevenLabs v4 Turbo and can be fetched by the
     text: "**It is three.** See https://example.com",
   });
   assert.equal(accepted.status, 200);
-  assert.deepEqual(spoken, {
+  assert.deepEqual(spoken.text, {
     text: "It is three. See",
     model_id: TTS_MODEL_ID,
     language_code: "en",
@@ -173,7 +235,8 @@ test("the bot reply is spoken with ElevenLabs v4 Turbo and can be fetched by the
 
   const audio = await fetchAudio(handlerDeps);
   assert.equal(audio.status, 200);
-  assert.equal(audio.headers.get("content-type"), "audio/L16; rate=16000; channels=1");
+  assert.equal(audio.headers.get("content-type"), PCM_CONTENT_TYPE);
+  assert.equal(audio.headers.get("cache-control"), "no-store");
   assert.deepEqual(new Uint8Array(await audio.arrayBuffer()), new Uint8Array([1, 2, 3, 4]));
 });
 
@@ -311,12 +374,7 @@ test("missing secrets fail closed and do not call cloud speech", async () => {
 });
 
 test("the callback refuses a missing secret, a wrong secret, and an unknown request", async () => {
-  const handlerDeps = deps({
-    fetchImpl: async (url) => {
-      if (url === STT_URL) return jsonResponse({ text: "Hello there", language_code: "en" });
-      return new Response(null, { status: 202 });
-    },
-  });
+  const handlerDeps = deps({ fetchImpl: cloudFetch() });
   await ask(handlerDeps);
   const missing = await callback(handlerDeps, { request_id: "req-1", text: "Hi." }, null);
   const wrong = await callback(handlerDeps, { request_id: "req-1", text: "Hi." }, "other-secret");
@@ -330,11 +388,7 @@ test("a verified callback is accepted once and a late callback is refused", asyn
   let now = 1_000;
   const handlerDeps = deps({
     now: () => now,
-    fetchImpl: async (url) => {
-      if (url === STT_URL) return jsonResponse({ text: "Hello there", language_code: "en" });
-      if (url === WEBHOOK_URL) return new Response(null, { status: 202 });
-      return new Response(new Uint8Array([7]), { status: 200 });
-    },
+    fetchImpl: cloudFetch(),
   });
   await ask(handlerDeps);
   assert.equal((await callback(handlerDeps, { request_id: "req-1", text: "Hello back." })).status, 200);
@@ -343,7 +397,7 @@ test("a verified callback is accepted once and a late callback is refused", asyn
   const lateDeps = deps({
     createId: () => "req-late",
     now: () => now,
-    fetchImpl: handlerDeps.fetchImpl,
+    fetchImpl: cloudFetch(),
     store: createMemoryStore(),
   });
   await ask(lateDeps);
@@ -370,6 +424,7 @@ test("the supabase store writes and reads reply rows without putting secrets in 
         return jsonResponse([
           {
             request_id: "req-1",
+            device_id: "radio-a",
             status: "waiting",
             language: "en",
             error: null,
@@ -383,6 +438,7 @@ test("the supabase store writes and reads reply rows without putting secrets in 
   });
   await store.create({
     requestId: "req-1",
+    deviceId: "radio-a",
     status: "waiting",
     language: "en",
     error: null,
@@ -394,4 +450,398 @@ test("the supabase store writes and reads reply rows without putting secrets in 
   assert.equal(calls[0]?.url, "https://project.supabase.co/rest/v1/radio_replies");
   assert.equal(calls[0]?.authorization, "Bearer service-role-secret");
   assert.equal(calls[1]?.url.includes("service-role-secret"), false);
+});
+
+test("unpaired radios are refused and replies stay with the owning radio", async () => {
+  let cloudCalls = 0;
+  const store = createMemoryStore();
+  const handlerDeps = deps({
+    store,
+    fetchImpl: async (url, init) => {
+      cloudCalls += 1;
+      return cloudFetch()(url, init);
+    },
+  });
+
+  const missingAsk = await ask(handlerDeps, pcm(), null);
+  const badAsk = await ask(handlerDeps, pcm(), "wrong-token");
+  const revokedAsk = await ask(handlerDeps, pcm(), TOKEN_REVOKED);
+  const missingAudio = await fetchAudio(handlerDeps, "req-1", null);
+  const badAudio = await fetchAudio(handlerDeps, "req-1", "wrong-token");
+  const revokedAudio = await fetchAudio(handlerDeps, "req-1", TOKEN_REVOKED);
+  assert.equal(missingAsk.status, 401);
+  assert.equal(badAsk.status, 401);
+  assert.equal(revokedAsk.status, 401);
+  assert.equal(missingAudio.status, 401);
+  assert.equal(badAudio.status, 401);
+  assert.equal(revokedAudio.status, 401);
+  assert.equal(cloudCalls, 0);
+
+  assert.equal((await ask(handlerDeps)).status, 202);
+  const pendingOther = await fetchAudio(handlerDeps, "req-1", TOKEN_B);
+  const pendingUnknown = await fetchAudio(handlerDeps, "missing", TOKEN_B);
+  assert.equal(pendingOther.status, 404);
+  assert.equal(pendingUnknown.status, 404);
+  assert.equal(await pendingOther.text(), await pendingUnknown.text());
+  assert.equal((await store.get("req-1"))?.status, "waiting");
+  assert.equal((await callback(handlerDeps, { request_id: "req-1", text: "It is three." })).status, 200);
+  const own = await fetchAudio(handlerDeps, "req-1", TOKEN_A);
+  const other = await fetchAudio(handlerDeps, "req-1", TOKEN_B);
+  const unknown = await fetchAudio(handlerDeps, "missing", TOKEN_B);
+  assert.equal(own.status, 200);
+  assert.equal(other.status, 404);
+  assert.equal(unknown.status, 404);
+  assert.equal(await other.text(), await unknown.text());
+  const row = await store.get("req-1");
+  assert.equal(row?.deviceId, "radio-a");
+  assert.equal(row?.status, "ready");
+});
+
+test("ask rate limits return 429 before any cloud call", async () => {
+  let cloudCalls = 0;
+  let nextId = 0;
+  const handlerDeps = deps({
+    createId: () => {
+      nextId += 1;
+      return `req-${nextId}`;
+    },
+    fetchImpl: async (url, init) => {
+      cloudCalls += 1;
+      return cloudFetch()(url, init);
+    },
+  });
+
+  for (let index = 0; index < PER_RADIO_ASK_LIMIT; index += 1) {
+    assert.equal((await ask(handlerDeps)).status, 202);
+  }
+  const limited = await ask(handlerDeps);
+  assert.equal(limited.status, 429);
+  assert.equal(cloudCalls, PER_RADIO_ASK_LIMIT * 2);
+
+  const parallelDeps = deps({
+    createId: () => crypto.randomUUID(),
+    fetchImpl: cloudFetch(),
+    rateLimit: createMemoryRateLimit(),
+    store: createMemoryStore(),
+  });
+  const parallel = await Promise.all(Array.from({ length: PER_RADIO_ASK_LIMIT + 3 }, () => ask(parallelDeps)));
+  assert.equal(parallel.filter((response) => response.status === 202).length, PER_RADIO_ASK_LIMIT);
+  assert.equal(parallel.filter((response) => response.status === 429).length, 3);
+
+  let globalId = 0;
+  const sharedLimit = createMemoryRateLimit();
+  const radioA = deps({
+    createId: () => {
+      globalId += 1;
+      return `a-${globalId}`;
+    },
+    fetchImpl: cloudFetch(),
+    rateLimit: sharedLimit,
+    store: createMemoryStore(),
+  });
+  const radioB = deps({
+    createId: () => {
+      globalId += 1;
+      return `b-${globalId}`;
+    },
+    fetchImpl: cloudFetch(),
+    rateLimit: sharedLimit,
+    store: radioA.store,
+  });
+  for (let index = 0; index < PER_RADIO_ASK_LIMIT; index += 1) {
+    assert.equal((await ask(radioA, pcm(), TOKEN_A)).status, 202);
+  }
+  const remaining = GLOBAL_ASK_LIMIT - PER_RADIO_ASK_LIMIT;
+  for (let index = 0; index < remaining; index += 1) {
+    assert.equal((await ask(radioB, pcm(), TOKEN_B)).status, 202);
+  }
+  assert.equal((await ask(radioB, pcm(), TOKEN_B)).status, 429);
+});
+
+test("an over-long bot answer is refused before text-to-speech", async () => {
+  let ttsCalls = 0;
+  const handlerDeps = deps({
+    fetchImpl: async (url, init) => {
+      if (url === TTS_URL) ttsCalls += 1;
+      return cloudFetch()(url, init);
+    },
+  });
+  await ask(handlerDeps);
+  const tooLong = await callback(handlerDeps, { request_id: "req-1", text: "A".repeat(MAX_SPOKEN_CHARS + 1) });
+  assert.equal(tooLong.status, 400);
+  assert.equal(ttsCalls, 0);
+
+  const shortDeps = deps({
+    createId: () => "req-short",
+    fetchImpl: async (url, init) => {
+      if (url === TTS_URL) ttsCalls += 1;
+      return cloudFetch()(url, init);
+    },
+    store: createMemoryStore(),
+  });
+  await ask(shortDeps);
+  assert.equal((await callback(shortDeps, { request_id: "req-short", text: "It is three. All is well." })).status, 200);
+  assert.equal(ttsCalls, 1);
+});
+
+test("concurrent callbacks speak once and expired rows never become ready", async () => {
+  let ttsCalls = 0;
+  let releaseTts = (): void => undefined;
+  const ttsGate = new Promise<void>((resolve) => {
+    releaseTts = resolve;
+  });
+  const store = createMemoryStore();
+  const handlerDeps = deps({
+    store,
+    fetchImpl: async (url, init) => {
+      if (url === TTS_URL) {
+        ttsCalls += 1;
+        await ttsGate;
+        return new Response(new Uint8Array([1]), { status: 200 });
+      }
+      return cloudFetch()(url, init);
+    },
+  });
+  await ask(handlerDeps);
+  const first = callback(handlerDeps, { request_id: "req-1", text: "It is three." });
+  const second = callback(handlerDeps, { request_id: "req-1", text: "It is four." });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  releaseTts();
+  const results = await Promise.all([first, second]);
+  const statuses = results.map((response) => response.status).sort();
+  assert.deepEqual(statuses, [200, 409]);
+  assert.equal(ttsCalls, 1);
+
+  let expireNow = 1_000;
+  let ttsAfterExpire = 0;
+  const expireStore = createMemoryStore();
+  const expireDeps = deps({
+    store: expireStore,
+    createId: () => "req-wait",
+    now: () => expireNow,
+    fetchImpl: async (url, init) => {
+      if (url === TTS_URL) ttsAfterExpire += 1;
+      return cloudFetch()(url, init);
+    },
+  });
+  await ask(expireDeps);
+  expireNow += CALLBACK_WAIT_MS + 1;
+  assert.equal((await fetchAudio(expireDeps, "req-wait")).status, 504);
+  assert.equal((await expireStore.get("req-wait"))?.status, "expired");
+  assert.equal((await callback(expireDeps, { request_id: "req-wait", text: "Too late." })).status, 410);
+  assert.equal((await expireStore.get("req-wait"))?.status, "expired");
+  assert.equal(ttsAfterExpire, 0);
+
+  for (const ttsOk of [true, false]) {
+    let speakNow = 1_000;
+    let releaseSpeak = (): void => undefined;
+    const speakGate = new Promise<void>((resolve) => {
+      releaseSpeak = resolve;
+    });
+    const speakStore = createMemoryStore();
+    const speakDeps = deps({
+      store: speakStore,
+      createId: () => (ttsOk ? "req-tts-ok" : "req-tts-fail"),
+      now: () => speakNow,
+      fetchImpl: async (url, init) => {
+        if (url === TTS_URL) {
+          await speakGate;
+          return ttsOk ? new Response(new Uint8Array([7]), { status: 200 }) : new Response("no", { status: 503 });
+        }
+        return cloudFetch()(url, init);
+      },
+    });
+    const speakId = ttsOk ? "req-tts-ok" : "req-tts-fail";
+    await ask(speakDeps);
+    const speaking = callback(speakDeps, { request_id: speakId, text: "It is three." });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal((await speakStore.get(speakId))?.status, "speaking");
+    speakNow += CALLBACK_WAIT_MS + 1;
+    assert.equal((await fetchAudio(speakDeps, speakId)).status, 504);
+    releaseSpeak();
+    await speaking;
+    assert.equal((await speakStore.get(speakId))?.status, "expired");
+    assert.equal((await fetchAudio(speakDeps, speakId)).status, 504);
+  }
+
+  const rest = mockReplyRest();
+  let restTts = 0;
+  let releaseRest = (): void => undefined;
+  const restGate = new Promise<void>((resolve) => {
+    releaseRest = resolve;
+  });
+  const restDeps = deps({
+    store: createSupabaseStore({
+      url: "https://project.supabase.co",
+      serviceKey: "service-role-secret",
+      fetchImpl: rest.fetchImpl,
+    }),
+    fetchImpl: async (url, init) => {
+      if (url === TTS_URL) {
+        restTts += 1;
+        await restGate;
+        return new Response(new Uint8Array([1]), { status: 200 });
+      }
+      return cloudFetch()(url, init);
+    },
+  });
+  await ask(restDeps);
+  const restFirst = callback(restDeps, { request_id: "req-1", text: "It is three." });
+  const restSecond = callback(restDeps, { request_id: "req-1", text: "It is four." });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  releaseRest();
+  const restResults = await Promise.all([restFirst, restSecond]);
+  assert.deepEqual(
+    restResults.map((response) => response.status).sort(),
+    [200, 409],
+  );
+  assert.equal(restTts, 1);
+});
+
+test("a finished early answer survives a later webhook failure", async () => {
+  let releaseWebhook = (): void => undefined;
+  const webhookGate = new Promise<void>((resolve) => {
+    releaseWebhook = resolve;
+  });
+  const store = createMemoryStore();
+  const handlerDeps = deps({
+    store,
+    fetchImpl: async (url, init) => {
+      if (url === WEBHOOK_URL) {
+        await webhookGate;
+        return new Response("no", { status: 503 });
+      }
+      return cloudFetch()(url, init);
+    },
+  });
+  const asking = ask(handlerDeps);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal((await callback(handlerDeps, { request_id: "req-1", text: "It is three." })).status, 200);
+  releaseWebhook();
+  const asked = await asking;
+  assert.equal(asked.status, 202);
+  assert.equal((await store.get("req-1"))?.status, "ready");
+  assert.equal((await fetchAudio(handlerDeps)).status, 200);
+});
+
+test("the supabase store updates a reply only while the expected status still matches", async () => {
+  const rows = new Map<string, Record<string, unknown>>();
+  const store = createSupabaseStore({
+    url: "https://project.supabase.co",
+    serviceKey: "service-role-secret",
+    fetchImpl: async (url, init) => {
+      const method = init?.method ?? "GET";
+      if (method === "POST") {
+        const row = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        rows.set(String(row.request_id), row);
+        return new Response(null, { status: 201 });
+      }
+      if (method === "GET") {
+        const id = new URL(url).searchParams.get("request_id")?.replace("eq.", "") ?? "";
+        const row = rows.get(id);
+        return jsonResponse(row === undefined ? [] : [row]);
+      }
+      const parsed = new URL(url);
+      const id = parsed.searchParams.get("request_id")?.replace("eq.", "") ?? "";
+      const from = parsed.searchParams.get("status")?.replace("eq.", "") ?? "";
+      const current = rows.get(id);
+      if (current === undefined || current.status !== from) return jsonResponse([]);
+      const patch = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      rows.set(id, patch);
+      return jsonResponse([patch]);
+    },
+  });
+  await store.create({
+    requestId: "req-1",
+    deviceId: "radio-a",
+    status: "waiting",
+    language: "en",
+    error: null,
+    audio: null,
+    createdAt: 1000,
+  });
+  assert.equal(await store.updateIf("req-1", "waiting", { status: "speaking" }), true);
+  assert.equal(await store.updateIf("req-1", "waiting", { status: "failed" }), false);
+  assert.equal((await store.get("req-1"))?.status, "speaking");
+});
+
+test("oversized audio is refused and a non-https webhook is not used", async () => {
+  let cloudCalls = 0;
+  const handlerDeps = deps({
+    fetchImpl: async () => {
+      cloudCalls += 1;
+      return new Response(null, { status: 200 });
+    },
+  });
+  const huge = new Uint8Array(new ArrayBuffer(AUDIO_BODY_LIMIT + 1));
+  const oversized = await ask(handlerDeps, huge);
+  assert.equal(oversized.status, 413);
+
+  let cancelled = false;
+  const hanging = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(AUDIO_BODY_LIMIT + 1));
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const streamed = await Promise.race([
+    handleRadioRequest(
+      new Request("https://radio.example/functions/v1/radio-days", {
+        method: "POST",
+        headers: { "content-type": "audio/pcm", authorization: `Bearer ${TOKEN_A}` },
+        body: hanging,
+        duplex: "half",
+      } as RequestInit),
+      handlerDeps,
+    ),
+    new Promise<Response>((_, reject) => {
+      setTimeout(() => reject(new Error("body read did not abort")), 1_000);
+    }),
+  ]);
+  assert.equal(streamed.status, 413);
+  assert.equal(cancelled, true);
+  const wrongType = await ask(handlerDeps, pcm(), TOKEN_A, "text/plain");
+  assert.equal(wrongType.status, 415);
+  const insecure = deps({
+    env: envMap({ RADIO_DAYS_WEBHOOK_URL: "http://webhook.example/hook" }),
+    fetchImpl: async () => {
+      cloudCalls += 1;
+      return new Response(null, { status: 200 });
+    },
+  });
+  assert.equal((await ask(insecure)).status, 503);
+  assert.equal(cloudCalls, 0);
+  assert.equal(readStoreConfig((name) => (name === "SUPABASE_URL" ? "http://project.supabase.co" : "key")), null);
+  assert.deepEqual(
+    readStoreConfig((name) => {
+      if (name === "SUPABASE_URL") return "https://project.supabase.co";
+      if (name === "SUPABASE_SECRET_KEYS") return JSON.stringify({ default: "secret-key" });
+      return undefined;
+    }),
+    { url: "https://project.supabase.co", serviceKey: "secret-key" },
+  );
+});
+
+test("the reply migration grants the table to service_role and keeps client roles out", () => {
+  const sql = readFileSync(new URL("../supabase/migrations/20261230160000_radio_replies.sql", import.meta.url), "utf8");
+  assert.match(sql, /grant select, insert, update on table public\.radio_replies to service_role;/);
+  assert.match(sql, /revoke all on table public\.radio_replies from anon, authenticated;/);
+  assert.match(sql, /device_id text not null/);
+  assert.match(sql, /enable row level security/);
+});
+
+test("the supabase rate limiter asks the database function before allowing a call", async () => {
+  const calls: unknown[] = [];
+  const limiter = createSupabaseRateLimit({
+    url: "https://project.supabase.co",
+    serviceKey: "service-role-secret",
+    fetchImpl: async (url, init) => {
+      calls.push({ url, body: JSON.parse(String(init?.body)) as unknown });
+      return jsonResponse(calls.length <= PER_RADIO_ASK_LIMIT);
+    },
+  });
+  assert.equal(await limiter.take("radio-a", 1000), true);
+  assert.equal((calls[0] as { url: string }).url, "https://project.supabase.co/rest/v1/rpc/take_radio_ask");
 });

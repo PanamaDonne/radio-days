@@ -1,6 +1,11 @@
 import {
+  createSupabaseDevices,
+  createSupabaseRateLimit,
   createSupabaseStore,
+  ERRORS,
   handleRadioRequest,
+  readStoreConfig,
+  timedFetch,
   type EnvReader,
 } from "./handler.ts";
 
@@ -11,22 +16,20 @@ declare const Deno: {
 
 const env: EnvReader = (name) => Deno.env.get(name);
 
-function storeFromEnv() {
-  const url = env("SUPABASE_URL")?.trim() ?? "";
-  const serviceKey =
-    env("SUPABASE_SERVICE_ROLE_KEY")?.trim() ||
-    env("SUPABASE_SECRET_KEY")?.trim() ||
-    "";
-  if (url.length === 0 || serviceKey.length === 0) {
-    throw new Error("store");
+Deno.serve((request) => {
+  const config = readStoreConfig(env);
+  if (config === null) {
+    return new Response(JSON.stringify({ error: ERRORS.notConfigured }), {
+      status: 503,
+      headers: { "content-type": "application/json" },
+    });
   }
-  return createSupabaseStore({ url, serviceKey, fetchImpl: fetch });
-}
-
-Deno.serve((request) =>
-  handleRadioRequest(request, {
+  const fetchImpl = timedFetch(fetch);
+  return handleRadioRequest(request, {
     env,
-    fetchImpl: fetch,
-    store: storeFromEnv(),
-  }),
-);
+    fetchImpl,
+    store: createSupabaseStore({ ...config, fetchImpl }),
+    devices: createSupabaseDevices({ ...config, fetchImpl }),
+    rateLimit: createSupabaseRateLimit({ ...config, fetchImpl }),
+  });
+});
