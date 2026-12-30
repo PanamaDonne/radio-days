@@ -290,6 +290,9 @@ async function runDevice(audioDevice: string | null): Promise<void> {
         else closeEar(captureGate);
       },
       play: (audio) => playPcm(config.audioDevice, audio),
+      beginPlay: () => {
+        beginPlayback();
+      },
       stopPlay: () => {
         stopPlayback();
       },
@@ -434,7 +437,12 @@ async function* framesFrom(stream: NodeJS.ReadableStream): AsyncGenerator<Buffer
   }
 }
 
-const playbackStop = { requested: false, child: null as ChildProcess | null };
+const playbackStop = { requested: false, child: null as ChildProcess | null, spawned: 0 };
+
+export function beginPlayback(): void {
+  playbackStop.requested = false;
+  playbackStop.child = null;
+}
 
 export function stopPlayback(): void {
   playbackStop.requested = true;
@@ -442,11 +450,20 @@ export function stopPlayback(): void {
   if (child !== null && child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
 }
 
-async function playPcm(device: string, audio: VoiceReply): Promise<number> {
-  playbackStop.requested = false;
+export function playbackStopPending(): boolean {
+  return playbackStop.requested;
+}
+
+export function playbackSpawnCount(): number {
+  return playbackStop.spawned;
+}
+
+export async function playPcm(device: string, audio: VoiceReply): Promise<number> {
+  if (playbackStop.requested) return Date.now();
   const file = join(tmpdir(), `radio-days-${randomBytes(8).toString("hex")}.raw`);
   await writeFile(file, audio.pcm, { flag: "wx" });
   try {
+    if (playbackStop.requested) return Date.now();
     try {
       return await playFile(device, audio.sampleRateHz, file);
     } catch {
@@ -460,12 +477,15 @@ async function playPcm(device: string, audio: VoiceReply): Promise<number> {
 }
 
 async function playFile(device: string, sampleRateHz: number, file: string): Promise<number> {
+  if (playbackStop.requested) return Date.now();
   const playback = playbackFileCommand(process.platform, device, sampleRateHz, file);
   const child = spawn(playback.command, playback.args, {
     stdio: "ignore",
     env: envForLocalModels(process.env),
   });
+  playbackStop.spawned += 1;
   playbackStop.child = child;
+  if (playbackStop.requested && child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
   const firstByteAt = Date.now();
   await whenProcessExits(child, () => playbackStop.requested);
   return firstByteAt;

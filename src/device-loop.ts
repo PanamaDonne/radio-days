@@ -126,6 +126,7 @@ export async function runDeviceLoop(input: {
   setEar?: (open: boolean) => Promise<void> | void;
   now?: () => number;
   play: (audio: { pcm: Buffer; sampleRateHz: number }) => Promise<number>;
+  beginPlay?: () => void;
   stopPlay?: () => Promise<void> | void;
   holdInput?: () => Promise<void> | void;
   releaseInput?: () => Promise<void> | void;
@@ -225,6 +226,7 @@ export async function runDeviceLoop(input: {
     for await (const reply of input.replies) {
       if (reply.type === "speech") {
         playback.active = true;
+        input.beginPlay?.();
         try {
           if (reply.volume !== undefined) {
             try {
@@ -239,11 +241,13 @@ export async function runDeviceLoop(input: {
           } catch {
             // Speech still plays if the microphone cannot be paused.
           }
-          const firstByteAt = await input.play({
-            pcm: Buffer.from(reply.pcmBase64, "base64"),
-            sampleRateHz: reply.sampleRateHz,
-          });
-          if (speechEndedAt !== 0) input.onLatency?.(firstByteAt - speechEndedAt);
+          if (!barge.pending) {
+            const firstByteAt = await input.play({
+              pcm: Buffer.from(reply.pcmBase64, "base64"),
+              sampleRateHz: reply.sampleRateHz,
+            });
+            if (speechEndedAt !== 0) input.onLatency?.(firstByteAt - speechEndedAt);
+          }
         } catch {
           // A failed speaker does not end the session. The next press still listens.
         } finally {
