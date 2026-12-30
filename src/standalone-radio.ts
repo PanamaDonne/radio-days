@@ -1,4 +1,10 @@
-import { decideListen, SILENCE_RMS } from "./listen.ts";
+import {
+  END_QUIET_BYTES,
+  LISTEN_TIMEOUT_MS,
+  MAX_UTTERANCE_BYTES,
+  MIN_SPEECH_BYTES,
+  SILENCE_RMS,
+} from "./listen.ts";
 import { isSilence } from "./audio.ts";
 import type { RadioLampState } from "./radio-lamp.ts";
 import type { MemoryRadioStore } from "./radio-store.ts";
@@ -26,6 +32,7 @@ export class StandaloneRadio {
   private readonly cloud: RadioCloud;
   private listening = false;
   private armedAt: number | null = null;
+  private heardSpeech = false;
   private pending = Buffer.alloc(0);
   private quietBytes = 0;
   private reconnectAttempt = 0;
@@ -103,6 +110,7 @@ export class StandaloneRadio {
     }
     this.listening = true;
     this.armedAt = now;
+    this.heardSpeech = false;
     this.pending = Buffer.alloc(0);
     this.quietBytes = 0;
     this.mic.start();
@@ -113,34 +121,32 @@ export class StandaloneRadio {
     if (!this.listening || this.armedAt === null) return;
 
     this.pending = Buffer.concat([this.pending, frame]);
-    this.quietBytes = isSilence(frame, SILENCE_RMS) ? this.quietBytes + frame.length : 0;
-    const decision = decideListen({
-      armed: true,
-      armedAt: this.armedAt,
-      now,
-      pending: this.pending,
-      frame,
-      quietBytes: this.quietBytes,
-    });
-
-    switch (decision) {
-      case "wait":
-        return;
-      case "disarm":
-      case "skip-silent":
-        this.closeMic();
-        this.lamp = "idle";
-        return;
-      case "transcribe":
-        this.closeMic();
-        this.lamp = "thinking";
-        this.inflight = this.sendUtterance(this.pending);
-        return;
-      default: {
-        const unreachable: never = decision;
-        throw new Error(unreachable);
-      }
+    if (isSilence(frame, SILENCE_RMS)) {
+      this.quietBytes += frame.length;
+    } else {
+      this.quietBytes = 0;
+      this.heardSpeech = true;
     }
+
+    if (!this.heardSpeech && now - this.armedAt >= LISTEN_TIMEOUT_MS) {
+      this.closeMic();
+      this.lamp = "idle";
+      return;
+    }
+
+    const longEnough = this.pending.length > MIN_SPEECH_BYTES;
+    const quietEnded = this.heardSpeech && longEnough && this.quietBytes >= END_QUIET_BYTES;
+    const maxed = this.pending.length >= MAX_UTTERANCE_BYTES;
+    if (!quietEnded && !maxed) return;
+    if (!this.heardSpeech || isSilence(this.pending, SILENCE_RMS)) {
+      this.closeMic();
+      this.lamp = "idle";
+      return;
+    }
+
+    this.closeMic();
+    this.lamp = "thinking";
+    this.inflight = this.sendUtterance(this.pending);
   }
 
   async flush(): Promise<void> {
@@ -151,6 +157,7 @@ export class StandaloneRadio {
     if (!this.listening) return;
     this.listening = false;
     this.armedAt = null;
+    this.heardSpeech = false;
     this.mic.stop();
   }
 

@@ -26,6 +26,8 @@ static const int RECONNECT_CAP_MS = 30000;
 static const int UPLOAD_TIMEOUT_MS = 15000;
 static const int LAMP_PWM_HZ = 1000;
 static const int LAMP_PWM_BITS = 8;
+static const int SETUP_HOLD_MS = 3000;
+static const int SETUP_WINDOW_MS = 120000;
 
 enum LampState { LAMP_IDLE, LAMP_LISTENING, LAMP_THINKING, LAMP_SPEAKING, LAMP_OFFLINE, LAMP_ERROR };
 
@@ -36,6 +38,10 @@ static LampState lamp = LAMP_OFFLINE;
 static bool listening = false;
 static bool micOpen = false;
 static bool setupMode = false;
+static uint32_t setupOpenedAt = 0;
+static char apPassword[9] = {0};
+static uint32_t buttonDownAt = 0;
+static bool buttonHeld = false;
 static uint32_t listenStartedAt = 0;
 static uint32_t lastVoiceAt = 0;
 static uint32_t heardSpeechAt = 0;
@@ -143,11 +149,34 @@ static bool connectWifi() {
   return WiFi.status() == WL_CONNECTED;
 }
 
-static void startSetupPortal() {
-  setupMode = true;
-  WiFi.mode(WIFI_AP);
-  WiFi.softAP("RadioDays-Setup");
+static bool httpsEndpoint(const String &endpoint) {
+  if (!endpoint.startsWith("https://")) return false;
+  int hostStart = 8;
+  int slash = endpoint.indexOf('/', hostStart);
+  String authority = slash < 0 ? endpoint.substring(hostStart) : endpoint.substring(hostStart, slash);
+  return authority.length() > 0 && authority.indexOf('@') < 0;
+}
+
+static void makeApPassword() {
+  uint8_t mac[6];
+  WiFi.macAddress(mac);
+  snprintf(apPassword, sizeof(apPassword), "%02x%02x%02x%02x", mac[2], mac[3], mac[4], mac[5]);
+}
+
+static void stopSetupPortal() {
+  if (!setupMode) return;
+  setupServer.stop();
+  WiFi.softAPdisconnect(true);
+  setupMode = false;
+  lamp = LAMP_OFFLINE;
+}
+
+static void registerSetupHandlers() {
   setupServer.on("/", HTTP_GET, []() {
+    if (!setupMode) {
+      setupServer.send(403, "text/plain", "Setup is closed.");
+      return;
+    }
     setupServer.send(
         200,
         "text/html",
@@ -160,11 +189,15 @@ static void startSetupPortal() {
         "<button>Save</button></form>");
   });
   setupServer.on("/save", HTTP_POST, []() {
+    if (!setupMode || millis() - setupOpenedAt >= SETUP_WINDOW_MS) {
+      setupServer.send(403, "text/plain", "Setup is closed.");
+      return;
+    }
     String ssid = setupServer.arg("ssid");
     String pass = setupServer.arg("pass");
     String endpoint = setupServer.arg("endpoint");
     String token = setupServer.arg("token");
-    if (ssid.length() == 0 || endpoint.indexOf("https://") != 0 || token.length() == 0) {
+    if (ssid.length() == 0 || !httpsEndpoint(endpoint) || token.length() == 0) {
       setupServer.send(400, "text/plain", "The radio could not save those settings.");
       return;
     }
@@ -176,6 +209,16 @@ static void startSetupPortal() {
     delay(500);
     ESP.restart();
   });
+}
+
+static void startSetupPortal() {
+  if (setupMode) return;
+  setupMode = true;
+  setupOpenedAt = millis();
+  WiFi.mode(WIFI_AP);
+  makeApPassword();
+  WiFi.softAP("RadioDays-Setup", apPassword);
+  Serial.printf("Setup access point password: %s\n", apPassword);
   setupServer.begin();
   lamp = LAMP_OFFLINE;
 }
@@ -183,7 +226,7 @@ static void startSetupPortal() {
 static bool uploadUtterance() {
   String endpoint = prefString("endpoint");
   String token = prefString("token");
-  if (!endpoint.startsWith("https://") || token.length() == 0 || utteranceBytes == 0) {
+  if (!httpsEndpoint(endpoint) || token.length() == 0 || utteranceBytes == 0) {
     token = "";
     return false;
   }
@@ -249,28 +292,34 @@ static void pollWifi(uint32_t now) {
   nextReconnectAt = now + reconnectDelayMs(reconnectAttempt - 1);
 }
 
-static bool listenPressed() {
-  static int last = HIGH;
-  static uint32_t lastChange = 0;
-  int level = digitalRead(PIN_LISTEN);
+static bool listenReleased() {
   uint32_t now = millis();
-  if (level != last && now - lastChange > 30) {
-    lastChange = now;
-    last = level;
-    return level == LOW;
+  int level = digitalRead(PIN_LISTEN);
+  if (level == LOW) {
+    if (buttonDownAt == 0) buttonDownAt = now;
+    if (!buttonHeld && now - buttonDownAt >= SETUP_HOLD_MS) {
+      buttonHeld = true;
+      startSetupPortal();
+    }
+    return false;
   }
-  return false;
+  bool shortPress = buttonDownAt != 0 && !buttonHeld && now - buttonDownAt > 30;
+  buttonDownAt = 0;
+  buttonHeld = false;
+  return shortPress;
 }
 
 void setup() {
+  Serial.begin(115200);
   pinMode(PIN_LISTEN, INPUT_PULLUP);
   ledcAttach(PIN_LAMP, LAMP_PWM_HZ, LAMP_PWM_BITS);
   prefs.begin("radio", false);
+  registerSetupHandlers();
   utterance = (uint8_t *)ps_malloc(MAX_UTTERANCE_BYTES);
   if (utterance == nullptr) utterance = (uint8_t *)malloc(MAX_UTTERANCE_BYTES);
 
   if (!haveWifi()) {
-    startSetupPortal();
+    lamp = LAMP_OFFLINE;
     return;
   }
   nextReconnectAt = millis();
@@ -279,15 +328,17 @@ void setup() {
 
 void loop() {
   uint32_t now = millis();
+  bool shortPress = listenReleased();
   if (setupMode) {
-    setupServer.handleClient();
+    if (now - setupOpenedAt >= SETUP_WINDOW_MS) stopSetupPortal();
+    else setupServer.handleClient();
     writeLamp(now);
     return;
   }
 
   pollWifi(now);
 
-  if (!listening && listenPressed()) {
+  if (!listening && shortPress) {
     if (WiFi.status() != WL_CONNECTED) {
       lamp = LAMP_OFFLINE;
     } else if (utterance != nullptr) {

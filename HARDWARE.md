@@ -35,7 +35,7 @@ A GPIO pin drives the lamp with PWM. A MOSFET switches the lamp on the low side:
 The bench board is a Waveshare ESP32-S3-DEV-KIT-N16R8. GPIO 19 and GPIO 20 stay free for USB. GPIO 0 stays the BOOT button. GPIO 38 stays the onboard RGB LED.
 
 * INMP441 SD is GPIO 4, SCK is GPIO 5, and WS is GPIO 6. L/R is tied to GND.
-* The listen button is GPIO 7 to GND, with the internal pull-up.
+* The listen button is GPIO 7 to GND, with the internal pull-up. A short press starts listening. A 3 second hold opens the Wi-Fi setup window.
 * The lamp MOSFET gate is GPIO 8.
 
 ## Listen button

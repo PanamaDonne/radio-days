@@ -156,6 +156,20 @@ test("silence after the listen timeout closes the microphone and sends nothing",
   assert.equal(cloud.uploads.length, 0);
 });
 
+test("speech that starts in time is uploaded even if it continues past ten seconds", async () => {
+  const { store, wifi, cloud, radio } = makeRadio();
+  await bootOnline(radio, store, wifi);
+
+  radio.pressListen(0);
+  radio.feedAudio(tone(BYTES_PER_SECOND), 1_000);
+  radio.feedAudio(tone(BYTES_PER_SECOND * 10), 11_000);
+  radio.feedAudio(silence(END_QUIET_BYTES), 12_000);
+  await radio.flush();
+
+  assert.equal(cloud.uploads.length, 1);
+  assert.ok((cloud.uploads[0]?.audio.length ?? 0) >= BYTES_PER_SECOND * 11);
+});
+
 test("offline and error lamps differ from idle, listening, thinking, and speaking", () => {
   const states: RadioLampState[] = ["idle", "listening", "thinking", "speaking", "offline", "error"];
   const samples = new Map<RadioLampState, number[]>();

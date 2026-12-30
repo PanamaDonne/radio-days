@@ -23,7 +23,7 @@ pio device monitor
 
 ## First Wi-Fi setup
 
-If no Wi-Fi name is stored, the radio starts the access point `RadioDays-Setup`. Join that network, open `http://192.168.4.1/`, and save the home Wi-Fi name, password, HTTPS cloud endpoint, and device token. The radio restarts and joins that network. After a later power cycle it joins the same network again.
+The setup access point stays off until the listen button is held for 3 seconds. The access point `RadioDays-Setup` uses WPA2 with a per-device password printed on the serial console. Join that network, open `http://192.168.4.1/`, and save the home Wi-Fi name, password, HTTPS cloud endpoint, and device token. The setup window closes after 120 seconds. A save outside that window is refused. The radio restarts and joins the saved network. After a later power cycle it joins the same network again. Hold the listen button again to open a new setup window.
 
 The cloud endpoint and device token stay configurable so the Edge Function can define its own path. The radio refuses an endpoint that is not HTTPS, validates the server certificate, and sends the device token as a Bearer header.
 
