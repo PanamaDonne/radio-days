@@ -329,3 +329,5 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-30 | #103 | 7f3fe9d | Wi-Fi password and device token stored in plain NVS (`firmware/src/main.cpp:171-174`) | vera | — | — | |
 | 2026-12-30 | #103 | 7f3fe9d | Failed utterance buffer allocation gives no error indication (`firmware/src/main.cpp:269-270`, `:293`) | vera | — | — | |
 | 2026-12-30 | #103 | 7f3fe9d | Tests cover only the TS model; firmware is not built or tested in CI (`test/standalone-radio.test.ts`) | vera | — | — | |
+| 2026-12-30 | #103 | 16d250c | Setup AP password is derived from the MAC address (`firmware/src/main.cpp:160-163`) and can be computed from the broadcast BSSID, so the portal is not protected | vera | — | — | |
+| 2026-12-30 | #103 | 16d250c | Failed utterance-buffer allocation sets the error lamp (`firmware/src/main.cpp:320-323`), but the next loop sets offline (`firmware/src/main.cpp:344`, `:283`) | vera | — | — | |

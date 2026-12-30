@@ -3,6 +3,13 @@ import type { CloudSettings, MemoryRadioStore, WifiCredentials } from "./radio-s
 export const SETUP_HOLD_MS = 3_000;
 export const SETUP_WINDOW_MS = 120_000;
 
+export function makeSetupApPassword(randomBytes: Uint8Array): string {
+  if (randomBytes.length < 4) {
+    throw new Error("The setup access point password needs four random bytes.");
+  }
+  return Buffer.from(randomBytes.subarray(0, 4)).toString("hex");
+}
+
 export class SetupWindow {
   private readonly apPassword: string;
   private openedAt: number | null = null;

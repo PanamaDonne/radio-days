@@ -374,9 +374,11 @@ test("a failed audio buffer allocation shows the error lamp", async () => {
   store.saveWifi(WIFI);
   store.saveCloud({ endpoint: ENDPOINT, token: TOKEN });
   await radio.start(0);
+  await radio.poll(1_000);
 
   assert.equal(radio.lamp, "error");
   radio.pressListen(100);
+  assert.equal(radio.lamp, "error");
   assert.equal(mic.starts, 0);
   assert.equal(cloud.uploads.length, 0);
 });

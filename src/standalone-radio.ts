@@ -73,6 +73,10 @@ export class StandaloneRadio {
   }
 
   async poll(now: number): Promise<void> {
+    if (!this.bufferReady) {
+      this.lamp = "error";
+      return;
+    }
     if (this.listening) return;
     if (this.wifi.isConnected()) {
       this.linkUp = true;

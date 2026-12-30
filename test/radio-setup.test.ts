@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
-import { SETUP_WINDOW_MS, SetupWindow } from "../src/radio-setup.ts";
+import { makeSetupApPassword, SETUP_WINDOW_MS, SetupWindow } from "../src/radio-setup.ts";
 import { MemoryRadioStore } from "../src/radio-store.ts";
 
 const AP_PASSWORD = "setup-pass-fake";
@@ -97,19 +100,40 @@ test("setup save refuses an https endpoint with userinfo", () => {
   assert.deepEqual(store.loadCloud(), CLOUD);
 });
 
-test("setup save inside a held window stores settings across a restart", () => {
-  const store = new MemoryRadioStore();
-  const setup = new SetupWindow(AP_PASSWORD);
-  setup.openFromHold(0);
+test("setup AP password cannot be computed from the BSSID or MAC", () => {
+  const stationMac = Uint8Array.from([0x24, 0x6f, 0x28, 0xaa, 0xbb, 0x10]);
+  const bssid = Uint8Array.from(stationMac);
+  bssid[5] = (bssid[5]! + 1) & 0xff;
+  const fromMac = hexBytes(stationMac.subarray(2));
+  const fromBssid = hexBytes(bssid.subarray(2));
+  const password = makeSetupApPassword(Uint8Array.from([0x9c, 0x01, 0x7e, 0x44]));
 
-  const saved = setup.save({ ...WIFI, ...CLOUD, apPassword: AP_PASSWORD, now: 500 }, store);
-  assert.equal(saved, true);
-
-  const restarted = new MemoryRadioStore();
-  restarted.saveWifi(store.loadWifi() ?? { ssid: "", password: "" });
-  const cloud = store.loadCloud();
-  if (cloud !== null) restarted.saveCloud(cloud);
-
-  assert.deepEqual(restarted.loadWifi(), WIFI);
-  assert.deepEqual(restarted.loadCloud(), CLOUD);
+  assert.equal(password.length >= 8, true);
+  assert.notEqual(password, fromMac);
+  assert.notEqual(password, fromBssid);
+  assert.equal(password.includes(fromMac), false);
+  assert.equal(password.includes(fromBssid), false);
 });
+
+test("setup save inside a held window stores settings across a restart", () => {
+  const dir = mkdtempSync(join(tmpdir(), "radio-store-"));
+  const path = join(dir, "nvs.json");
+  try {
+    const store = new MemoryRadioStore(path);
+    const setup = new SetupWindow(AP_PASSWORD);
+    setup.openFromHold(0);
+
+    const saved = setup.save({ ...WIFI, ...CLOUD, apPassword: AP_PASSWORD, now: 500 }, store);
+    assert.equal(saved, true);
+
+    const restarted = new MemoryRadioStore(path);
+    assert.deepEqual(restarted.loadWifi(), WIFI);
+    assert.deepEqual(restarted.loadCloud(), CLOUD);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function hexBytes(bytes: Uint8Array): string {
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}

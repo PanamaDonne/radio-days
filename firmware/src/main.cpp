@@ -40,6 +40,7 @@ static bool micOpen = false;
 static bool setupMode = false;
 static uint32_t setupOpenedAt = 0;
 static char apPassword[9] = {0};
+static bool utteranceReady = false;
 static uint32_t buttonDownAt = 0;
 static bool buttonHeld = false;
 static uint32_t listenStartedAt = 0;
@@ -158,9 +159,13 @@ static bool httpsEndpoint(const String &endpoint) {
 }
 
 static void makeApPassword() {
-  uint8_t mac[6];
-  WiFi.macAddress(mac);
-  snprintf(apPassword, sizeof(apPassword), "%02x%02x%02x%02x", mac[2], mac[3], mac[4], mac[5]);
+  String stored = prefs.getString("ap-pass", "");
+  if (stored.length() >= 8) {
+    stored.toCharArray(apPassword, sizeof(apPassword));
+    return;
+  }
+  snprintf(apPassword, sizeof(apPassword), "%08x", (unsigned int)esp_random());
+  prefs.putString("ap-pass", apPassword);
 }
 
 static void stopSetupPortal() {
@@ -267,6 +272,10 @@ static void finishListen(bool sendAudio) {
 
 static void pollWifi(uint32_t now) {
   if (setupMode || listening) return;
+  if (!utteranceReady) {
+    lamp = LAMP_ERROR;
+    return;
+  }
   bool up = WiFi.status() == WL_CONNECTED;
   if (up) {
     wifiWasUp = true;
@@ -317,7 +326,8 @@ void setup() {
   registerSetupHandlers();
   utterance = (uint8_t *)ps_malloc(MAX_UTTERANCE_BYTES);
   if (utterance == nullptr) utterance = (uint8_t *)malloc(MAX_UTTERANCE_BYTES);
-  if (utterance == nullptr) {
+  utteranceReady = utterance != nullptr;
+  if (!utteranceReady) {
     lamp = LAMP_ERROR;
     writeLamp(millis());
     return;
