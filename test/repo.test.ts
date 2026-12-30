@@ -141,9 +141,14 @@ test("SPEC.md records cloud speech and the Radio Days Grok Bot", () => {
   const bot = section(spec, "The Radio Days bot", "Privacy");
   const cost = section(spec, "Running cost", "Plan");
 
-  says(voice, "Cloud speech-to-text, called by the Edge Function");
-  says(voice, "Cloud text-to-speech, called by the Edge Function");
+  says(voice, "ElevenLabs, called only from the Edge Function");
   says(voice, "Dedicated Radio Days Grok Bot");
+  says(voice, "Whole recordings use Scribe v3.");
+  says(voice, "Streaming uses Scribe v3 Live.");
+  says(voice, "Both handle English and Swedish, so the language rule holds: English default, Swedish when the user speaks Swedish.");
+  says(voice, "The model is ElevenLabs v4 Turbo, a low-latency realtime model for English and Swedish.");
+  says(voice, "The ElevenLabs API key is never in firmware.");
+  says(voice, "The Edge Function runs ElevenLabs text-to-speech for that reply.");
   says(
     bot,
     "English is the default language for cloud speech-to-text, cloud text-to-speech, and the dedicated Radio Days Grok Bot.",
@@ -212,7 +217,7 @@ test("SPEC.md describes a screen-free voice client", () => {
   says(voice, "the webhook key as a Bearer token");
   says(voice, "The Edge Function writes the reply to a reply table.");
   says(voice, "a WebSocket subscription on that table, filtered by its device");
-  says(voice, "The Edge Function runs cloud text-to-speech for that reply.");
+  says(voice, "The Edge Function runs ElevenLabs text-to-speech for that reply.");
   says(voice, "The radio fetches the answer audio from the Edge Function over HTTPS and plays it through the MAX98357A while the lamp shows speaking state.");
   says(latency, "Latency is measured on the radio plus the cloud path, with the radio on Wi-Fi, not in CI.");
   says(latency, "A mock measurement is not reply latency.");
@@ -221,7 +226,7 @@ test("SPEC.md describes a screen-free voice client", () => {
   assert.match(latency, /(?<![\d.])10 seconds/);
   assert.match(latency, /(?<![\d.])15 seconds/);
   assert.match(latency, /(?<![\d.])120 seconds/);
-  says(milestone2, "The Edge Function sends audio to cloud speech-to-text, then the transcript to the Radio Days Grok Bot webhook with a `request_id` and a callback URL.");
+  says(milestone2, "The Edge Function sends audio to ElevenLabs speech-to-text, then the transcript to the Radio Days Grok Bot webhook with a `request_id` and a callback URL.");
 });
 
 test("SPEC.md safety limits fail when a locked fact changes", () => {
@@ -249,6 +254,7 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(v1Scope, "If Wi-Fi, the Edge Function, speech-to-text, the webhook, the callback, or text-to-speech times out or fails, the radio speaks a short honest error message in English.");
   says(v1Scope, "If cloud text-to-speech cannot speak that error, the radio plays a stored English error prompt.");
   says(v1Scope, "Host: the Supabase Edge Function.");
+  says(v1Scope, "The ElevenLabs API key lives only as an Edge Function secret.");
   says(v1Scope, "The ESP32 never holds speech-to-text, text-to-speech, or webhook keys.");
   says(voice, "only the user may pair a radio, and only by a physical action on that radio.");
   says(voice, "The Edge Function refuses a pairing request that does not come from that physical pairing window.");
@@ -285,6 +291,7 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(privacy, "Audio upload, the device token, Realtime, answer-audio fetch, and the callback use HTTPS or WSS with certificate validation.");
   says(privacy, "The radio refuses a connection whose certificate does not validate.");
   says(privacy, "The old local-only principle no longer applies.");
+  says(privacy, "The ElevenLabs API key is never in firmware.");
   says(privacy, "The ESP32 never holds those keys.");
   says(privacy, "The device token and the Wi-Fi password are stored in encrypted NVS with flash encryption.");
   says(privacy, "Logs must not contain raw audio, transcripts, prompts, user text, or secrets.");
@@ -307,7 +314,7 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(milestone1, "The ESP32 never holds speech-to-text, text-to-speech, or webhook keys.");
   says(milestone1, "Only the user may pair a radio, and only by a physical action on that radio.");
   says(milestone2, "Row Level Security and the device claim in the Realtime JWT enforce that the radio reads only its own answers.");
-  says(milestone2, "The Edge Function runs cloud text-to-speech, and the radio fetches the answer audio from the Edge Function over HTTPS.");
+  says(milestone2, "The Edge Function runs ElevenLabs text-to-speech, and the radio fetches the answer audio from the Edge Function over HTTPS.");
   says(milestone2, "Unauthorized replies and replies that do not match a waiting question are not spoken.");
   says(milestone2, "A late reply after timeout or barge-in is not spoken.");
   says(milestone2, "If speech-to-text or text-to-speech fails, the radio speaks a short honest English error, or plays a stored English error prompt when cloud text-to-speech cannot speak.");
@@ -329,6 +336,8 @@ test("SPEC.md records English as the default spoken language", () => {
   says(body, "Spoken status and error prompts are English.");
   says(body, "If the user speaks Swedish, the reply is in Swedish.");
   says(body, "Cloud speech-to-text and cloud text-to-speech follow that same rule.");
+  says(body, "Scribe v3, Scribe v3 Live, and ElevenLabs v4 Turbo handle English and Swedish.");
+  says(body, "All answers still come from the Radio Days Grok Bot.");
 });
 
 test("SPEC.md names the standalone trade-offs", () => {
@@ -375,6 +384,8 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.match(readme, /v4\.0/);
   assert.match(readme, /Swedish/);
   says(readme, "The ESP32-S3 talks directly to the cloud over Wi-Fi.");
+  says(readme, "ElevenLabs speech-to-text, then the transcript to the Radio Days Grok Bot webhook.");
+  says(readme, "plays ElevenLabs text-to-speech through the speaker.");
   says(readme, "Every answer comes from the Radio Days Grok Bot.");
   says(readme, "The Mac-mini home server, local Whisper, local Piper, Tailscale Funnel, local fast answers, and Spotify via AppleScript on `main` are legacy.");
   assert.match(agents, /ESP32-S3/);
