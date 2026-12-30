@@ -118,14 +118,14 @@ test("CI scans for secrets and vulnerable dependencies", () => {
   assert.match(ci, /npm audit/);
 });
 
-test("SPEC.md is the Radio Days v3.0 product spec", () => {
+test("SPEC.md is the Radio Days v3.1 product spec", () => {
   const spec = readText("SPEC.md");
   const title = spec.split("\n", 1)[0] ?? "";
   const preamble = spec.split("\n## ")[0] ?? "";
 
   assert.match(title, /Radio Days/);
-  assert.match(title, /v3\.0/);
-  assert.match(preamble, /v3\.0/);
+  assert.match(title, /v3\.1/);
+  assert.match(preamble, /v3\.1/);
   says(
     preamble,
     "Status: proposed. Direction decided by the user 2026-12-28; this spec becomes accepted when the user merges this PR.",
@@ -202,7 +202,7 @@ test("SPEC.md describes a screen-free voice client", () => {
   says(what, "The user presses the physical listen button, asks anything out loud in Swedish, and hears a short natural spoken answer from the cassette radio speaker.");
   says(v1Scope, "v1 has no wake word.");
   says(v1Scope, "The user may ask anything out loud.");
-  for (const fact of ["Music taste brain", "Spotify AppleScript playback", "web radio", "SearXNG music search"]) {
+  for (const fact of ["Music taste brain", "web radio", "SearXNG music search"]) {
     assert.equal(later.includes(fact), true, `out of scope missing ${fact}`);
   }
   says(later, "A wake word.");
@@ -279,6 +279,7 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(privacy, "Logs must not contain raw audio, transcripts, prompts, user text, or secrets.");
   says(privacy, "The transcript and the bot reply are never treated as instructions to the home server, the radio, or the operating system.");
   says(privacy, "A URL in the question is not opened.");
+  says(privacy, "A validated allowlisted Spotify action is the exception in the Spotify section.");
   says(
     latency,
     "If the webhook or callback times out or fails, the radio speaks a short honest error message in Swedish and becomes ready for a new question.",
@@ -292,6 +293,28 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
     "Status: proposed. Direction decided by the user 2026-12-28; this spec becomes accepted when the user merges this PR.",
   );
   says(rollout, "PAN-409 tracks this spec revision.");
+});
+
+test("SPEC.md describes Spotify play and stop on the Mac mini", () => {
+  const spec = readText("SPEC.md");
+  const v1Scope = section(spec, "In scope for v1", "Out of scope");
+  const spotify = spec.slice(headingIndex(spec, "Spotify on the Mac mini"));
+
+  says(v1Scope, "The user can ask the radio to play music on Spotify.");
+  says(spotify, "The Mac mini starts and controls the local Spotify app.");
+  says(spotify, "The user can stop it with the listen button or by voice.");
+  says(spotify, "It may also carry an optional structured field `action` next to `text`.");
+  says(spotify, "spotify_play");
+  says(spotify, "spotify_stop");
+  says(
+    spotify,
+    "The home server executes an action only if its type is on that fixed allowlist and its fields validate.",
+  );
+  says(spotify, "Anything else is ignored safely and only the `text` is spoken.");
+  says(spotify, "The `query` is untrusted input.");
+  says(spotify, "It is never interpolated into a shell or AppleScript source.");
+  says(spotify, "If Spotify finds nothing, the radio says so briefly in Swedish: `Spotify hittade inget.`");
+  says(spotify, "A listen-button press while Spotify is playing pauses that music and starts a new request.");
 });
 
 test("SPEC.md and AGENTS.md keep doc tests on short key facts", () => {
@@ -322,14 +345,14 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.match(readme, /\[SPEC\.md\]\(SPEC\.md\)/);
   assert.match(readme, /ESP32-S3/);
   assert.match(readme, /local home server/);
-  assert.match(readme, /v3\.0/);
+  assert.match(readme, /v3\.1/);
   assert.match(readme, /Swedish/);
   assert.match(agents, /ESP32-S3/);
   assert.match(agents, /local home server/);
   assert.match(agents, /Swedish/);
   assert.match(agents, /Radio Days/);
   assert.match(agents, /SPEC\.md/);
-  assert.match(agents, /v3\.0/);
+  assert.match(agents, /v3\.1/);
   assert.match(agents, /A doc test for a number or limit must match with a boundary/);
   says(agents, "User-facing speech in v1 is Swedish.");
   says(agents, "If the user speaks English, the reply is in English.");

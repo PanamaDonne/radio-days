@@ -17,4 +17,6 @@ export const EN = {
   webhookMissing: "Radio Days är inte konfigurerad.",
   webhookFailed: "Kunde inte skicka frågan.",
   webhookTimeout: "Svaret kom inte i tid.",
+  spotifyMissing: "Spotify hittade inget.",
+  spotifyFailed: "Spotify kunde inte startas.",
 } as const;

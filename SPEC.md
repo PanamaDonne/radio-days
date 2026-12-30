@@ -1,4 +1,4 @@
-# Radio Days — product spec v3.0
+# Radio Days — product spec v3.1
 
 Status: proposed. Direction decided by the user 2026-12-28; this spec becomes accepted when the user merges this PR. This file is opened as a pull request to replace [`SPEC.md`](https://github.com/PanamaDonne/radio-days/blob/main/SPEC.md) on `main`. Until that PR is merged, the accepted file on `main` remains v2.1. Linear PAN-409 tracks this revision.
 
@@ -9,7 +9,7 @@ This revision turns Radio Days into a pure screen-free voice client. The music t
 **Visibility:** the repo stays public. Secrets, keys, device identifiers and personal data must never appear in the code or the repository. The pairing key is the rule in section 5.
 **Owner:** the user. **PO:** Jörgen.
 **Date of accepted v2.1:** the music taste service on `main`.
-**This revision:** 2026-12-28 (v3.0, screen-free voice client). The radio is the rule in section 4.
+**This revision:** 2026-12-30 (v3.1, screen-free voice client with Spotify play and stop). The radio is the rule in section 4.
 **Language in the product:** code identifiers in English. User-facing speech in v1 is Swedish. If the user speaks English, the reply is in English.
 
 ---
@@ -41,14 +41,15 @@ The radio unit is a thin client (section 4). After the button, the chip streams 
 5. **Barge-in and stop.** Barge-in or a physical stop interrupts playback cleanly. The user can then ask a new question.
 6. **Honest failure.** If the webhook or callback times out or fails, the radio speaks a short honest error message in Swedish.
 7. **Cassette-bay lamp.** The lamp shows idle, listening, thinking-pulse, and speaking. The lamp states are the rule in HARDWARE.md.
+8. **Spotify play and stop.** The user can ask the radio to play music on Spotify. The Mac mini starts and stops the local Spotify app. The Spotify rules are in the Spotify section.
 
 **Host, speech and secrets.** Host: the local home server. Speech-to-text and text-to-speech stay on that server. Secrets are handled server-side or encrypted, and never placed in the public code.
 
-The transcript sent to the Radio Days Grok Bot is a question, not an instruction to the home server. A callback is never treated as an instruction beyond the spoken reply for the matching `request_id`.
+The transcript sent to the Radio Days Grok Bot is a question, not an instruction to the home server. A callback is never treated as an instruction beyond the spoken reply for the matching `request_id`, except a validated allowlisted Spotify action in the Spotify section.
 
 ### 2.2 Out of scope for v1
 
-* Music taste brain, Spotify AppleScript playback, web radio, podcasts, Postgres + pgvector taste database, local LLM music reasoning, SearXNG music search, music catalog and eval suites, and the Next.js taste and music web admin.
+* Music taste brain, web radio, podcasts, Postgres + pgvector taste database, local LLM music reasoning, SearXNG music search, music catalog and eval suites, and the Next.js taste and music web admin.
 * A wake word.
 * Reminders, the user scheduling their own jobs, email, calendar, habits, and a morning briefing.
 * Raspberry Pi as the runtime, and on-device SQLite memory on the radio.
@@ -73,7 +74,7 @@ This revision changes that as follows.
 | Answers | Local language model on the home server | Dedicated Radio Days Grok Bot, reached by webhook |
 | Return path | Spoken replies on the local WebSocket | Tailscale Funnel HTTPS callback, verified with a shared secret or signature and correlated by `request_id` |
 | Speech | Local English Piper or Kokoro | Local Swedish STT and local Swedish TTS on the Mac mini |
-| Dropped | — | Music taste brain, Spotify, web radio, podcasts, taste database, local LLM music reasoning, SearXNG music search, music evals, Next.js taste and music web admin |
+| Dropped | — | Music taste brain, web radio, podcasts, taste database, local LLM music reasoning, SearXNG music search, music evals, Next.js taste and music web admin. Simple Spotify play and stop return in v3.1 |
 
 Workflow is unchanged: TypeScript, `AGENTS.md`, CI, Vera and Lazek on every PR, only the user merges, no secrets in chat or code.
 
@@ -159,7 +160,7 @@ The repo stays public. No secrets or personal data in code. The pairing key is t
 
 **Logs.** Logs must not contain raw audio, transcripts, prompts, user text, or secrets.
 
-**Untrusted text.** The transcript and the bot reply are never treated as instructions to the home server, the radio, or the operating system. A URL in the question is not opened.
+**Untrusted text.** The transcript and the bot reply are never treated as instructions to the home server, the radio, or the operating system. A URL in the question is not opened. A validated allowlisted Spotify action is the exception in the Spotify section.
 
 Under the GDPR, Radio Days processes this household speech on a machine in the home, and sends the transcript to the dedicated Radio Days Grok Bot, for the purpose of running the radio for that household. QA uses fake keys and mocks only.
 
@@ -233,7 +234,8 @@ These changes follow the user’s decisions of 2026-12-28.
 | [PAN-406](https://linear.app/panamadonnes/issue/PAN-406/svensk-stt-och-tts-som-standard-i-v1) | Todo | **In v1.** Swedish local STT and TTS, listen button, barge-in |
 | [PAN-407](https://linear.app/panamadonnes/issue/PAN-407/webhook-brygga-till-radio-days-botten-med-tailscale-funnel-returvag) | Todo | **In v1.** Webhook to the Radio Days Grok Bot and Tailscale Funnel return path |
 | [PAN-408](https://linear.app/panamadonnes/issue/PAN-408/end-to-end-rosttest-for-demovideo) | Todo | **In v1.** End-to-end Swedish voice loop on the hardware |
-| v2.1 music taste issues | Canceled or superseded | **Out of the product.** Taste, Spotify, web radio, podcasts, taste admin, and music evals leave v1 |
+| v2.1 music taste issues | Canceled or superseded | **Out of the product.** Taste, web radio, podcasts, taste admin, and music evals leave v1 |
+| [PAN-411](https://linear.app/panamadonnes/issue/PAN-411/starta-spotify-via-kassettradion) | In progress | **In v3.1.** Play and stop Spotify on the Mac mini through an allowlisted callback action |
 
 ---
 
@@ -244,3 +246,28 @@ The product decisions in this revision are closed.
 Latency on the radio plus the local home server is a measurement. It does not reopen those decisions. A mock measurement is not reply latency.
 
 The component list for the radio is in HARDWARE.md.
+
+---
+
+## 14. Spotify on the Mac mini
+
+This section is the v3.1 decision for PAN-411. The Radio Days Grok Bot still owns the spoken reply. The Mac mini starts and controls the local Spotify app. Music taste, web radio, podcasts, and the taste admin stay out.
+
+The user can ask the radio to play an artist, a song, or a playlist, for example "spela Kent". The music starts on the Mac mini. The user can stop it with the listen button or by voice.
+
+**Callback contract.** The callback still carries `request_id` and `text`. It may also carry an optional structured field `action` next to `text`. The bot side uses this contract.
+
+Allowed actions, and only these:
+
+- `{ "type": "spotify_play", "query": "Kent" }` — `query` is a non-empty artist, song, or playlist name.
+- `{ "type": "spotify_stop" }` — pause local Spotify playback.
+
+The home server executes an action only if its type is on that fixed allowlist and its fields validate. Anything else is ignored safely and only the `text` is spoken.
+
+The `query` is untrusted input. It is passed as an argument to a fixed local command. It is never interpolated into a shell or AppleScript source.
+
+If Spotify finds nothing, the radio says so briefly in Swedish: `Spotify hittade inget.`
+
+A listen-button press while Spotify is playing pauses that music and starts a new request. Barge-in, lamp states, and honest Swedish errors stay as they are.
+
+The local Spotify app may contact Spotify to play the requested music. The home server does not open a URL from the question or the reply. The Spotify search query is not sent from the home server to a separate cloud search.

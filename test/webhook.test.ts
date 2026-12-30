@@ -67,7 +67,7 @@ test("a transcribed question is posted with a request id and callback url", asyn
         redirect: init?.redirect,
       };
       queueMicrotask(() => {
-        pending.deliver("req-1", "Klockan är tre.");
+        pending.deliver("req-1", { text: "Klockan är tre.", action: null });
       });
       return new Response(null, { status: 202 });
     },
@@ -248,7 +248,7 @@ test("a callback timeout speaks that the reply did not arrive in time", async ()
   });
   const reply = await complete("Vad är klockan?", 0);
   assert.equal(reply.text, EN.webhookTimeout);
-  assert.equal(pending.deliver("req-timeout", "För sent.").kind, "expired");
+  assert.equal(pending.deliver("req-timeout", { text: "För sent.", action: null }).kind, "expired");
 });
 
 test("barge-in cancels the waiting request and a late callback is not spoken", async () => {
@@ -383,7 +383,7 @@ test("barge-in during an in-flight webhook POST does not crash", async () => {
       setTimeout(resolveWait, 20);
     });
     assert.deepEqual(watch.reasons, []);
-    assert.equal(pending.deliver("req-inflight", "För sent.").kind, "cancelled");
+    assert.equal(pending.deliver("req-inflight", { text: "För sent.", action: null }).kind, "cancelled");
   } finally {
     watch.stop();
   }
@@ -411,7 +411,7 @@ test("a short reply timeout during a slow webhook POST does not crash", async ()
     });
     assert.equal(reply.text, EN.webhookTimeout);
     assert.deepEqual(watch.reasons, []);
-    assert.equal(pending.deliver("req-slow", "För sent.").kind, "expired");
+    assert.equal(pending.deliver("req-slow", { text: "För sent.", action: null }).kind, "expired");
   } finally {
     watch.stop();
   }
