@@ -198,7 +198,9 @@ test("SPEC.md describes a screen-free voice client", () => {
     assert.ok(headingIndex(spec, title) >= 0, title);
   }
 
-  says(what, "The user presses the physical listen button, asks anything out loud in English, and hears a short natural spoken answer from the cassette radio speaker.");
+  says(what, "The user presses the physical listen button, asks anything out loud, and hears a short natural spoken answer from the cassette radio speaker.");
+  says(what, "The default language is English.");
+  says(what, "If the user speaks Swedish, the reply is in Swedish.");
   says(v1Scope, "v1 has no wake word.");
   says(v1Scope, "The user may ask anything out loud.");
   for (const fact of ["Music taste brain", "Spotify via AppleScript", "web radio", "SearXNG music search"]) {
@@ -210,8 +212,15 @@ test("SPEC.md describes a screen-free voice client", () => {
   says(voice, "the webhook key as a Bearer token");
   says(voice, "The Edge Function writes the reply to a reply table.");
   says(voice, "a WebSocket subscription on that table, filtered by its device");
+  says(voice, "The Edge Function runs cloud text-to-speech for that reply.");
+  says(voice, "The radio fetches the answer audio from the Edge Function over HTTPS and plays it through the MAX98357A while the lamp shows speaking state.");
   says(latency, "Latency is measured on the radio plus the cloud path, with the radio on Wi-Fi, not in CI.");
   says(latency, "A mock measurement is not reply latency.");
+  says(latency, "An answer aims to start speaking within 8 seconds of the end of speech on the radio over Wi-Fi.");
+  assert.match(latency, /(?<![\d.])8 seconds/);
+  assert.match(latency, /(?<![\d.])10 seconds/);
+  assert.match(latency, /(?<![\d.])15 seconds/);
+  assert.match(latency, /(?<![\d.])120 seconds/);
   says(milestone2, "The Edge Function sends audio to cloud speech-to-text, then the transcript to the Radio Days Grok Bot webhook with a `request_id` and a callback URL.");
 });
 
@@ -237,19 +246,29 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(v1Scope, "v1 has no wake word.");
   says(v1Scope, "On the bench prototype, a key or a USB button starts the request.");
   says(v1Scope, "Barge-in with acoustic echo cancellation on the ESP32, or a physical stop, interrupts playback cleanly.");
-  says(v1Scope, "If Wi-Fi, the Edge Function, the webhook, or the callback times out or fails, the radio speaks a short honest error message in English.");
+  says(v1Scope, "If Wi-Fi, the Edge Function, speech-to-text, the webhook, the callback, or text-to-speech times out or fails, the radio speaks a short honest error message in English.");
+  says(v1Scope, "If cloud text-to-speech cannot speak that error, the radio plays a stored English error prompt.");
   says(v1Scope, "Host: the Supabase Edge Function.");
   says(v1Scope, "The ESP32 never holds speech-to-text, text-to-speech, or webhook keys.");
-  says(voice, "pairing issues a per-device token.");
+  says(voice, "only the user may pair a radio, and only by a physical action on that radio.");
+  says(voice, "The Edge Function refuses a pairing request that does not come from that physical pairing window.");
+  says(voice, "An unpaired radio cannot upload audio, open Realtime, or fetch answer audio.");
   says(voice, "Re-pairing rotates the token and revokes the old token.");
   says(voice, "The Edge Function rejects a device that does not present the current token.");
   says(voice, "The token is never committed to the public repository or to committed firmware.");
   says(voice, "The ESP32 never holds speech-to-text, text-to-speech, or webhook keys.");
+  says(voice, "The radio does not call the text-to-speech service itself.");
   says(voice, "A callback with a missing or wrong secret is refused and is not spoken.");
   says(voice, "A callback whose `request_id` is not waiting is refused and is not spoken.");
   says(voice, "A late callback after timeout or barge-in is not spoken.");
   says(voice, "The webhook key and the callback secret are read from Edge Function secrets only.");
-  says(voice, "the radio may read only reply rows for its own device.");
+  says(voice, "a filter is not access control.");
+  says(voice, "Row Level Security on the reply table lets a radio read only reply rows for its own device.");
+  says(voice, "The Edge Function exchanges the current device token for a short-lived Supabase Realtime JWT whose device claim matches that radio.");
+  says(voice, "The radio never holds the Supabase service role key.");
+  says(voice, "audio upload, the device token, Realtime, answer-audio fetch, and the callback use HTTPS or WSS with certificate validation.");
+  says(voice, "The radio refuses a connection whose certificate does not validate.");
+  says(voice, "the device token and the Wi-Fi password are stored in encrypted NVS with flash encryption.");
   says(bot, "The Edge Function does not follow links, markdown, or other instructions that may appear in a reply.");
   says(bot, "It does not send raw audio to the bot.");
   says(privacy, "Voice audio goes from the radio over Wi-Fi to the Edge Function and then to the cloud speech services.");
@@ -257,23 +276,41 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(privacy, "The transcribed question, the `request_id`, and the callback URL go to the Radio Days Grok Bot webhook.");
   says(privacy, "The spoken text reply returns to the Edge Function callback.");
   says(privacy, "The callback on the Edge Function is the return path for the bot reply.");
-  says(privacy, "It is verified with a shared secret.");
+  says(privacy, "The callback URL is HTTPS.");
+  says(privacy, "The callback is verified with a shared secret.");
   says(privacy, "It is correlated by `request_id`.");
   says(privacy, "An unverified callback is refused.");
   says(privacy, "A callback for an unknown or finished `request_id` is refused.");
+  says(privacy, "Row Level Security and the device claim in the Realtime JWT enforce that the radio reads only its own answers.");
+  says(privacy, "Audio upload, the device token, Realtime, answer-audio fetch, and the callback use HTTPS or WSS with certificate validation.");
+  says(privacy, "The radio refuses a connection whose certificate does not validate.");
   says(privacy, "The old local-only principle no longer applies.");
   says(privacy, "The ESP32 never holds those keys.");
+  says(privacy, "The device token and the Wi-Fi password are stored in encrypted NVS with flash encryption.");
   says(privacy, "Logs must not contain raw audio, transcripts, prompts, user text, or secrets.");
   says(privacy, "The transcript and the bot reply are never treated as instructions to the Edge Function, the radio, or the operating system.");
   says(privacy, "A URL in the question is not opened.");
   says(
     latency,
-    "If Wi-Fi, the Edge Function, the webhook, or the callback times out or fails, the radio speaks a short honest error message in English and becomes ready for a new question.",
+    "If Wi-Fi, the Edge Function, speech-to-text, the webhook, the callback, or text-to-speech times out or fails, the radio speaks a short honest error message in English and becomes ready for a new question.",
   );
+  says(latency, "If speech-to-text fails, the Edge Function does not send a transcript to the bot, and the radio speaks that error.");
+  says(latency, "If text-to-speech fails, the radio does not play a partial answer.");
+  says(latency, "If cloud text-to-speech cannot speak the error, the radio plays a stored English error prompt.");
   says(latency, "A late reply after that timeout is not spoken.");
+  says(latency, "After the button the radio waits at most 10 seconds for speech to start.");
+  says(latency, "An utterance ends at the latest after 15 seconds.");
+  says(latency, "Cloud speech-to-text times out after 15 seconds.");
+  says(latency, "The webhook post times out after 15 seconds.");
+  says(latency, "The radio waits at most 120 seconds for the callback.");
+  says(latency, "Answer-audio fetch times out after 15 seconds.");
   says(milestone1, "The ESP32 never holds speech-to-text, text-to-speech, or webhook keys.");
+  says(milestone1, "Only the user may pair a radio, and only by a physical action on that radio.");
+  says(milestone2, "Row Level Security and the device claim in the Realtime JWT enforce that the radio reads only its own answers.");
+  says(milestone2, "The Edge Function runs cloud text-to-speech, and the radio fetches the answer audio from the Edge Function over HTTPS.");
   says(milestone2, "Unauthorized replies and replies that do not match a waiting question are not spoken.");
   says(milestone2, "A late reply after timeout or barge-in is not spoken.");
+  says(milestone2, "If speech-to-text or text-to-speech fails, the radio speaks a short honest English error, or plays a stored English error prompt when cloud text-to-speech cannot speak.");
   says(milestone3, "Barge-in with acoustic echo cancellation interrupts playback.");
   says(
     preamble,
