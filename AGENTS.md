@@ -50,7 +50,6 @@ Build only what the issue's "Klart när" and SPEC.md ask for. Keep the diff as s
 A helper, wrapper, interface, config option or module needs a second caller in this PR, unless SPEC.md names that interface.
 Code for later versions or possible future needs stays out. If the issue seems to need it, ask in the issue.
 Leave out "nearby cleanups" and refactors the issue did not ask for; list them in the PR body instead.
-Never remove code, tests, test data, CI steps, or checks unless the task requires it. List anything you chose not to do under "Not done" in the PR description.
 
 ## Handoffs
 
