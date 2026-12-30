@@ -317,3 +317,7 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-30 | #94 | `f157c50` | `src/route.ts:13-14,33-36` clock/date shortcut answers current time/date for "What time does the sun set?", "What day is Christmas?", "Klockan tre ska jag gå." | Pass 1 | vera | - |  |
 | 2026-12-30 | #94 | `f157c50` | `src/reply.ts:37` empty RADIO_DAYS_MODEL makes local weather/small talk answer "The chat model is not selected." instead of default llama3.2 or bot | Pass 1 | vera | - |  |
 | 2026-12-30 | #94 | `f157c50` | PR description lacks a "Not done" section | Pass 1 | vera | - |  |
+| 2026-12-30 | #100 | d885299 | v4.0 drops encrypted transport (HTTPS/WSS with cert validation) and encrypted secret storage from v3.1, and removes the encrypted-audio test, without listing it under Not done (`SPEC.md:129-135,153-167`) | vera | — | — | |
+| 2026-12-30 | #100 | d885299 | Realtime "own answers only" and radio pairing have no enforced authorization mechanism (`SPEC.md:129,133,203`) | vera | — | — | |
+| 2026-12-30 | #100 | d885299 | Answer audio path (who runs TTS, how audio reaches the radio) and STT/TTS failure behaviour undefined (`SPEC.md:124,128,130,177`) | vera | — | — | |
+| 2026-12-30 | #100 | d885299 | SPEC.md conflicts with #99 (3 blocks) and #99's Spotify repo test would contradict v4.0 | vera | — | — | |

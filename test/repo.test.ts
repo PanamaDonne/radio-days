@@ -118,43 +118,48 @@ test("CI scans for secrets and vulnerable dependencies", () => {
   assert.match(ci, /npm audit/);
 });
 
-test("SPEC.md is the Radio Days v3.1 product spec", () => {
+test("SPEC.md is the Radio Days v4.0 product spec", () => {
   const spec = readText("SPEC.md");
   const title = spec.split("\n", 1)[0] ?? "";
   const preamble = spec.split("\n## ")[0] ?? "";
 
   assert.match(title, /Radio Days/);
-  assert.match(title, /v3\.1/);
-  assert.match(preamble, /v3\.1/);
+  assert.match(title, /v4\.0/);
+  assert.match(preamble, /v4\.0/);
   says(
     preamble,
-    "Status: proposed. Direction decided by the user 2026-12-28; this spec becomes accepted when the user merges this PR.",
+    "Status: proposed. Direction decided by the user 2026-12-30; this spec becomes accepted when the user merges this PR.",
   );
   assert.match(spec, /PanamaDonne\/radio-days/);
   says(preamble, "User-facing speech in v1 is English.");
   says(preamble, "If the user speaks Swedish, the reply is in Swedish.");
 });
 
-test("SPEC.md records local English speech and the Radio Days Grok Bot", () => {
+test("SPEC.md records cloud speech and the Radio Days Grok Bot", () => {
   const spec = readText("SPEC.md");
   const voice = section(spec, "Architecture", "The Radio Days bot");
   const bot = section(spec, "The Radio Days bot", "Privacy");
   const cost = section(spec, "Running cost", "Plan");
 
-  says(voice, "Local English STT on the Mac mini");
-  says(voice, "Local English TTS on the Mac mini");
-  says(voice, "Radio Days Grok Bot for personal or fresh data");
+  says(voice, "ElevenLabs, called only from the Edge Function");
+  says(voice, "Dedicated Radio Days Grok Bot");
+  says(voice, "Whole recordings use Scribe v3.");
+  says(voice, "Streaming uses Scribe v3 Live.");
+  says(voice, "Both handle English and Swedish, so the language rule holds: English default, Swedish when the user speaks Swedish.");
+  says(voice, "The model is ElevenLabs v4 Turbo, a low-latency realtime model for English and Swedish.");
+  says(voice, "The ElevenLabs API key is never in firmware.");
+  says(voice, "The Edge Function runs ElevenLabs text-to-speech for that reply.");
   says(
     bot,
-    "English is the default language for local speech-to-text, local text-to-speech, and the dedicated Radio Days Grok Bot.",
+    "English is the default language for cloud speech-to-text, cloud text-to-speech, and the dedicated Radio Days Grok Bot.",
   );
   says(bot, "If the user speaks Swedish, the reply is in Swedish.");
   says(bot, "The spoken reply is 1–3 sentences, with no markdown, lists, or links.");
   assert.match(bot, /(?<![\d.])1–3 sentences/);
-  says(cost, "Local English STT and local English TTS on the Mac mini have no hosted speech fee.");
+  says(cost, "Each question costs API fees.");
 });
 
-test("SPEC.md targets the BASF cassette radio, an ESP32-S3 thin client, and a local home server", () => {
+test("SPEC.md targets the BASF cassette radio and a standalone ESP32-S3 thin client", () => {
   const spec = readText("SPEC.md");
   const what = section(spec, "What it is", "Scope");
   const hardware = section(spec, "Hardware", "Architecture");
@@ -165,9 +170,8 @@ test("SPEC.md targets the BASF cassette radio, an ESP32-S3 thin client, and a lo
   );
   says(hardware, "The radio unit is an ESP32-S3 DevKit N16R8 used as a thin client, with a speaker, a microphone, and buttons.");
   says(hardware, "The enclosure is a BASF CC Recorder 9100, 150×265×65 mm.");
-  says(hardware, "The house backend is a local home server (reference: Mac mini M4, 16 GB).");
-  says(hardware, "The server is a Mac mini or similar local machine.");
-  says(hardware, "Requirements and latency measurements are stated against that reference.");
+  says(hardware, "The chip talks to the cloud over Wi-Fi.");
+  says(hardware, "There is no local home server in v1.");
   says(
     hardware,
     "Radio budget: at most 500 SEK for one working unit, including microphone and speaker.",
@@ -175,7 +179,6 @@ test("SPEC.md targets the BASF cassette radio, an ESP32-S3 thin client, and a lo
   says(hardware, "The radio unit uses an INMP441 microphone, an Adafruit MAX98357A mono amp, and a Visaton FR 10 HM 4 Ω speaker.");
   says(hardware, "The cassette bay holds an E10 6 V incandescent lamp, a holder, and a MOSFET board.");
   says(hardware, "The lamp states are idle, listening, thinking-pulse, and speaking.");
-  assert.match(hardware, /(?<![\d.])16 GB/);
   assert.match(hardware, /(?<![\d.])500 SEK/);
   assert.match(hardware, /150×265×65 mm/);
 });
@@ -195,36 +198,35 @@ test("SPEC.md describes a screen-free voice client", () => {
     "Running cost",
     "Latency and failure",
     "Measurement, not an open product decision",
+    "Trade-offs",
   ]) {
     assert.ok(headingIndex(spec, title) >= 0, title);
   }
 
-  says(what, "The user presses the physical listen button, asks anything out loud in English, and hears a short natural spoken answer from the cassette radio speaker.");
+  says(what, "The user presses the physical listen button, asks anything out loud, and hears a short natural spoken answer from the cassette radio speaker.");
+  says(what, "The default language is English.");
+  says(what, "If the user speaks Swedish, the reply is in Swedish.");
   says(v1Scope, "v1 has no wake word.");
   says(v1Scope, "The user may ask anything out loud.");
-  for (const fact of ["Music taste brain", "web radio", "SearXNG music search"]) {
+  for (const fact of ["Music taste brain", "Spotify via AppleScript", "web radio", "SearXNG music search"]) {
     assert.equal(later.includes(fact), true, `out of scope missing ${fact}`);
   }
   says(later, "A wake word.");
-  says(
-    voice,
-    "The user presses the physical listen button on the radio. The ESP32-S3 streams audio to the Mac mini M4 on the local network. The cassette bay lamp enters listening state.",
-  );
-  says(
-    voice,
-    "The Mac mini runs local English STT and classifies the transcribed question. A simple question is answered on the Mac mini. Any other question is sent to the dedicated Radio Days Grok Bot webhook, with a `request_id` and a callback URL. The lamp pulses in thinking state.",
-  );
-  says(
-    voice,
-    "The Radio Days Grok Bot returns the spoken text reply to the Mac mini via Tailscale Funnel: a direct HTTPS callback to the Mac mini, verified with a shared secret or signature and correlated by `request_id`.",
-  );
-  says(
-    voice,
-    "The Mac mini runs local English TTS and plays the audio through the radio speaker while the lamp shows speaking state.",
-  );
-  says(latency, "Latency is measured on the radio plus the local home server, with the radio on the home network, not in CI.");
+  says(later, "Spotify is parked for later.");
+  says(voice, "The ESP32-S3 streams microphone audio from the INMP441 over Wi-Fi to the Supabase Edge Function.");
+  says(voice, "the webhook key as a Bearer token");
+  says(voice, "The Edge Function writes the reply to a reply table.");
+  says(voice, "a WebSocket subscription on that table, filtered by its device");
+  says(voice, "The Edge Function runs ElevenLabs text-to-speech for that reply.");
+  says(voice, "The radio fetches the answer audio from the Edge Function over HTTPS and plays it through the MAX98357A while the lamp shows speaking state.");
+  says(latency, "Latency is measured on the radio plus the cloud path, with the radio on Wi-Fi, not in CI.");
   says(latency, "A mock measurement is not reply latency.");
-  says(milestone2, "The transcribed question goes to the Radio Days Grok Bot webhook with a `request_id` and a callback URL.");
+  says(latency, "An answer aims to start speaking within 8 seconds of the end of speech on the radio over Wi-Fi.");
+  assert.match(latency, /(?<![\d.])8 seconds/);
+  assert.match(latency, /(?<![\d.])10 seconds/);
+  assert.match(latency, /(?<![\d.])15 seconds/);
+  assert.match(latency, /(?<![\d.])120 seconds/);
+  says(milestone2, "The Edge Function sends audio to ElevenLabs speech-to-text, then the transcript to the Radio Days Grok Bot webhook with a `request_id` and a callback URL.");
 });
 
 test("SPEC.md safety limits fail when a locked fact changes", () => {
@@ -240,60 +242,88 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   const rollout = section(spec, "Process and workflow", "Impact");
   const milestone1 = between(spec, "**Milestone 1:", "**Milestone 2:");
   const milestone2 = between(spec, "**Milestone 2:", "**Milestone 3:");
+  const milestone3 = between(spec, "**Milestone 3:", "**Milestone: Demo video");
 
   says(later, "A wake word.");
   says(hardware, "The Raspberry Pi is out.");
-  says(hardware, "If the local home server is unreachable, the radio says an error out loud.");
+  says(hardware, "If Wi-Fi or the Edge Function is unreachable, the radio says an error out loud.");
   says(v1Scope, "Without a press, the radio does not listen and sends no audio onward.");
   says(v1Scope, "v1 has no wake word.");
   says(v1Scope, "On the bench prototype, a key or a USB button starts the request.");
-  says(v1Scope, "Barge-in or a physical stop interrupts playback cleanly.");
-  says(v1Scope, "If the webhook or callback times out or fails, the radio speaks a short honest error message in English.");
-  says(v1Scope, "Host: the local home server.");
-  says(v1Scope, "Secrets are handled server-side or encrypted, and never placed in the public code.");
-  says(voice, "Both ends authenticate with that key.");
-  says(voice, "Re-pairing rotates the key and revokes the old key.");
-  says(voice, "The device verifies that it is talking to the paired local home server with a pinned certificate or a challenge.");
-  says(voice, "The audio stream is encrypted (TLS or equivalent).");
-  says(voice, "a pairing key is set on the local home server.");
-  says(voice, "The backend rejects a device that does not present the current key.");
-  says(voice, "The key is never committed to the public repository or to committed firmware.");
-  says(voice, "A callback with a missing or wrong secret or signature is refused and is not spoken.");
+  says(v1Scope, "Barge-in with acoustic echo cancellation on the ESP32, or a physical stop, interrupts playback cleanly.");
+  says(v1Scope, "If Wi-Fi, the Edge Function, speech-to-text, the webhook, the callback, or text-to-speech times out or fails, the radio speaks a short honest error message in English.");
+  says(v1Scope, "If cloud text-to-speech cannot speak that error, the radio plays a stored English error prompt.");
+  says(v1Scope, "Host: the Supabase Edge Function.");
+  says(v1Scope, "The ElevenLabs API key lives only as an Edge Function secret.");
+  says(v1Scope, "The ESP32 never holds speech-to-text, text-to-speech, or webhook keys.");
+  says(voice, "only the user may pair a radio, and only by a physical action on that radio.");
+  says(voice, "The Edge Function refuses a pairing request that does not come from that physical pairing window.");
+  says(voice, "An unpaired radio cannot upload audio, open Realtime, or fetch answer audio.");
+  says(voice, "Re-pairing rotates the token and revokes the old token.");
+  says(voice, "The Edge Function rejects a device that does not present the current token.");
+  says(voice, "The token is never committed to the public repository or to committed firmware.");
+  says(voice, "The ESP32 never holds speech-to-text, text-to-speech, or webhook keys.");
+  says(voice, "The radio does not call the text-to-speech service itself.");
+  says(voice, "A callback with a missing or wrong secret is refused and is not spoken.");
   says(voice, "A callback whose `request_id` is not waiting is refused and is not spoken.");
   says(voice, "A late callback after timeout or barge-in is not spoken.");
-  says(voice, "The shared secret or signature key is read from the environment only.");
-  says(bot, "The home server does not follow links, markdown, or other instructions that may appear in a reply.");
+  says(voice, "The webhook key and the callback secret are read from Edge Function secrets only.");
+  says(voice, "a filter is not access control.");
+  says(voice, "Row Level Security on the reply table lets a radio read only reply rows for its own device.");
+  says(voice, "The Edge Function exchanges the current device token for a short-lived Supabase Realtime JWT whose device claim matches that radio.");
+  says(voice, "The radio never holds the Supabase service role key.");
+  says(voice, "audio upload, the device token, Realtime, answer-audio fetch, and the callback use HTTPS or WSS with certificate validation.");
+  says(voice, "The radio refuses a connection whose certificate does not validate.");
+  says(voice, "the device token and the Wi-Fi password are stored in encrypted NVS with flash encryption.");
+  says(bot, "The Edge Function does not follow links, markdown, or other instructions that may appear in a reply.");
   says(bot, "It does not send raw audio to the bot.");
-  says(privacy, "Audio goes from the radio over the home network to the local home server.");
+  says(privacy, "Voice audio goes from the radio over Wi-Fi to the Edge Function and then to the cloud speech services.");
   says(privacy, "Raw audio is not sent to the Radio Days Grok Bot.");
-  says(privacy, "A question that needs personal or fresh data sends the transcribed question, the `request_id`, and the callback URL to the Radio Days Grok Bot webhook.");
-  says(privacy, "A simple local question does not send the transcript to the bot.");
-  says(privacy, "The spoken text reply returns through Tailscale Funnel.");
-  says(privacy, "Tailscale Funnel is the return path for the bot reply.");
-  says(privacy, "The callback is a direct HTTPS request to the Mac mini.");
-  says(privacy, "It is verified with a shared secret or signature.");
+  says(privacy, "The transcribed question, the `request_id`, and the callback URL go to the Radio Days Grok Bot webhook.");
+  says(privacy, "The spoken text reply returns to the Edge Function callback.");
+  says(privacy, "The callback on the Edge Function is the return path for the bot reply.");
+  says(privacy, "The callback URL is HTTPS.");
+  says(privacy, "The callback is verified with a shared secret.");
   says(privacy, "It is correlated by `request_id`.");
   says(privacy, "An unverified callback is refused.");
   says(privacy, "A callback for an unknown or finished `request_id` is refused.");
-  says(privacy, "Nothing else leaves the house.");
-  says(privacy, "Secrets are encrypted at rest on the local home server.");
+  says(privacy, "Row Level Security and the device claim in the Realtime JWT enforce that the radio reads only its own answers.");
+  says(privacy, "Audio upload, the device token, Realtime, answer-audio fetch, and the callback use HTTPS or WSS with certificate validation.");
+  says(privacy, "The radio refuses a connection whose certificate does not validate.");
+  says(privacy, "The old local-only principle no longer applies.");
+  says(privacy, "The ElevenLabs API key is never in firmware.");
+  says(privacy, "The ESP32 never holds those keys.");
+  says(privacy, "The device token and the Wi-Fi password are stored in encrypted NVS with flash encryption.");
   says(privacy, "Logs must not contain raw audio, transcripts, prompts, user text, or secrets.");
-  says(privacy, "The transcript and the bot reply are never treated as instructions to the home server, the radio, or the operating system.");
+  says(privacy, "The transcript and the bot reply are never treated as instructions to the Edge Function, the radio, or the operating system.");
   says(privacy, "A URL in the question is not opened.");
-  says(privacy, "A validated allowlisted Spotify action is the exception in the Spotify section.");
   says(
     latency,
-    "If the webhook or callback times out or fails, the radio speaks a short honest error message in English and becomes ready for a new question.",
+    "If Wi-Fi, the Edge Function, speech-to-text, the webhook, the callback, or text-to-speech times out or fails, the radio speaks a short honest error message in English and becomes ready for a new question.",
   );
+  says(latency, "If speech-to-text fails, the Edge Function does not send a transcript to the bot, and the radio speaks that error.");
+  says(latency, "If text-to-speech fails, the radio does not play a partial answer.");
+  says(latency, "If cloud text-to-speech cannot speak the error, the radio plays a stored English error prompt.");
   says(latency, "A late reply after that timeout is not spoken.");
-  says(milestone1, "Barge-in or a physical stop interrupts playback.");
+  says(latency, "After the button the radio waits at most 10 seconds for speech to start.");
+  says(latency, "An utterance ends at the latest after 15 seconds.");
+  says(latency, "Cloud speech-to-text times out after 15 seconds.");
+  says(latency, "The webhook post times out after 15 seconds.");
+  says(latency, "The radio waits at most 120 seconds for the callback.");
+  says(latency, "Answer-audio fetch times out after 15 seconds.");
+  says(milestone1, "The ESP32 never holds speech-to-text, text-to-speech, or webhook keys.");
+  says(milestone1, "Only the user may pair a radio, and only by a physical action on that radio.");
+  says(milestone2, "Row Level Security and the device claim in the Realtime JWT enforce that the radio reads only its own answers.");
+  says(milestone2, "The Edge Function runs ElevenLabs text-to-speech, and the radio fetches the answer audio from the Edge Function over HTTPS.");
   says(milestone2, "Unauthorized replies and replies that do not match a waiting question are not spoken.");
   says(milestone2, "A late reply after timeout or barge-in is not spoken.");
+  says(milestone2, "If speech-to-text or text-to-speech fails, the radio speaks a short honest English error, or plays a stored English error prompt when cloud text-to-speech cannot speak.");
+  says(milestone3, "Barge-in with acoustic echo cancellation interrupts playback.");
   says(
     preamble,
-    "Status: proposed. Direction decided by the user 2026-12-28; this spec becomes accepted when the user merges this PR.",
+    "Status: proposed. Direction decided by the user 2026-12-30; this spec becomes accepted when the user merges this PR.",
   );
-  says(rollout, "PAN-409 tracks this spec revision.");
+  says(rollout, "This spec revision has no Linear issue key yet.");
 });
 
 test("SPEC.md records English as the default spoken language", () => {
@@ -301,25 +331,26 @@ test("SPEC.md records English as the default spoken language", () => {
   const heading = headingIndex(spec, "English default language");
   const body = spec.slice(heading);
 
-  says(body, "Local speech-to-text defaults to English.");
-  says(body, "Local text-to-speech uses the English Piper voice `en_US-lessac-medium` by default.");
+  says(body, "Cloud speech-to-text defaults to English.");
+  says(body, "Cloud text-to-speech defaults to English.");
   says(body, "Spoken status and error prompts are English.");
   says(body, "If the user speaks Swedish, the reply is in Swedish.");
-  says(body, "The Swedish Piper voice `sv_SE-nst-medium` stays available as the fallback, mirroring the earlier English fallback.");
+  says(body, "Cloud speech-to-text and cloud text-to-speech follow that same rule.");
+  says(body, "Scribe v3, Scribe v3 Live, and ElevenLabs v4 Turbo handle English and Swedish.");
+  says(body, "All answers still come from the Radio Days Grok Bot.");
 });
 
-test("SPEC.md records fast local answers and bot forwarding when unsure", () => {
+test("SPEC.md names the standalone trade-offs", () => {
   const spec = readText("SPEC.md");
-  const heading = headingIndex(spec, "Fast local answers");
+  const heading = headingIndex(spec, "Trade-offs");
   const body = spec.slice(heading);
 
-  says(body, "Time, date, weather, general knowledge, and small talk are answered on the home server.");
-  says(body, "Calendar, email, GitHub, Linear, and similar questions that need personal or fresh data go to the Radio Days Grok Bot.");
-  says(body, "When the check is unsure, the question is forwarded to the bot.");
-  says(body, "A local answer aims to start speaking within 5 seconds of the end of speech on the Mac mini M4 reference.");
-  assert.match(body, /(?<![\d.])5 seconds/);
-  says(body, "Latency is reported for both paths.");
-  says(body, "A mock measurement is not reply latency.");
+  says(body, "Voice audio goes to cloud services.");
+  says(body, "Each question costs API fees.");
+  says(body, "The old local-only principle no longer applies.");
+  says(body, "The radio depends on Wi-Fi.");
+  says(body, "Streaming speech can cut latency.");
+  says(body, "It does not create a second answer path.");
 });
 
 test("SPEC.md and AGENTS.md keep doc tests on short key facts", () => {
@@ -349,9 +380,14 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.match(readme, /Radio Days/);
   assert.match(readme, /\[SPEC\.md\]\(SPEC\.md\)/);
   assert.match(readme, /ESP32-S3/);
-  assert.match(readme, /local home server/);
-  assert.match(readme, /v3\.1/);
+  assert.match(readme, /Wi-Fi/);
+  assert.match(readme, /v4\.0/);
   assert.match(readme, /Swedish/);
+  says(readme, "The ESP32-S3 talks directly to the cloud over Wi-Fi.");
+  says(readme, "ElevenLabs speech-to-text, then the transcript to the Radio Days Grok Bot webhook.");
+  says(readme, "plays ElevenLabs text-to-speech through the speaker.");
+  says(readme, "Every answer comes from the Radio Days Grok Bot.");
+  says(readme, "The Mac-mini home server, local Whisper, local Piper, Tailscale Funnel, local fast answers, and Spotify via AppleScript on `main` are legacy.");
   assert.match(agents, /ESP32-S3/);
   assert.match(agents, /local home server/);
   assert.match(agents, /Swedish/);
@@ -378,6 +414,7 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   );
   says(agents, "An https cloud URL or a public IP is refused.");
   says(readme, "Radio Days is a pure screen-free voice client.");
+  says(readme, "This section describes the legacy Mac-mini runtime on `main`.");
   says(readme, "The enclosure is a BASF CC Recorder 9100, 150×265×65 mm.");
   says(readme, "An https cloud URL or a public IP is refused and is not called.");
   says(readme, "On the home LAN the address must be https, so the token is encrypted on the network.");

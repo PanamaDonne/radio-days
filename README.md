@@ -1,6 +1,8 @@
 # Radio Days
 
-Radio Days is a pure screen-free voice client. The radio unit is an ESP32-S3 with a speaker, a microphone, and buttons. The enclosure is a BASF CC Recorder 9100, 150×265×65 mm. Parts and the cassette-bay lamp are in [HARDWARE.md](HARDWARE.md). It talks to a local home server. The spec is [SPEC.md](SPEC.md) (v3.1). The product language in v1 is English. If the user speaks Swedish, the reply is in Swedish. A simple question is answered on the local home server. A question that needs personal or fresh data goes to the Radio Days Grok Bot webhook. The spoken reply returns through Tailscale Funnel.
+Radio Days is a pure screen-free voice client. The radio unit is an ESP32-S3 with a speaker, a microphone, and buttons. The enclosure is a BASF CC Recorder 9100, 150×265×65 mm. Parts and the cassette-bay lamp are in [HARDWARE.md](HARDWARE.md). The spec is [SPEC.md](SPEC.md) (v4.0). The product language in v1 is English. If the user speaks Swedish, the reply is in Swedish. The ESP32-S3 talks directly to the cloud over Wi-Fi. After the listen button, microphone audio streams to a Supabase Edge Function. The Edge Function holds the API keys and only forwards: ElevenLabs speech-to-text, then the transcript to the Radio Days Grok Bot webhook. The bot reply returns to a callback on the Edge Function. The radio receives that reply through Supabase Realtime, filtered by its device, and plays ElevenLabs text-to-speech through the speaker. Every answer comes from the Radio Days Grok Bot.
+
+The Mac-mini home server, local Whisper, local Piper, Tailscale Funnel, local fast answers, and Spotify via AppleScript on `main` are legacy. They will be removed in a later ticket. The run instructions below still describe that legacy runtime.
 
 ## Demo video
 
@@ -8,7 +10,7 @@ The user builds the radio first, then films a short demo. The demo shows the but
 
 ## Run on the Mac mini
 
-The code follows spec v3.1 for the remaining voice client. The radio unit is an ESP32-S3 thin client, and the house backend is a local home server (reference: Mac mini M4). Speech stays on that server.
+This section describes the legacy Mac-mini runtime on `main`. Spec v4.0 replaces that architecture. The code follows the previous home-server voice client until a later ticket removes it. The radio unit is an ESP32-S3 thin client, and the house backend is a local home server (reference: Mac mini M4). Speech stays on that server.
 
 The ESP32-S3 is not required to try a conversation. On the Mac, the speaker stands in for the device and uses the same WebSocket the chip will use later. A Mac mini has no built-in microphone, so the selected input has to be a USB microphone.
 
