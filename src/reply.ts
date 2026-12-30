@@ -24,6 +24,7 @@ export async function replyTo(
   env: NodeJS.ProcessEnv = process.env,
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
   gate: ReplyGate = {},
+  signal?: AbortSignal,
 ): Promise<Spoken> {
   const speech = speechForTurn(env, gate.speech);
   if (!speech.ok) return { text: speech.text, calledModel: false, usedTokens };
@@ -39,6 +40,7 @@ export async function replyTo(
     tokenCap: config.tokenCap,
     usedTokens,
     fetchImpl,
+    signal,
   });
   return { text: result.text, calledModel: result.calledModel, usedTokens: result.usedTokens };
 }

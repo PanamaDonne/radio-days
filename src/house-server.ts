@@ -145,7 +145,7 @@ export async function acceptHouseSession(input: {
   speak: (text: string) => Promise<{ pcm: Buffer; sampleRateHz: number }>;
   now?: () => number;
   usedTokens?: number;
-  onLatency?: (latencyMs: number) => void;
+  onLatency?: (latencyMs: number, path: "local" | "bot" | null) => void;
 }): Promise<void> {
   const now = input.now ?? Date.now;
   const lamp = new Lamp();
@@ -200,7 +200,7 @@ export async function acceptHouseSession(input: {
     if (answered.speech !== null) {
       input.send(speechFrame(answered.speech));
       input.send({ type: "done", latencyMs: answered.latencyMs });
-      if (answered.latencyMs !== null) input.onLatency?.(answered.latencyMs);
+      if (answered.latencyMs !== null) input.onLatency?.(answered.latencyMs, answered.path);
       return;
     }
     if (answered.armed) {
@@ -332,6 +332,7 @@ export async function startHouseServer(input: {
   transcribe: (pcm: Buffer) => Promise<string>;
   complete: (command: string, usedTokens: number, signal?: AbortSignal) => Promise<Reply>;
   speak: (text: string) => Promise<{ pcm: Buffer; sampleRateHz: number }>;
+  onLatency?: (latencyMs: number, path: "local" | "bot" | null) => void;
 }): Promise<{ url: string; close: () => Promise<void> }> {
   const urlHost = input.host.includes(":") && !input.host.startsWith("[") ? `[${input.host}]` : input.host;
   const probe = `ws://${urlHost}:${input.port === 0 ? 1 : input.port}`;
@@ -387,6 +388,7 @@ export async function startHouseServer(input: {
       transcribe: input.transcribe,
       complete: input.complete,
       speak: input.speak,
+      onLatency: input.onLatency,
     }).catch(() => {
       if (socket.readyState === HouseSocket.OPEN) socket.send(JSON.stringify({ type: "error", code: "failed" }));
     });

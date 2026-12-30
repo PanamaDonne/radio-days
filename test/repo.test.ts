@@ -118,14 +118,14 @@ test("CI scans for secrets and vulnerable dependencies", () => {
   assert.match(ci, /npm audit/);
 });
 
-test("SPEC.md is the Radio Days v3.0 product spec", () => {
+test("SPEC.md is the Radio Days v3.1 product spec", () => {
   const spec = readText("SPEC.md");
   const title = spec.split("\n", 1)[0] ?? "";
   const preamble = spec.split("\n## ")[0] ?? "";
 
   assert.match(title, /Radio Days/);
-  assert.match(title, /v3\.0/);
-  assert.match(preamble, /v3\.0/);
+  assert.match(title, /v3\.1/);
+  assert.match(preamble, /v3\.1/);
   says(
     preamble,
     "Status: proposed. Direction decided by the user 2026-12-28; this spec becomes accepted when the user merges this PR.",
@@ -143,7 +143,7 @@ test("SPEC.md records local Swedish speech and the Radio Days Grok Bot", () => {
 
   says(voice, "Local Swedish STT on the Mac mini");
   says(voice, "Local Swedish TTS on the Mac mini");
-  says(voice, "Dedicated Radio Days Grok Bot");
+  says(voice, "Radio Days Grok Bot for personal or fresh data");
   says(
     bot,
     "Swedish is the default language for local speech-to-text, local text-to-speech, and the dedicated Radio Days Grok Bot.",
@@ -212,7 +212,7 @@ test("SPEC.md describes a screen-free voice client", () => {
   );
   says(
     voice,
-    "The Mac mini runs local Swedish STT and sends the transcribed question to the dedicated Radio Days Grok Bot webhook, with a `request_id` and a callback URL. The lamp pulses in thinking state.",
+    "The Mac mini runs local Swedish STT and classifies the transcribed question. A simple question is answered on the Mac mini. Any other question is sent to the dedicated Radio Days Grok Bot webhook, with a `request_id` and a callback URL. The lamp pulses in thinking state.",
   );
   says(
     voice,
@@ -266,7 +266,8 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
   says(bot, "It does not send raw audio to the bot.");
   says(privacy, "Audio goes from the radio over the home network to the local home server.");
   says(privacy, "Raw audio is not sent to the Radio Days Grok Bot.");
-  says(privacy, "The transcribed question, the `request_id`, and the callback URL go to the Radio Days Grok Bot webhook.");
+  says(privacy, "A question that needs personal or fresh data sends the transcribed question, the `request_id`, and the callback URL to the Radio Days Grok Bot webhook.");
+  says(privacy, "A simple local question does not send the transcript to the bot.");
   says(privacy, "The spoken text reply returns through Tailscale Funnel.");
   says(privacy, "Tailscale Funnel is the return path for the bot reply.");
   says(privacy, "The callback is a direct HTTPS request to the Mac mini.");
@@ -292,6 +293,20 @@ test("SPEC.md safety limits fail when a locked fact changes", () => {
     "Status: proposed. Direction decided by the user 2026-12-28; this spec becomes accepted when the user merges this PR.",
   );
   says(rollout, "PAN-409 tracks this spec revision.");
+});
+
+test("SPEC.md records fast local answers and bot forwarding when unsure", () => {
+  const spec = readText("SPEC.md");
+  const heading = headingIndex(spec, "Fast local answers");
+  const body = spec.slice(heading);
+
+  says(body, "Time, date, weather, general knowledge, and small talk are answered on the home server.");
+  says(body, "Calendar, email, GitHub, Linear, and similar questions that need personal or fresh data go to the Radio Days Grok Bot.");
+  says(body, "When the check is unsure, the question is forwarded to the bot.");
+  says(body, "A local answer aims to start speaking within 5 seconds of the end of speech on the Mac mini M4 reference.");
+  assert.match(body, /(?<![\d.])5 seconds/);
+  says(body, "Latency is reported for both paths.");
+  says(body, "A mock measurement is not reply latency.");
 });
 
 test("SPEC.md and AGENTS.md keep doc tests on short key facts", () => {
@@ -322,14 +337,14 @@ test("README and AGENTS.md describe Radio Days and point at SPEC.md", () => {
   assert.match(readme, /\[SPEC\.md\]\(SPEC\.md\)/);
   assert.match(readme, /ESP32-S3/);
   assert.match(readme, /local home server/);
-  assert.match(readme, /v3\.0/);
+  assert.match(readme, /v3\.1/);
   assert.match(readme, /Swedish/);
   assert.match(agents, /ESP32-S3/);
   assert.match(agents, /local home server/);
   assert.match(agents, /Swedish/);
   assert.match(agents, /Radio Days/);
   assert.match(agents, /SPEC\.md/);
-  assert.match(agents, /v3\.0/);
+  assert.match(agents, /v3\.1/);
   assert.match(agents, /A doc test for a number or limit must match with a boundary/);
   says(agents, "User-facing speech in v1 is Swedish.");
   says(agents, "If the user speaks English, the reply is in English.");

@@ -1,4 +1,4 @@
-# Radio Days — product spec v3.0
+# Radio Days — product spec v3.1
 
 Status: proposed. Direction decided by the user 2026-12-28; this spec becomes accepted when the user merges this PR. This file is opened as a pull request to replace [`SPEC.md`](https://github.com/PanamaDonne/radio-days/blob/main/SPEC.md) on `main`. Until that PR is merged, the accepted file on `main` remains v2.1. Linear PAN-409 tracks this revision.
 
@@ -9,7 +9,7 @@ This revision turns Radio Days into a pure screen-free voice client. The music t
 **Visibility:** the repo stays public. Secrets, keys, device identifiers and personal data must never appear in the code or the repository. The pairing key is the rule in section 5.
 **Owner:** the user. **PO:** Jörgen.
 **Date of accepted v2.1:** the music taste service on `main`.
-**This revision:** 2026-12-28 (v3.0, screen-free voice client). The radio is the rule in section 4.
+**This revision:** 2026-12-30 (v3.1, fast local answers for simple questions). The radio is the rule in section 4. Routing is the rule in the fast local answers section.
 **Language in the product:** code identifiers in English. User-facing speech in v1 is Swedish. If the user speaks English, the reply is in English.
 
 ---
@@ -18,7 +18,7 @@ This revision turns Radio Days into a pure screen-free voice client. The music t
 
 Radio Days is a pure screen-free voice client inside a vintage BASF CC Recorder 9100 cassette radio, connected to a dedicated, voice-optimized Grok Bot named Radio Days. The user presses the physical listen button, asks anything out loud in Swedish, and hears a short natural spoken answer from the cassette radio speaker.
 
-The radio unit is a thin client (section 4). After the button, the chip streams audio on the local network to the local home server. The home server runs local Swedish speech-to-text, sends the transcribed question to the Radio Days Grok Bot, receives the spoken-text reply, runs local Swedish text-to-speech, and plays that audio through the radio speaker. The cassette-bay lamp shows idle, listening, thinking, and speaking.
+The radio unit is a thin client (section 4). After the button, the chip streams audio on the local network to the local home server. The home server runs local Swedish speech-to-text, answers a simple question locally or sends a personal or fresh-data question to the Radio Days Grok Bot, receives the spoken-text reply, runs local Swedish text-to-speech, and plays that audio through the radio speaker. The cassette-bay lamp shows idle, listening, thinking, and speaking.
 
 **User:** the user, at home, speaking to the radio. The household is one user.
 
@@ -70,7 +70,7 @@ This revision changes that as follows.
 | Hardware | ESP32-S3 thin client, local home server, parts budget in section 4 | Unchanged. The enclosure is the BASF CC Recorder 9100 |
 | How a request starts | Physical listen button | Unchanged. v1 has no wake word |
 | Language | English replies; any spoken language heard | Swedish is the default for local STT, local TTS, and the Radio Days Grok Bot. English fallback if spoken to in English |
-| Answers | Local language model on the home server | Dedicated Radio Days Grok Bot, reached by webhook |
+| Answers | Local language model on the home server | Simple questions on the local home server; personal or fresh data through the Radio Days Grok Bot webhook |
 | Return path | Spoken replies on the local WebSocket | Tailscale Funnel HTTPS callback, verified with a shared secret or signature and correlated by `request_id` |
 | Speech | Local English Piper or Kokoro | Local Swedish STT and local Swedish TTS on the Mac mini |
 | Dropped | — | Music taste brain, Spotify, web radio, podcasts, taste database, local LLM music reasoning, SearXNG music search, music evals, Next.js taste and music web admin |
@@ -102,12 +102,12 @@ The Raspberry Pi is out.
 
 ## 5. Architecture
 
-The radio is a thin client. The local home server owns speech. The Radio Days Grok Bot owns the answer.
+The radio is a thin client. The local home server owns speech. Simple questions are answered on the local home server. The Radio Days Grok Bot owns answers that need personal or fresh data.
 
 | Part | v1 |
 | -- | -- |
 | Speech-to-text | Local Swedish STT on the Mac mini |
-| Answers | Dedicated Radio Days Grok Bot |
+| Answers | Local home server for simple questions; Radio Days Grok Bot for personal or fresh data |
 | Text-to-speech | Local Swedish TTS on the Mac mini |
 | Device link | Local network from the radio to the Mac mini |
 | Return path | Tailscale Funnel HTTPS callback to the Mac mini |
@@ -115,7 +115,7 @@ The radio is a thin client. The local home server owns speech. The Radio Days Gr
 **Voice loop**
 
 1. The user presses the physical listen button on the radio. The ESP32-S3 streams audio to the Mac mini M4 on the local network. The cassette bay lamp enters listening state.
-2. The Mac mini runs local Swedish STT and sends the transcribed question to the dedicated Radio Days Grok Bot webhook, with a `request_id` and a callback URL. The lamp pulses in thinking state.
+2. The Mac mini runs local Swedish STT and classifies the transcribed question. A simple question is answered on the Mac mini. Any other question is sent to the dedicated Radio Days Grok Bot webhook, with a `request_id` and a callback URL. The lamp pulses in thinking state.
 3. The Radio Days Grok Bot returns the spoken text reply to the Mac mini via Tailscale Funnel: a direct HTTPS callback to the Mac mini, verified with a shared secret or signature and correlated by `request_id`.
 4. The Mac mini runs local Swedish TTS and plays the audio through the radio speaker while the lamp shows speaking state. Barge-in or a physical stop interrupts playback cleanly. If the webhook or callback times out or fails, the radio speaks a short honest error message in Swedish.
 
@@ -151,7 +151,7 @@ The repo stays public. No secrets or personal data in code. The pairing key is t
 
 **Speech on the home server.** Local Swedish STT and local Swedish TTS run on the Mac mini. Audio goes from the radio over the home network to the local home server. Raw audio is not sent to the Radio Days Grok Bot.
 
-**What leaves the house.** The transcribed question, the `request_id`, and the callback URL go to the Radio Days Grok Bot webhook. The spoken text reply returns through Tailscale Funnel. Tailscale, one-time model downloads (a one-time fetch of speech model weights), and operating-system updates may leave the house. Nothing else leaves the house.
+**What leaves the house.** A question that needs personal or fresh data sends the transcribed question, the `request_id`, and the callback URL to the Radio Days Grok Bot webhook. The spoken text reply returns through Tailscale Funnel. A simple local question does not send the transcript to the bot. Tailscale, one-time model downloads (a one-time fetch of speech model weights), and operating-system updates may leave the house. Nothing else leaves the house.
 
 **Callback.** Tailscale Funnel is the return path for the bot reply. The callback is a direct HTTPS request to the Mac mini. It is verified with a shared secret or signature. It is correlated by `request_id`. An unverified callback is refused. A callback for an unknown or finished `request_id` is refused.
 
@@ -179,7 +179,7 @@ Latency is measured on the radio plus the local home server, with the radio on t
 
 ## 9. Running cost
 
-Local Swedish STT and local Swedish TTS on the Mac mini have no hosted speech fee. The Radio Days Grok Bot is the dedicated answer path in v1.
+Local Swedish STT and local Swedish TTS on the Mac mini have no hosted speech fee. The local chat model on the home server has no hosted fee. The Radio Days Grok Bot is the answer path for personal or fresh data.
 
 The parts budget is the rule in section 4.
 
@@ -233,6 +233,7 @@ These changes follow the user’s decisions of 2026-12-28.
 | [PAN-406](https://linear.app/panamadonnes/issue/PAN-406/svensk-stt-och-tts-som-standard-i-v1) | Todo | **In v1.** Swedish local STT and TTS, listen button, barge-in |
 | [PAN-407](https://linear.app/panamadonnes/issue/PAN-407/webhook-brygga-till-radio-days-botten-med-tailscale-funnel-returvag) | Todo | **In v1.** Webhook to the Radio Days Grok Bot and Tailscale Funnel return path |
 | [PAN-408](https://linear.app/panamadonnes/issue/PAN-408/end-to-end-rosttest-for-demovideo) | Todo | **In v1.** End-to-end Swedish voice loop on the hardware |
+| [PAN-412](https://linear.app/panamadonnes/issue/PAN-412/snabbare-svar-fran-kassettradion) | In progress | **This revision.** Fast local answers for simple questions |
 | v2.1 music taste issues | Canceled or superseded | **Out of the product.** Taste, Spotify, web radio, podcasts, taste admin, and music evals leave v1 |
 
 ---
@@ -244,3 +245,21 @@ The product decisions in this revision are closed.
 Latency on the radio plus the local home server is a measurement. It does not reopen those decisions. A mock measurement is not reply latency.
 
 The component list for the radio is in HARDWARE.md.
+
+---
+
+## 14. Fast local answers
+
+A spoken question should feel immediate. Simple questions are answered on the local home server. Questions that need personal or fresh data still go to the Radio Days Grok Bot through the existing webhook and Tailscale Funnel callback.
+
+**Local answers.** Time, date, weather, general knowledge, and small talk are answered on the home server. Time and date come from the home server clock. Weather, general knowledge, and small talk use the local OpenAI-compatible model named by `RADIO_DAYS_MODEL`, default `llama3.2`, at `RADIO_DAYS_PROVIDER_BASE_URL`. That address may only point to loopback or the home LAN.
+
+**Bot answers.** Calendar, email, GitHub, Linear, and similar questions that need personal or fresh data go to the Radio Days Grok Bot. The webhook, `request_id`, callback secret, and late-reply rules stay as they are.
+
+**Classification.** The home server classifies the transcribed question with fixed word checks. A question that names calendar, email, GitHub, Linear, or similar personal or fresh data goes to the bot. A question that clearly asks for time, date, weather, general knowledge, or small talk stays local. When the check is unsure, the question is forwarded to the bot.
+
+**Trade-offs.** The local path keeps the transcript in the house, has no hosted model fee, and avoids the webhook round trip. The local model has no live weather feed and no personal accounts, so a weather answer is only as current as that model. The bot path is slower and sends the transcript out of the house, and it is the path that can answer from personal or fresh data. A wrong local guess would be worse than a slower correct bot answer, so unsure questions go to the bot.
+
+**Latency target.** A local answer aims to start speaking within 5 seconds of the end of speech on the Mac mini M4 reference. The bot path is measured separately. Latency is reported for both paths. A mock measurement is not reply latency.
+
+**Spoken replies.** Local replies stay short spoken Swedish, or English if the user asked in English, as plain text. The listen button, barge-in, lamp states, and honest Swedish errors stay as they are.

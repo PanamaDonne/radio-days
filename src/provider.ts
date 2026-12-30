@@ -26,6 +26,7 @@ export type ChatInput = {
   systemPrompt?: string;
   temperature?: number;
   jsonObject?: boolean;
+  signal?: AbortSignal;
 };
 
 async function defaultLookup(hostname: string): Promise<readonly string[]> {
@@ -116,7 +117,10 @@ export async function completeChat(input: ChatInput): Promise<ChatResult> {
         ...(input.jsonObject === true ? { response_format: { type: "json_object" } } : {}),
       }),
       redirect: "manual",
-      signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
+      signal:
+        input.signal === undefined
+          ? AbortSignal.timeout(CHAT_TIMEOUT_MS)
+          : AbortSignal.any([AbortSignal.timeout(CHAT_TIMEOUT_MS), input.signal]),
     });
   } catch (error) {
     throw scrubError(error, secrets, EN.failed);

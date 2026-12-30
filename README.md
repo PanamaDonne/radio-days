@@ -1,6 +1,6 @@
 # Radio Days
 
-Radio Days is a pure screen-free voice client. The radio unit is an ESP32-S3 with a speaker, a microphone, and buttons. The enclosure is a BASF CC Recorder 9100, 150×265×65 mm. Parts and the cassette-bay lamp are in [HARDWARE.md](HARDWARE.md). It talks to a local home server. The spec is [SPEC.md](SPEC.md) (v3.0). The product language in v1 is Swedish. If the user speaks English, the reply is in English. The transcribed question goes to the Radio Days Grok Bot webhook. The spoken reply returns through Tailscale Funnel.
+Radio Days is a pure screen-free voice client. The radio unit is an ESP32-S3 with a speaker, a microphone, and buttons. The enclosure is a BASF CC Recorder 9100, 150×265×65 mm. Parts and the cassette-bay lamp are in [HARDWARE.md](HARDWARE.md). It talks to a local home server. The spec is [SPEC.md](SPEC.md) (v3.1). The product language in v1 is Swedish. If the user speaks English, the reply is in English. A simple question is answered on the local home server. A question that needs personal or fresh data goes to the Radio Days Grok Bot webhook. The spoken reply returns through Tailscale Funnel.
 
 ## Demo video
 
@@ -8,7 +8,7 @@ The user builds the radio first, then films a short demo. The demo shows the but
 
 ## Run on the Mac mini
 
-The code follows spec v3.0 for the remaining voice client. The radio unit is an ESP32-S3 thin client, and the house backend is a local home server (reference: Mac mini M4). Speech stays on that server.
+The code follows spec v3.1 for the remaining voice client. The radio unit is an ESP32-S3 thin client, and the house backend is a local home server (reference: Mac mini M4). Speech stays on that server.
 
 The ESP32-S3 is not required to try a conversation. On the Mac, the speaker stands in for the device and uses the same WebSocket the chip will use later. A Mac mini has no built-in microphone, so the selected input has to be a USB microphone.
 
@@ -46,7 +46,7 @@ npm run radio
 
 Downloaded models are checked against their sha256 before use. rhasspy/piper-voices (`sv_SE-nst-medium`) is MIT, piper-tts 1.8.0 is GPL-3.0-or-later, and faster-whisper 1.2.1 and Systran/faster-whisper-small are MIT. The nst model card names the NST dataset as CC0.
 
-After the button the radio waits at most ten seconds and sends at most one utterance to the model. After those ten seconds, or after a failed turn, the button is required again. A transcript with no letter is not sent. Silence is not sent to speech recognition. An utterance ends after about 800 ms of quiet, once the request has lasted about one second, and at the latest after fifteen seconds, with an rms threshold of 500. The token cap applies to the open conversation and resets when the radio returns to idle. After a reply has been spoken, the milliseconds are written alone on standard error. If the house server is not reachable, the radio writes `Hemservern går inte att nå.`
+After the button the radio waits at most ten seconds and sends at most one utterance to the model. After those ten seconds, or after a failed turn, the button is required again. A transcript with no letter is not sent. Silence is not sent to speech recognition. An utterance ends after about 800 ms of quiet, once the request has lasted about one second, and at the latest after fifteen seconds, with an rms threshold of 500. The token cap applies to the open conversation and resets when the radio returns to idle. After a reply has been spoken, the milliseconds are written alone on standard error. The house server also writes the answer path and those milliseconds, as `local` or `bot`, without the transcript. If the house server is not reachable, the radio writes `Hemservern går inte att nå.`
 
 `sh scripts/precheck-container.sh` measures inside a limit of 4 CPUs and 2 GB. The script does not change the parent cgroup controls. A limit of its own is used only when cpu and memory are already enabled there. The measurement reads the recorded utterance `test/fixtures/utterance-16k-s16le.pcm`, runs speech recognition and the voice locally with no network, and does not call the chat model. `latencyMs` is the time from the end of speech until the reply audio exists (`latencyKind` is `model`). It is a rough pre-check. It is not the latency measurement. That is made against the local home server, with the radio on the home network. If the limit cannot be set, that is written on standard error.
 

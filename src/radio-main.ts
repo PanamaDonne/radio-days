@@ -16,6 +16,7 @@ import { benchPress, Lamp } from "./lamp.ts";
 import { currentHouseLevel, scalePcm } from "./loudness.ts";
 import { startCallbackServer } from "./callback-server.ts";
 import { botCompleter } from "./bot-reply.ts";
+import { routeCompleter } from "./route.ts";
 import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseServer } from "./house-server.ts";
 import { EN } from "./messages.ts";
 import { PendingReplies } from "./pending-replies.ts";
@@ -233,10 +234,17 @@ async function runServer(): Promise<void> {
       port,
       pairingKey: process.env.RADIO_DAYS_PAIRING_KEY ?? "",
       transcribe: (pcm) => voice.transcribe(pcm),
-      complete: botCompleter({ env: process.env, pending, tokenCap: config.tokenCap }),
+      complete: routeCompleter({
+        config,
+        env: process.env,
+        bot: botCompleter({ env: process.env, pending, tokenCap: config.tokenCap }),
+      }),
       speak: async (text) => {
         const spoken = await voice.speak(text);
         return { pcm: scalePcm(spoken.pcm, currentHouseLevel()), sampleRateHz: spoken.sampleRateHz };
+      },
+      onLatency: (latencyMs, path) => {
+        process.stderr.write(`${path ?? "unknown"} ${latencyMs}\n`);
       },
     });
     process.stderr.write(`${houseListeningLine(house.url)}\n`);
