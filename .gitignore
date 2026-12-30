@@ -9,3 +9,6 @@ models/
 .venv/
 __pycache__/
 *.pyc
+firmware/.pio/
+firmware/sdkconfig
+firmware/sdkconfig.old
