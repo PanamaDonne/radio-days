@@ -6,6 +6,7 @@ import { speechHop } from "../src/privacy-gate.ts";
 import {
   KOKORO_ENGLISH_VOICE,
   KOKORO_SAMPLE_RATE_HZ,
+  PIPER_ENGLISH_VOICE,
   PIPER_SWEDISH_VOICE,
   resolveSpeech,
   speakKokoro,
@@ -16,15 +17,23 @@ import { openHouseVoice } from "../src/voice-client.ts";
 const SECRET = "tts-secret-value";
 const SPOKEN = "MARKER-SPOKEN-LINE";
 
-test("the default speech provider is Piper with the Swedish voice", () => {
+test("the default speech provider is Piper with the English voice", () => {
   const resolved = resolveSpeech({});
   assert.equal(resolved.ok, true);
   if (!resolved.ok) return;
   assert.equal(resolved.selection.engine, "piper");
-  assert.equal(resolved.selection.voice, PIPER_SWEDISH_VOICE);
+  assert.equal(resolved.selection.voice, PIPER_ENGLISH_VOICE);
+  assert.equal(PIPER_ENGLISH_VOICE, "en_US-lessac-medium");
   assert.equal(PIPER_SWEDISH_VOICE, "sv_SE-nst-medium");
   assert.deepEqual(resolved.selection.hop, { kind: "local-worker" });
   assert.deepEqual(speechHop(), { kind: "local-worker" });
+});
+
+test("the Swedish Piper voice stays available as the fallback", () => {
+  const resolved = resolveSpeech({ RADIO_DAYS_TTS_VOICE: PIPER_SWEDISH_VOICE });
+  assert.equal(resolved.ok, true);
+  if (!resolved.ok) return;
+  assert.equal(resolved.selection.voice, PIPER_SWEDISH_VOICE);
 });
 
 test("Kokoro is the other local voice", () => {
@@ -73,12 +82,12 @@ test("a public speech address is refused for Piper and for Kokoro", () => {
   }
 });
 
-test("Kokoro without a local address is not selected, and a non-Swedish Piper voice is refused", () => {
+test("Kokoro without a local address is not selected, and an unknown Piper voice is refused", () => {
   const missing = resolveSpeech({ RADIO_DAYS_TTS: "kokoro" });
   assert.equal(missing.ok, false);
   if (!missing.ok) assert.equal(missing.text, EN.speechMissing);
 
-  for (const voice of ["jf_alpha", "ef_dora", "en_US-amy-medium", "en_GB-alan-medium", "../sv_SE-nst-medium"]) {
+  for (const voice of ["jf_alpha", "ef_dora", "en_US-amy-medium", "en_GB-alan-medium", "../en_US-lessac-medium"]) {
     const resolved = resolveSpeech({
       RADIO_DAYS_TTS: voice.startsWith("en_") || voice.startsWith(".") ? "piper" : "kokoro",
       RADIO_DAYS_TTS_VOICE: voice,
@@ -112,7 +121,7 @@ test("the house server speaks with Piper and does not call out", async () => {
   const audio = await opened.voice.speak("Hej från Piper");
   assert.equal(fetched, false);
   assert.equal(overlay.RADIO_DAYS_TTS, "piper");
-  assert.equal(overlay.RADIO_DAYS_TTS_VOICE, PIPER_SWEDISH_VOICE);
+  assert.equal(overlay.RADIO_DAYS_TTS_VOICE, PIPER_ENGLISH_VOICE);
   assert.equal(overlay.RADIO_DAYS_TTS_BASE_URL, undefined);
   assert.equal(worker.written.some((line) => line.includes('"op":"speak"')), true);
   assert.equal(audio.sampleRateHz, 22_050);

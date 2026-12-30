@@ -100,8 +100,8 @@ test("a local call sends the utterance and a bearer token only to that server", 
   assert.equal(authorization, `Bearer ${KEY}`);
   assert.equal(redirect, "manual");
   assert.match(body, /what time is it/);
-  assert.match(body, /Answer briefly in Swedish/);
-  assert.match(body, /If the user writes in English, answer in English/);
+  assert.match(body, /Answer briefly in English/);
+  assert.match(body, /If the user writes in Swedish, answer in Swedish/);
   assert.equal(body.includes("tools"), false);
   assert.equal(body.includes("habit"), false);
   assert.equal(body.includes("audio"), false);

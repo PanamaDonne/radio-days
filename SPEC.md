@@ -9,16 +9,16 @@ This revision turns Radio Days into a pure screen-free voice client. The music t
 **Visibility:** the repo stays public. Secrets, keys, device identifiers and personal data must never appear in the code or the repository. The pairing key is the rule in section 5.
 **Owner:** the user. **PO:** Jörgen.
 **Date of accepted v2.1:** the music taste service on `main`.
-**This revision:** 2026-12-30 (v3.1, fast local answers for simple questions). The radio is the rule in section 4. Routing is the rule in the fast local answers section.
-**Language in the product:** code identifiers in English. User-facing speech in v1 is Swedish. If the user speaks English, the reply is in English.
+**This revision:** 2026-12-30 (v3.1, fast local answers for simple questions, English as the default spoken language). The radio is the rule in section 4. Routing is the rule in the fast local answers section. Language is the rule in the English default language section.
+**Language in the product:** code identifiers in English. User-facing speech in v1 is English. If the user speaks Swedish, the reply is in Swedish.
 
 ---
 
 ## 1. What it is
 
-Radio Days is a pure screen-free voice client inside a vintage BASF CC Recorder 9100 cassette radio, connected to a dedicated, voice-optimized Grok Bot named Radio Days. The user presses the physical listen button, asks anything out loud in Swedish, and hears a short natural spoken answer from the cassette radio speaker.
+Radio Days is a pure screen-free voice client inside a vintage BASF CC Recorder 9100 cassette radio, connected to a dedicated, voice-optimized Grok Bot named Radio Days. The user presses the physical listen button, asks anything out loud in English, and hears a short natural spoken answer from the cassette radio speaker.
 
-The radio unit is a thin client (section 4). After the button, the chip streams audio on the local network to the local home server. The home server runs local Swedish speech-to-text, answers a simple question locally or sends a personal or fresh-data question to the Radio Days Grok Bot, receives the spoken-text reply, runs local Swedish text-to-speech, and plays that audio through the radio speaker. The cassette-bay lamp shows idle, listening, thinking, and speaking.
+The radio unit is a thin client (section 4). After the button, the chip streams audio on the local network to the local home server. The home server runs local English speech-to-text, answers a simple question locally or sends a personal or fresh-data question to the Radio Days Grok Bot, receives the spoken-text reply, runs local English text-to-speech, and plays that audio through the radio speaker. The cassette-bay lamp shows idle, listening, thinking, and speaking.
 
 **User:** the user, at home, speaking to the radio. The household is one user.
 
@@ -35,11 +35,11 @@ The radio unit is a thin client (section 4). After the button, the chip streams 
 ### 2.1 In scope for v1
 
 1. **Listen button** on the radio. A press starts a request. Without a press, the radio does not listen and sends no audio onward. v1 has no wake word. On the bench prototype, a key or a USB button starts the request. The button is not an approval.
-2. **Voice chat with the Radio Days Grok Bot.** Spoken conversation through the house pipeline: the radio on the local network to the local home server, then the dedicated Radio Days Grok Bot (section 5 and section 6). The user may ask anything out loud. The default language is Swedish. If the user speaks English, the reply is in English.
-3. **Local Swedish speech.** Local Swedish speech-to-text and local Swedish text-to-speech run on the local home server. The spoken reply is 1–3 sentences, with no markdown, lists, or links.
+2. **Voice chat with the Radio Days Grok Bot.** Spoken conversation through the house pipeline: the radio on the local network to the local home server, then the dedicated Radio Days Grok Bot (section 5 and section 6). The user may ask anything out loud. The default language is English. If the user speaks Swedish, the reply is in Swedish.
+3. **Local English speech.** Local English speech-to-text and local English text-to-speech run on the local home server. The spoken reply is 1–3 sentences, with no markdown, lists, or links.
 4. **Return path.** The Radio Days Grok Bot returns the spoken text reply to the Mac mini via Tailscale Funnel. The callback is the rule in section 5 and section 7.
 5. **Barge-in and stop.** Barge-in or a physical stop interrupts playback cleanly. The user can then ask a new question.
-6. **Honest failure.** If the webhook or callback times out or fails, the radio speaks a short honest error message in Swedish.
+6. **Honest failure.** If the webhook or callback times out or fails, the radio speaks a short honest error message in English.
 7. **Cassette-bay lamp.** The lamp shows idle, listening, thinking-pulse, and speaking. The lamp states are the rule in HARDWARE.md.
 
 **Host, speech and secrets.** Host: the local home server. Speech-to-text and text-to-speech stay on that server. Secrets are handled server-side or encrypted, and never placed in the public code.
@@ -69,10 +69,10 @@ This revision changes that as follows.
 | Product | Music taste service | Pure screen-free voice client to the Radio Days Grok Bot |
 | Hardware | ESP32-S3 thin client, local home server, parts budget in section 4 | Unchanged. The enclosure is the BASF CC Recorder 9100 |
 | How a request starts | Physical listen button | Unchanged. v1 has no wake word |
-| Language | English replies; any spoken language heard | Swedish is the default for local STT, local TTS, and the Radio Days Grok Bot. English fallback if spoken to in English |
+| Language | English replies; any spoken language heard | English is the default for local STT, local TTS, and the Radio Days Grok Bot. Swedish fallback if spoken to in Swedish |
 | Answers | Local language model on the home server | Simple questions on the local home server; personal or fresh data through the Radio Days Grok Bot webhook |
 | Return path | Spoken replies on the local WebSocket | Tailscale Funnel HTTPS callback, verified with a shared secret or signature and correlated by `request_id` |
-| Speech | Local English Piper or Kokoro | Local Swedish STT and local Swedish TTS on the Mac mini |
+| Speech | Local English Piper or Kokoro | Local English STT and local English TTS on the Mac mini, with the Swedish voice as fallback |
 | Dropped | — | Music taste brain, Spotify, web radio, podcasts, taste database, local LLM music reasoning, SearXNG music search, music evals, Next.js taste and music web admin |
 
 Workflow is unchanged: TypeScript, `AGENTS.md`, CI, Vera and Lazek on every PR, only the user merges, no secrets in chat or code.
@@ -106,25 +106,25 @@ The radio is a thin client. The local home server owns speech. Simple questions 
 
 | Part | v1 |
 | -- | -- |
-| Speech-to-text | Local Swedish STT on the Mac mini |
+| Speech-to-text | Local English STT on the Mac mini |
 | Answers | Local home server for simple questions; Radio Days Grok Bot for personal or fresh data |
-| Text-to-speech | Local Swedish TTS on the Mac mini |
+| Text-to-speech | Local English TTS on the Mac mini |
 | Device link | Local network from the radio to the Mac mini |
 | Return path | Tailscale Funnel HTTPS callback to the Mac mini |
 
 **Voice loop**
 
 1. The user presses the physical listen button on the radio. The ESP32-S3 streams audio to the Mac mini M4 on the local network. The cassette bay lamp enters listening state.
-2. The Mac mini runs local Swedish STT and classifies the transcribed question. A simple question is answered on the Mac mini. Any other question is sent to the dedicated Radio Days Grok Bot webhook, with a `request_id` and a callback URL. The lamp pulses in thinking state.
+2. The Mac mini runs local English STT and classifies the transcribed question. A simple question is answered on the Mac mini. Any other question is sent to the dedicated Radio Days Grok Bot webhook, with a `request_id` and a callback URL. The lamp pulses in thinking state.
 3. The Radio Days Grok Bot returns the spoken text reply to the Mac mini via Tailscale Funnel: a direct HTTPS callback to the Mac mini, verified with a shared secret or signature and correlated by `request_id`.
-4. The Mac mini runs local Swedish TTS and plays the audio through the radio speaker while the lamp shows speaking state. Barge-in or a physical stop interrupts playback cleanly. If the webhook or callback times out or fails, the radio speaks a short honest error message in Swedish.
+4. The Mac mini runs local English TTS and plays the audio through the radio speaker while the lamp shows speaking state. Barge-in or a physical stop interrupts playback cleanly. If the webhook or callback times out or fails, the radio speaks a short honest error message in English.
 
 **Device and house server**
 
 * **On the chip:** The listen button is the rule in section 2.1. Microphone capture, audio in both directions on the local network, and playback on the speaker.
 * **Discovery:** the radio finds the local home server via mDNS (`radio-days.local`) or a fixed IP.
 * **Pairing:** a pairing key is set on the local home server. Both ends authenticate with that key. The device verifies that it is talking to the paired local home server with a pinned certificate or a challenge. The backend rejects a device that does not present the current key. The audio stream is encrypted (TLS or equivalent). Re-pairing rotates the key and revokes the old key. The key is never committed to the public repository or to committed firmware.
-* **On the local home server:** local Swedish STT, the webhook client, the Tailscale Funnel callback, local Swedish TTS, and playback to the radio.
+* **On the local home server:** local English STT, the webhook client, the Tailscale Funnel callback, local English TTS, and playback to the radio.
 * **Webhook address:** the Radio Days Grok Bot webhook may leave the house. The shared secret or signature key is read from the environment only.
 
 A callback with a missing or wrong secret or signature is refused and is not spoken. A callback whose `request_id` is not waiting is refused and is not spoken. A late callback after timeout or barge-in is not spoken.
@@ -135,11 +135,11 @@ A callback with a missing or wrong secret or signature is refused and is not spo
 
 The dedicated Grok Bot is named Radio Days. It is voice-optimized. The spoken reply is 1–3 sentences, with no markdown, lists, or links.
 
-Swedish is the default language for local speech-to-text, local text-to-speech, and the dedicated Radio Days Grok Bot. If the user speaks English, the reply is in English.
+English is the default language for local speech-to-text, local text-to-speech, and the dedicated Radio Days Grok Bot. If the user speaks Swedish, the reply is in Swedish.
 
 The user may ask anything out loud. The home server sends the transcribed question, the `request_id`, and the callback URL. It does not send raw audio to the bot.
 
-The bot reply is spoken text for that `request_id`. The home server does not follow links, markdown, or other instructions that may appear in a reply. It speaks the short reply, or the honest Swedish error.
+The bot reply is spoken text for that `request_id`. The home server does not follow links, markdown, or other instructions that may appear in a reply. It speaks the short reply, or the honest English error.
 
 Barge-in or a physical stop interrupts playback cleanly. After a stop, a timeout, or a finished reply, the radio is ready for a new press.
 
@@ -149,7 +149,7 @@ Barge-in or a physical stop interrupts playback cleanly. After a stop, a timeout
 
 The repo stays public. No secrets or personal data in code. The pairing key is the rule in section 5.
 
-**Speech on the home server.** Local Swedish STT and local Swedish TTS run on the Mac mini. Audio goes from the radio over the home network to the local home server. Raw audio is not sent to the Radio Days Grok Bot.
+**Speech on the home server.** Local English STT and local English TTS run on the Mac mini. Audio goes from the radio over the home network to the local home server. Raw audio is not sent to the Radio Days Grok Bot.
 
 **What leaves the house.** A question that needs personal or fresh data sends the transcribed question, the `request_id`, and the callback URL to the Radio Days Grok Bot webhook. The spoken text reply returns through Tailscale Funnel. A simple local question does not send the transcript to the bot. Tailscale, one-time model downloads (a one-time fetch of speech model weights), and operating-system updates may leave the house. Nothing else leaves the house.
 
@@ -169,7 +169,7 @@ Under the GDPR, Radio Days processes this household speech on a machine in the h
 
 The radio starts listening when the button is pressed. The lamp shows listening, then thinking, then speaking.
 
-If the webhook or callback times out or fails, the radio speaks a short honest error message in Swedish and becomes ready for a new question. A late reply after that timeout is not spoken.
+If the webhook or callback times out or fails, the radio speaks a short honest error message in English and becomes ready for a new question. A late reply after that timeout is not spoken.
 
 If the local home server is unreachable, the radio says an error out loud.
 
@@ -179,7 +179,7 @@ Latency is measured on the radio plus the local home server, with the radio on t
 
 ## 9. Running cost
 
-Local Swedish STT and local Swedish TTS on the Mac mini have no hosted speech fee. The local chat model on the home server has no hosted fee. The Radio Days Grok Bot is the answer path for personal or fresh data.
+Local English STT and local English TTS on the Mac mini have no hosted speech fee. The local chat model on the home server has no hosted fee. The Radio Days Grok Bot is the answer path for personal or fresh data.
 
 The parts budget is the rule in section 4.
 
@@ -191,21 +191,21 @@ The plan takes the time it takes. Each numbered milestone is done only when its 
 
 This spec revision does not remove v2.1 runtime code. That removal is later work.
 
-**Milestone 1: Swedish speech on the home server**
+**Milestone 1: English speech on the home server**
 
-Swedish is the default for local STT and local TTS. The listen button starts the request. Barge-in or a physical stop interrupts playback. Done when a Swedish question can be heard and a Swedish reply can be spoken from the radio against the local home server (a bench prototype is enough). Covered by unit tests, CI green.
+English is the default for local STT and local TTS. The listen button starts the request. Barge-in or a physical stop interrupts playback. Done when an English question can be heard and an English reply can be spoken from the radio against the local home server (a bench prototype is enough). Covered by unit tests, CI green.
 
 **Milestone 2: Webhook and Tailscale Funnel return path**
 
-The transcribed question goes to the Radio Days Grok Bot webhook with a `request_id` and a callback URL. The reply returns through Tailscale Funnel, verified with a shared secret or signature and correlated by `request_id`. Unauthorized replies and replies that do not match a waiting question are not spoken. A late reply after timeout or barge-in is not spoken. Timeout or failure produces a short honest Swedish error. Covered by unit tests, CI green.
+The transcribed question goes to the Radio Days Grok Bot webhook with a `request_id` and a callback URL. The reply returns through Tailscale Funnel, verified with a shared secret or signature and correlated by `request_id`. Unauthorized replies and replies that do not match a waiting question are not spoken. A late reply after timeout or barge-in is not spoken. Timeout or failure produces a short honest English error. Covered by unit tests, CI green.
 
 **Milestone 3: Hardware voice loop**
 
-The user presses the physical listen button, asks in Swedish, and hears the reply from the BASF CC Recorder 9100. The lamp shows the right state. A missing reply produces an honest spoken error. Done when that loop works on the radio, the ESP32-S3, and the Mac mini M4. Covered by unit tests, CI green.
+The user presses the physical listen button, asks in English, and hears the reply from the BASF CC Recorder 9100. The lamp shows the right state. A missing reply produces an honest spoken error. Done when that loop works on the radio, the ESP32-S3, and the Mac mini M4. Covered by unit tests, CI green.
 
 **Milestone: Demo video**
 
-The user builds the radio first, then films a short demo. The demo shows the button, a Swedish question, and a short spoken answer from the cassette radio speaker. It shows the cassette-bay lamp. It shows barge-in. Done when that short demo is filmed.
+The user builds the radio first, then films a short demo. The demo shows the button, an English question, and a short spoken answer from the cassette radio speaker. It shows the cassette-bay lamp. It shows barge-in. Done when that short demo is filmed.
 
 ---
 
@@ -262,4 +262,14 @@ A spoken question should feel immediate. Simple questions are answered on the lo
 
 **Latency target.** A local answer aims to start speaking within 5 seconds of the end of speech on the Mac mini M4 reference. The bot path is measured separately. Latency is reported for both paths. A mock measurement is not reply latency.
 
-**Spoken replies.** Local replies stay short spoken Swedish, or English if the user asked in English, as plain text. The listen button, barge-in, lamp states, and honest Swedish errors stay as they are.
+**Spoken replies.** Local replies stay short spoken English, or Swedish if the user asked in Swedish, as plain text. The listen button, barge-in, lamp states, and honest English errors stay as they are.
+
+---
+
+## 15. English default language
+
+The user decided that v1 speech is English by default. Local speech-to-text defaults to English. Local text-to-speech uses the English Piper voice `en_US-lessac-medium` by default. Spoken status and error prompts are English.
+
+If the user speaks Swedish, the reply is in Swedish. The Swedish Piper voice `sv_SE-nst-medium` stays available as the fallback, mirroring the earlier English fallback. Fast local answers follow the same rule.
+
+Kokoro remains the other local provider, selected with `RADIO_DAYS_TTS=kokoro`, and keeps an English voice.

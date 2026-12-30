@@ -8,10 +8,11 @@ import sys
 from pathlib import Path
 
 WHISPER_MODEL = "Systran/faster-whisper-small"
-DEFAULT_VOICE = "sv_SE-nst-medium"
-DEFAULT_LANGUAGE = "sv"
-ENGLISH_LANGUAGE = "en"
-ENGLISH_MIN_PROBABILITY = 0.5
+DEFAULT_VOICE = "en_US-lessac-medium"
+SWEDISH_VOICE = "sv_SE-nst-medium"
+DEFAULT_LANGUAGE = "en"
+SWEDISH_LANGUAGE = "sv"
+SWEDISH_MIN_PROBABILITY = 0.5
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / "models"
 
@@ -33,9 +34,8 @@ def speech_engine():
     return engine
 
 
-def piper_voice_file():
-    voice_id = os.environ.get("RADIO_DAYS_TTS_VOICE", "").strip() or DEFAULT_VOICE
-    if voice_id != DEFAULT_VOICE:
+def piper_voice_file(voice_id):
+    if voice_id not in (DEFAULT_VOICE, SWEDISH_VOICE):
         fail("missing-piper-voice")
     path = (MODEL_DIR / f"{voice_id}.onnx").resolve()
     if path.parent != MODEL_DIR.resolve() or not path.is_file():
@@ -44,8 +44,8 @@ def piper_voice_file():
 
 
 def choose_listen_language(detected, probability):
-    if detected == ENGLISH_LANGUAGE and isinstance(probability, (int, float)) and probability >= ENGLISH_MIN_PROBABILITY:
-        return ENGLISH_LANGUAGE
+    if detected == SWEDISH_LANGUAGE and isinstance(probability, (int, float)) and probability >= SWEDISH_MIN_PROBABILITY:
+        return SWEDISH_LANGUAGE
     return DEFAULT_LANGUAGE
 
 
@@ -55,13 +55,19 @@ def load_models(engine):
         from faster_whisper import WhisperModel
     except ImportError:
         fail("missing-python-packages")
-    voice = None
+    voices = None
     if engine == "piper":
         try:
             from piper import PiperVoice
         except ImportError:
             fail("missing-python-packages")
-        voice = PiperVoice.load(str(piper_voice_file()))
+        requested = os.environ.get("RADIO_DAYS_TTS_VOICE", "").strip() or DEFAULT_VOICE
+        if requested not in (DEFAULT_VOICE, SWEDISH_VOICE):
+            fail("missing-piper-voice")
+        voices = {
+            DEFAULT_LANGUAGE: PiperVoice.load(str(piper_voice_file(DEFAULT_VOICE))),
+            SWEDISH_LANGUAGE: PiperVoice.load(str(piper_voice_file(SWEDISH_VOICE))),
+        }
     elif engine != "kokoro":
         fail("speech-remote")
     offline = os.environ.get("HF_HUB_OFFLINE") == "1"
@@ -72,7 +78,7 @@ def load_models(engine):
         download_root=str(MODEL_DIR / "whisper"),
         local_files_only=offline,
     )
-    return np, whisper, voice
+    return np, whisper, voices
 
 
 def transcribe(np, whisper, pcm):
@@ -85,7 +91,7 @@ def transcribe(np, whisper, pcm):
         language = DEFAULT_LANGUAGE
     # The whole clip is transcribed. A voice-activity filter drops the gaps inside a request.
     segments, _info = whisper.transcribe(audio, vad_filter=False, language=language)
-    return "".join(segment.text for segment in segments).strip()
+    return "".join(segment.text for segment in segments).strip(), language
 
 
 def speak(voice, text):
@@ -98,7 +104,7 @@ def speak(voice, text):
 
 def main():
     engine = speech_engine()
-    np, whisper, voice = load_models(engine)
+    np, whisper, voices = load_models(engine)
     voice_name = DEFAULT_VOICE if engine == "piper" else os.environ.get("RADIO_DAYS_TTS_VOICE", "").strip()
     emit({"op": "ready", "whisper": WHISPER_MODEL, "voice": voice_name, "engine": engine})
     for line in sys.stdin:
@@ -114,12 +120,15 @@ def main():
             break
         if op == "transcribe":
             pcm = base64.b64decode(request.get("pcmBase64", ""))
-            emit({"op": "transcript", "text": transcribe(np, whisper, pcm)})
+            text, language = transcribe(np, whisper, pcm)
+            emit({"op": "transcript", "text": text, "language": language})
             continue
         if op == "speak":
-            if voice is None:
+            if voices is None:
                 emit({"op": "error", "code": "speech-remote"})
                 continue
+            language = request.get("language")
+            voice = voices[SWEDISH_LANGUAGE] if language == SWEDISH_LANGUAGE else voices[DEFAULT_LANGUAGE]
             encoded, rate = speak(voice, str(request.get("text", "")))
             emit({"op": "audio", "pcmBase64": encoded, "sampleRateHz": rate})
             continue

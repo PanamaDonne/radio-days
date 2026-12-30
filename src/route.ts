@@ -25,11 +25,9 @@ export function classifyQuestion(text: string): AnswerPath {
 
 export function questionLanguage(text: string): "sv" | "en" {
   const lower = text.toLowerCase();
-  const english =
-    /\b(what|who|when|where|why|how|the|is|are|hello|hi|thanks|weather|time|today)\b/.test(lower) &&
-    !/[åäö]/.test(lower) &&
-    !/\b(vad|vem|hur|klockan|väder|vädret|hej|tack|datum)\b/.test(lower);
-  return english ? "en" : "sv";
+  const swedish =
+    /[åäö]/.test(lower) || /\b(vad|vem|hur|klockan|väder|vädret|hej|tack|datum|vilken|vilket)\b/.test(lower);
+  return swedish ? "sv" : "en";
 }
 
 export function clockReply(text: string, now: Date, language: "sv" | "en"): string | null {

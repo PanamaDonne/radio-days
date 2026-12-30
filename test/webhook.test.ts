@@ -88,7 +88,7 @@ test("a transcribed question is posted with a request id and callback url", asyn
   });
 });
 
-test("webhook failure kinds speak a short Swedish error", async () => {
+test("webhook failure kinds speak a short English error", async () => {
   const cases: { name: string; fetchImpl: () => Promise<Response> }[] = [
     {
       name: "timeout",

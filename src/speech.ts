@@ -12,6 +12,7 @@ import { EN } from "./messages.ts";
 import type { SpeechHop } from "./privacy-gate.ts";
 import { scrubError } from "./secrets.ts";
 
+export const PIPER_ENGLISH_VOICE = "en_US-lessac-medium";
 export const PIPER_SWEDISH_VOICE = "sv_SE-nst-medium";
 export const KOKORO_ENGLISH_VOICE = "af_heart";
 export const KOKORO_SAMPLE_RATE_HZ = 24_000;
@@ -144,7 +145,7 @@ function namedEngine(value: string): SpeechEngine | null {
 function defaultVoice(engine: SpeechEngine): string {
   switch (engine) {
     case "piper":
-      return PIPER_SWEDISH_VOICE;
+      return PIPER_ENGLISH_VOICE;
     case "kokoro":
       return KOKORO_ENGLISH_VOICE;
     default: {
@@ -157,7 +158,7 @@ function defaultVoice(engine: SpeechEngine): string {
 function voiceAllowed(engine: SpeechEngine, voice: string): boolean {
   switch (engine) {
     case "piper":
-      return voice === PIPER_SWEDISH_VOICE;
+      return voice === PIPER_ENGLISH_VOICE || voice === PIPER_SWEDISH_VOICE;
     case "kokoro":
       return KOKORO_VOICE.test(voice);
     default: {

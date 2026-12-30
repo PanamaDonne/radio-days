@@ -241,7 +241,7 @@ test("a markdown reply is spoken as plain text", async () => {
   assert.equal(answered.reply, "Klockan är tre.");
 });
 
-test("speech recognition defaults to Swedish and uses English only when that language is clear", () => {
+test("speech recognition defaults to English and uses Swedish only when that language is clear", () => {
   const chosen = spawnSync(
     "python3",
     [
@@ -258,5 +258,5 @@ test("speech recognition defaults to Swedish and uses English only when that lan
     { encoding: "utf8" },
   );
   assert.equal(chosen.status, 0, chosen.stderr);
-  assert.deepEqual(chosen.stdout.trim().split("\n"), ["sv", "en", "sv", "sv", "sv", "sv"]);
+  assert.deepEqual(chosen.stdout.trim().split("\n"), ["sv", "en", "en", "en", "en", "en"]);
 });
