@@ -24,6 +24,7 @@ The model server base URL may only point to loopback or the home LAN. An https c
 When stopping a capture child or exiting raw mode (close, throw, SIGINT, SIGTERM), always kill the child, restore raw mode before signalling, and count intentional stops as a pause so a quick reopen does not treat the device as missing.
 
 A test must fail for the defect it exists for. A test of a safety rule must fail when that rule is broken. A test of a fallback or failure guard covers each failure kind (timeout, 5xx, 4xx), not only one status. A green run on a nearby case does not count. An eval or test never uses the production function it grades to decide the right answer; the expected value comes from the case or fixture, and the trace records which input produced the result. A measurement that uses mocks is not reply latency.
+When a PR changes test data or fixtures, Lazek compares the number of tests and lines before and after.
 
 Give every spawned child an explicit env without secrets.
 
@@ -41,12 +42,15 @@ When you add TypeScript outside `src/` and `test/`, add that path to `include` i
 
 When writing files to a target directory, do not follow existing symlinks and verify that every resolved path stays inside the directory. Replace symlinks instead of following them, and use path separator in prefix checks to avoid false positives.
 
+Once a month, Vera and Lazek review the rules they have logged in AGENTS.md and remove the ones that no longer apply.
+
 ## Simplicity
 
 Build only what the issue's "Klart när" and SPEC.md ask for. Keep the diff as small as the issue allows.
 A helper, wrapper, interface, config option or module needs a second caller in this PR, unless SPEC.md names that interface.
 Code for later versions or possible future needs stays out. If the issue seems to need it, ask in the issue.
 Leave out "nearby cleanups" and refactors the issue did not ask for; list them in the PR body instead.
+Never remove code, tests, test data, CI steps, or checks unless the task requires it. List anything you chose not to do under "Not done" in the PR description.
 
 ## Handoffs
 
