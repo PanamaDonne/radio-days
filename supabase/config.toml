@@ -1,0 +1,2 @@
+[functions.radio-days]
+verify_jwt = false
