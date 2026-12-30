@@ -321,3 +321,13 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-30 | #100 | d885299 | Realtime "own answers only" and radio pairing have no enforced authorization mechanism (`SPEC.md:129,133,203`) | vera | — | — | |
 | 2026-12-30 | #100 | d885299 | Answer audio path (who runs TTS, how audio reaches the radio) and STT/TTS failure behaviour undefined (`SPEC.md:124,128,130,177`) | vera | — | — | |
 | 2026-12-30 | #100 | d885299 | SPEC.md conflicts with #99 (3 blocks) and #99's Spotify repo test would contradict v4.0 | vera | — | — | |
+| 2026-12-30 | #103 | 7f3fe9d | Setup portal is an open AP with no physical gate and accepts endpoint and device token from anyone nearby (`firmware/src/main.cpp:146-149`, `:162-177`) | vera | — | — | |
+| 2026-12-30 | #103 | 7f3fe9d | TS model disarms and drops the utterance when speech continues past 10 s after the press (`src/standalone-radio.ts:117-133`, `src/listen.ts:29-33`) | vera | — | — | |
+| 2026-12-30 | #103 | 7f3fe9d | Firmware accepts https endpoints with userinfo (`firmware/src/main.cpp:167`, `:186`) | vera | — | — | |
+| 2026-12-30 | #103 | 7f3fe9d | Little-endian PCM uploaded as audio/L16 (`firmware/src/main.cpp:203`) | vera | — | — | |
+| 2026-12-30 | #103 | 7f3fe9d | No way to re-enter Wi-Fi setup once an SSID is stored (`firmware/src/main.cpp:146-181`) | vera | — | — | |
+| 2026-12-30 | #103 | 7f3fe9d | Wi-Fi password and device token stored in plain NVS (`firmware/src/main.cpp:171-174`) | vera | — | — | |
+| 2026-12-30 | #103 | 7f3fe9d | Failed utterance buffer allocation gives no error indication (`firmware/src/main.cpp:269-270`, `:293`) | vera | — | — | |
+| 2026-12-30 | #103 | 7f3fe9d | Tests cover only the TS model; firmware is not built or tested in CI (`test/standalone-radio.test.ts`) | vera | — | — | |
+| 2026-12-30 | #103 | 16d250c | Setup AP password is derived from the MAC address (`firmware/src/main.cpp:160-163`) and can be computed from the broadcast BSSID, so the portal is not protected | vera | — | — | |
+| 2026-12-30 | #103 | 16d250c | Failed utterance-buffer allocation sets the error lamp (`firmware/src/main.cpp:320-323`), but the next loop sets offline (`firmware/src/main.cpp:344`, `:283`) | vera | — | — | |

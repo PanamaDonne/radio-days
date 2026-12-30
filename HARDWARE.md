@@ -30,6 +30,14 @@ The lamp sits in the cassette bay. It shows what the agent is doing.
 
 A GPIO pin drives the lamp with PWM. A MOSFET switches the lamp on the low side: the lamp is powered at 5 V, and the MOSFET connects the lamp to ground. The bulb is a 6 V part run at 5 V.
 
+## Bench pins
+
+The bench board is a Waveshare ESP32-S3-DEV-KIT-N16R8. GPIO 19 and GPIO 20 stay free for USB. GPIO 0 stays the BOOT button. GPIO 38 stays the onboard RGB LED.
+
+* INMP441 SD is GPIO 4, SCK is GPIO 5, and WS is GPIO 6. L/R is tied to GND.
+* The listen button is GPIO 7 to GND, with the internal pull-up. A short press starts listening. A 3 second hold opens the Wi-Fi setup window.
+* The lamp MOSFET gate is GPIO 8.
+
 ## Listen button
 
 One button starts a request. The radio does not listen until that button is pressed, and it sends no audio onward without a press. On the bench prototype (a Mac mini), a key or a USB button starts the request while `npm run radio` is in the foreground. The ESP32-S3 uses one of its buttons the same way. The button is not an approval. When the radio asks a question, it listens for the answer.
@@ -42,3 +50,5 @@ The firmware sets the brightness with gamma-corrected PWM at about 1 kHz.
 * **Listening**, after the button, is a steady medium glow.
 * **Thinking**, while speech-to-text and the language model run, is a slow pulse of 2–3 seconds.
 * **Speaking**, during text-to-speech, is full glow.
+* **Offline**, when Wi-Fi is down, is a fast blink.
+* **Error**, after a failed upload or missing cloud settings, is a double flash.

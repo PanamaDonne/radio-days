@@ -4,6 +4,10 @@ Radio Days is a pure screen-free voice client. The radio unit is an ESP32-S3 wit
 
 The Mac-mini home server, local Whisper, local Piper, Tailscale Funnel, local fast answers, and Spotify via AppleScript on `main` are legacy. They will be removed in a later ticket. The run instructions below still describe that legacy runtime.
 
+## Standalone firmware
+
+The ESP32-S3 firmware is in [firmware/](firmware/README.md). The user saves a Wi-Fi network on the radio, and the radio joins that network again after a restart. A press of the listen button starts the microphone and sends the utterance to the configured HTTPS cloud endpoint. The lamp shows offline and error as patterns distinct from idle, listening, thinking, and speaking.
+
 ## Demo video
 
 The user builds the radio first, then films a short demo. The demo shows the button, a question, and a short spoken answer from the cassette radio speaker. It shows the cassette-bay lamp. The done criterion is in [SPEC.md](SPEC.md). The lamp states are in [HARDWARE.md](HARDWARE.md).
