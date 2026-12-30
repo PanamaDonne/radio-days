@@ -1,3 +1,5 @@
+import type { BotCallback } from "./spotify.ts";
+
 export class RequestCancelled extends Error {
   constructor() {
     super("cancelled");
@@ -20,7 +22,7 @@ export type Delivery =
   | { kind: "cancelled" };
 
 type Waiting = {
-  resolve: (text: string) => void;
+  resolve: (reply: BotCallback) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
   onAbort: (() => void) | null;
@@ -33,12 +35,12 @@ export class PendingReplies {
   readonly #waiting = new Map<string, Waiting>();
   readonly #closed = new Map<string, Closed>();
 
-  wait(requestId: string, timeoutMs: number, signal?: AbortSignal): Promise<string> {
+  wait(requestId: string, timeoutMs: number, signal?: AbortSignal): Promise<BotCallback> {
     this.#closed.delete(requestId);
     const previous = this.#waiting.get(requestId);
     if (previous !== undefined) this.#settle(requestId, previous, "cancelled", new RequestCancelled());
 
-    return new Promise<string>((resolve, reject) => {
+    return new Promise<BotCallback>((resolve, reject) => {
       const waiting: Waiting = {
         resolve,
         reject,
@@ -65,14 +67,14 @@ export class PendingReplies {
     });
   }
 
-  deliver(requestId: string, text: string): Delivery {
+  deliver(requestId: string, reply: BotCallback): Delivery {
     const closed = this.#closed.get(requestId);
     if (closed !== undefined) return { kind: closed };
     const waiting = this.#waiting.get(requestId);
     if (waiting === undefined) return { kind: "unknown" };
     this.#clear(requestId, waiting);
     this.#closed.set(requestId, "duplicate");
-    waiting.resolve(text);
+    waiting.resolve(reply);
     return { kind: "accepted" };
   }
 

@@ -146,6 +146,7 @@ export async function acceptHouseSession(input: {
   now?: () => number;
   usedTokens?: number;
   onLatency?: (latencyMs: number) => void;
+  pauseMusic?: () => Promise<void>;
 }): Promise<void> {
   const now = input.now ?? Date.now;
   const lamp = new Lamp();
@@ -235,6 +236,7 @@ export async function acceptHouseSession(input: {
     if (frame.type === "audio") {
       const chunk = pcmFrom(frame.pcmBase64);
       if (chunk === null) return;
+      const started = !armed;
       if (!armed) {
         armed = true;
         armedAt = now();
@@ -245,6 +247,9 @@ export async function acceptHouseSession(input: {
       }
       pending.push(chunk);
       pendingBytes += chunk.length;
+      if (started) {
+        void input.pauseMusic?.().catch(() => undefined);
+      }
       if (pendingBytes > MAX_UTTERANCE_BYTES) {
         startTurn();
         await inflight;
@@ -332,6 +337,7 @@ export async function startHouseServer(input: {
   transcribe: (pcm: Buffer) => Promise<string>;
   complete: (command: string, usedTokens: number, signal?: AbortSignal) => Promise<Reply>;
   speak: (text: string) => Promise<{ pcm: Buffer; sampleRateHz: number }>;
+  pauseMusic?: () => Promise<void>;
 }): Promise<{ url: string; close: () => Promise<void> }> {
   const urlHost = input.host.includes(":") && !input.host.startsWith("[") ? `[${input.host}]` : input.host;
   const probe = `ws://${urlHost}:${input.port === 0 ? 1 : input.port}`;
@@ -387,6 +393,7 @@ export async function startHouseServer(input: {
       transcribe: input.transcribe,
       complete: input.complete,
       speak: input.speak,
+      pauseMusic: input.pauseMusic,
     }).catch(() => {
       if (socket.readyState === HouseSocket.OPEN) socket.send(JSON.stringify({ type: "error", code: "failed" }));
     });

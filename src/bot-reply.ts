@@ -5,6 +5,7 @@ import { EN } from "./messages.ts";
 import { PendingReplies, RequestCancelled, RequestTimedOut } from "./pending-replies.ts";
 import { textContainsSecret } from "./secrets.ts";
 import type { Reply } from "./turn.ts";
+import { applySpotifyAction, type SpotifyControl } from "./spotify.ts";
 import { postWebhook, readBotConfig, type FetchLike } from "./webhook.ts";
 import { secretValues } from "./worker-env.ts";
 
@@ -14,6 +15,7 @@ export function botCompleter(input: {
   tokenCap: number;
   fetchImpl?: FetchLike;
   createId?: () => string;
+  spotify?: SpotifyControl;
 }): (command: string, usedTokens: number, signal?: AbortSignal) => Promise<Reply> {
   const fetchImpl = input.fetchImpl ?? ((url, init) => fetch(url, init));
   const createId = input.createId ?? randomUUID;
@@ -39,7 +41,8 @@ export function botCompleter(input: {
         fetchImpl,
         signal,
       });
-      const text = await waiting;
+      const callback = await waiting;
+      const text = await applySpotifyAction(callback, input.spotify, signal);
       return {
         text,
         calledModel: true,

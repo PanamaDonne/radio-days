@@ -20,6 +20,7 @@ import { connectLocalHouse, decodeServerFrame, houseListeningLine, startHouseSer
 import { EN } from "./messages.ts";
 import { PendingReplies } from "./pending-replies.ts";
 import { scrubSecrets } from "./secrets.ts";
+import { localSpotify } from "./spotify.ts";
 import { readBotConfig } from "./webhook.ts";
 import { openHouseVoice, type VoiceReply } from "./voice-client.ts";
 import { discardStderr } from "./worker-process.ts";
@@ -216,6 +217,7 @@ async function runServer(): Promise<void> {
   }
   const voice = opened.voice;
   const pending = new PendingReplies();
+  const spotify = localSpotify(process.env);
   const bot = readBotConfig(process.env);
   let callback: { close: () => Promise<void> } | null = null;
   try {
@@ -233,7 +235,8 @@ async function runServer(): Promise<void> {
       port,
       pairingKey: process.env.RADIO_DAYS_PAIRING_KEY ?? "",
       transcribe: (pcm) => voice.transcribe(pcm),
-      complete: botCompleter({ env: process.env, pending, tokenCap: config.tokenCap }),
+      complete: botCompleter({ env: process.env, pending, tokenCap: config.tokenCap, spotify }),
+      pauseMusic: () => spotify.stop(),
       speak: async (text) => {
         const spoken = await voice.speak(text);
         return { pcm: scalePcm(spoken.pcm, currentHouseLevel()), sampleRateHz: spoken.sampleRateHz };
