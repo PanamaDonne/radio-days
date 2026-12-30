@@ -56,7 +56,13 @@ These override any marketplace template that conflicts with them.
   ([Cloud Agent security](https://cursor.com/docs/cloud-agent/security)).
   Default review is line-by-line. An optional, narrower
   merge-approval-only mode is described below; do not turn it on as
-  the default.
+  the default. State the boundary explicitly next to any merge or
+  landing action ("a PR approval or a general request to land a change
+  is not permission to merge"): in Cognition's replay tests, Opus 5.5
+  queued a merge in 10 of 10 runs after reviewer approval under a
+  general no-merge rule until the merge tool wording itself made that
+  explicit ([Cognition, 17 Dec 2026](https://devin.ai/blog/neon-vs-opus);
+  vendor study, Opus 5.5 vs Gemini 4 Neon).
 - **Max three fix rounds, then stop.** After three unsuccessful attempts,
   keep the evidence (failing test, logs, crashing input) and escalate.
   Do not start a fourth fix loop. Some failures are spec problems
@@ -153,6 +159,22 @@ These override any marketplace template that conflicts with them.
   trust; leave server-shipped skills off in unattended runs; in Claude
   Code, a `PreSkillShellCommand` hook can refuse a skill's inline shell
   commands as it loads ([v2.1.332](https://github.com/anthropics/claude-code/releases/tag/v2.1.332)).
+  Do not trust skill-directory rankings, install counts, or built-in
+  badges, and never let an agent auto-install skills from a directory:
+  in Dec 2026, ~9,100 malicious skills on `skills.sh` and GitHub
+  `-kit` repos gamed the Hot/Trending lists (~101M fake installs,
+  including under popular names) and bypassed built-in scans
+  ([JFrog, 21 Dec 2026](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/)).
+- **Review carriers together, not only one by one.** Skills, MCP tools,
+  and memory/rule files share one context at runtime. Two components
+  from different carriers can each pass single-carrier review and cause
+  no violation alone, yet compose into a data leak when active in the
+  same run (50.8% success on a held-out model in synthetic red-teaming,
+  evading per-carrier detectors; [Deng et al., 24 Dec 2026](https://arxiv.org/abs/2612.41397),
+  preprint, confidentiality scope). For loops: review the combined data
+  flow across active MCP tools, skills, and memory files, and do not
+  pair unreviewed third-party MCP servers with third-party skills in the
+  same session.
 - **Command allowlists are convenience, not a boundary.** An approval
   gate reads the command string one way and the shell runs it another.
   ParseGap found that every checker it tested let "read-only" tools
@@ -226,7 +248,13 @@ These override any marketplace template that conflicts with them.
   unattended runs on a repo nobody reviewed, turn hooks off (for
   Claude Code `--settings '{"disableAllHooks": true}'`); keep
   broad-reach tokens out of agent environments; judge a repo by its
-  contents, not by whose account it sits under. Most repos that commit
+  contents, not by whose account it sits under. Workspace Trust is not a
+  complete boundary when an AI IDE fork lags upstream VS Code security
+  fixes (e.g. [CVE-2026-70094](https://github.com/microsoft/vscode/issues/347423),
+  fixed in VS Code 1.145.3 but still open in Cursor 3.34.14 per
+  [Pluto Security, 21 Dec 2026](https://pluto.security/blog/ai-ides-zero-click-rce/)):
+  inspect untrusted repos in a container/VM or read-only viewer before
+  opening the folder in an AI IDE. Most repos that commit
   such files do so legitimately, so the shape alone proves nothing.
 - **No auto-merge of dependency or CVE PRs.** Upgrade bots plus
   auto-merge have shipped malware within an hour of a bad release
