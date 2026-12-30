@@ -49,7 +49,7 @@ Once a month, Vera and Lazek review the rules they have logged in AGENTS.md and 
 Build only what the issue's "Klart när" and SPEC.md ask for. Keep the diff as small as the issue allows.
 A helper, wrapper, interface, config option or module needs a second caller in this PR, unless SPEC.md names that interface.
 Code for later versions or possible future needs stays out. If the issue seems to need it, ask in the issue.
-Leave out "nearby cleanups" and refactors the issue did not ask for; list them in the PR body instead.
+Leave out "nearby cleanups" and refactors the issue did not ask for. Do not remove code, tests, test data, CI steps or checks that the task does not require. In the PR description, list anything you chose not to do under "Not done".
 
 ## Handoffs
 
