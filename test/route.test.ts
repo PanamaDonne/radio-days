@@ -207,7 +207,7 @@ test("a calendar question is posted to the bot and does not call the local model
       fetchImpl: async () => {
         webhook += 1;
         queueMicrotask(() => {
-          pending.deliver("req-cal", "Du har ett möte klockan tre.");
+          pending.deliver("req-cal", { text: "Du har ett möte klockan tre.", action: null });
         });
         return new Response(null, { status: 202 });
       },

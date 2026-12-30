@@ -239,8 +239,9 @@ async function runServer(): Promise<void> {
       complete: routeCompleter({
         config,
         env: process.env,
-        bot: botCompleter({ env: process.env, pending, tokenCap: config.tokenCap }),
+        bot: botCompleter({ env: process.env, pending, tokenCap: config.tokenCap, spotify }),
       }),
+      pauseMusic: () => spotify.stop(),
       speak: async (text) => {
         const spoken = await voice.speak(text);
         return { pcm: scalePcm(spoken.pcm, currentHouseLevel()), sampleRateHz: spoken.sampleRateHz };

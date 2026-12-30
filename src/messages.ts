@@ -17,4 +17,6 @@ export const EN = {
   webhookMissing: "Radio Days is not configured.",
   webhookFailed: "The question could not be sent.",
   webhookTimeout: "The reply did not arrive in time.",
+  spotifyMissing: "Spotify found nothing.",
+  spotifyFailed: "Spotify could not be started.",
 } as const;
