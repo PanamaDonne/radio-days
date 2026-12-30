@@ -311,5 +311,6 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-18 | #86 | 6b9cd08 | No tests added for widened callers (`src/spotify-link.ts`, `src/discography.ts:301`) or `src/quality-eval.ts` branches (`AGENTS.md:26`) | pass 1 | claude-sonnet-5-5 | — | |
 | 2026-12-18 | #86 | 6b9cd08 | `src/quality-eval.ts:872,880,894-895` grades `EN.webSearchFailed` / `"could not search"` as pass, masking real search outages | pass 1 | claude-sonnet-5-5 | — | |
 | 2026-12-18 | #86 | 6b9cd08 | Redundant code in `src/music/catalog-artist.ts:10,14-16`, `src/spotify-link.ts:814`, `src/quality-eval.ts:894`, and `src/discography.ts:54-56` | pass 1 | claude-sonnet-5-5 | — | |
+| 2026-12-28 | #89 | `38db1a8` | `src/radio-main.ts:441` resets `requested = false` on playback start, dropping barge-in presses during `holdInput`/`writeFile` | Pass 1 | vera | - |  |
 | 2026-12-28 | #91 | `4ce4a95` | `src/bot-reply.ts:30,39` unhandled rejection on `waiting` crashes Node 24 on barge-in or timeout during in-flight POST | Pass 1 | vera | - |  |
 | 2026-12-28 | #91 | `4ce4a95` | `src/pending-replies.ts:56-58,91` already-aborted signal calls `#settle` before registering entry, hanging session and still posting cancelled transcript | Pass 1 | vera | - |  |

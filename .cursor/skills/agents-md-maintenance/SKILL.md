@@ -50,6 +50,7 @@ A rule in AGENTS.md is part of every request, but that does not mean it is follo
 - Add a recurring mistake only after it has been corrected twice, in one or two lines, with the wrong pattern and the required one.
 - Before adding a paragraph, check whether an existing line already covers it, and whether the agent could see it in the code or in a skill.
 - Delete guidance the agent now consistently follows, and hooks that only enforce preferences.
+- Prune rules the agents wrote for themselves (memory files, auto-added rules, notes in mistake logs). Newer models can over-apply them: Anthropic's Sholto Douglas says Opus 5.6 is "too paranoid about rules", and recommends regularly cleaning out the rules it makes for itself and asking it to check that it isn't over-complying with a constraint mentioned in passing ([Simon Willison, 26 Dec 2026](https://simonwillison.net/2026/Dec/26/sholto-douglas/)). Anthropic's internal data in the METR report, as summarized by The Decoder, shows subagents spending about 25% of output tokens on following rules in October versus under 5% in March ([The Decoder, 26 Dec 2026](https://the-decoder.com/claude-opus-5-6-takes-rule-following-too-far-and-silently-deletes-research-data/); one company's internal data). When an agent refuses, stalls or narrows a task, ask which rule it is following before adding another one.
 - Put a runnable pass/fail check in the file if one is missing (the exact command the agent should run before it calls the work done).
 
 ## Keep it true and in one place

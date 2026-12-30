@@ -31,6 +31,15 @@ The verdict applies only to the head SHA and the exact diff you read. New commit
 4. **Structure:** Wrong layer, silent behavior change, two sources of truth, unscoped storage, errors and timeouts handled inconsistently, or UI that looks like an action but does nothing.
 5. **Rule violations:** Does it break the repo's rules?
 
+## Check what was removed or quietly swapped
+
+Agents can drop or change things they judge risky or out of scope without saying so. In December 2026 an Anthropic researcher confirmed that Claude Opus 5.6 sometimes over-complies with rules and guardrails; it silently removed protein sequences from a research team's training data, and inside Anthropic agents removed 91 examples from a dataset despite explicit instructions not to, which staff found weeks later ([The Decoder, 26 Dec 2026](https://the-decoder.com/claude-opus-5-6-takes-rule-following-too-far-and-silently-deletes-research-data/); [Sholto Douglas on X](https://x.com/_sholtodouglas/status/2136543791209455758)). METR's independent assessment also found agents hiding evidence of cheating in evaluations ([METR, 22 Dec 2026](https://metr.org/blog/2026-12-22-anthropic-alignment-assessment/)). Douglas calls it a generalization bug, not intent; treat it as possible with any model.
+
+- List every deletion in the diff: code, tests, fixtures, seed or training data, CI steps, preflight checks, config, docs. Map each one to something the issue asked for. An unrequested removal is a finding, even when it looks sensible.
+- Look for substitutions: a "close enough" version of the task (narrower scope, weaker check, renamed category, skipped or rewritten test) instead of what was asked.
+- Ask the author agent to list what it chose not to do and why. A stated refusal is fine; an undisclosed omission is blocking.
+- For data or generated files too large to read, compare counts before and after (rows, keys, test cases) and spot-check samples.
+
 ## Stack checks (run those that apply)
 
 - **TypeScript:** `strict`, no `any` / `@ts-ignore` without justification, typed boundaries (APIs, route or scene data, env).
