@@ -304,14 +304,18 @@ test("SPEC.md describes Spotify play and stop on the Mac mini", () => {
   says(spotify, "The Mac mini starts and controls the local Spotify app.");
   says(spotify, "The user can stop it with the listen button or by voice.");
   says(spotify, "It may also carry an optional structured field `action` next to `text`.");
+  says(spotify, "The Radio Days Grok Bot looks up the Spotify item.");
+  says(spotify, "The Mac mini does not search.");
   says(spotify, "spotify_play");
   says(spotify, "spotify_stop");
+  says(spotify, "spotify_pause");
   says(
     spotify,
     "The home server executes an action only if its type is on that fixed allowlist and its fields validate.",
   );
   says(spotify, "Anything else is ignored safely and only the `text` is spoken.");
-  says(spotify, "The `query` is untrusted input.");
+  says(spotify, "The Mac mini validates the play target strictly.");
+  says(spotify, "The validated URI is untrusted input.");
   says(spotify, "It is never interpolated into a shell or AppleScript source.");
   says(spotify, "If Spotify finds nothing, the radio says so briefly in Swedish: `Spotify hittade inget.`");
   says(spotify, "A listen-button press while Spotify is playing pauses that music and starts a new request.");

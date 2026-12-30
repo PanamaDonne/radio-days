@@ -253,21 +253,22 @@ The component list for the radio is in HARDWARE.md.
 
 This section is the v3.1 decision for PAN-411. The Radio Days Grok Bot still owns the spoken reply. The Mac mini starts and controls the local Spotify app. Music taste, web radio, podcasts, and the taste admin stay out.
 
-The user can ask the radio to play an artist, a song, or a playlist, for example "spela Kent". The music starts on the Mac mini. The user can stop it with the listen button or by voice.
+The user can ask the radio to play an artist, a song, or a playlist, for example "spela Kent". The Radio Days Grok Bot looks up the Spotify item. The Mac mini does not search. The music starts on the Mac mini. The user can stop it with the listen button or by voice.
 
 **Callback contract.** The callback still carries `request_id` and `text`. It may also carry an optional structured field `action` next to `text`. The bot side uses this contract.
 
 Allowed actions, and only these:
 
-- `{ "type": "spotify_play", "query": "Kent" }` — `query` is a non-empty artist, song, or playlist name.
-- `{ "type": "spotify_stop" }` — pause local Spotify playback.
+- `{ "type": "spotify_play", "uri": "spotify:artist:0LcJLqbBmaGUft1e9Mm8HV" }` — `uri` is a Spotify URI, or the equivalent `open.spotify.com` URL.
+- `{ "type": "spotify_stop" }` — pause local Spotify playback. No `uri`.
+- `{ "type": "spotify_pause" }` — pause local Spotify playback. No `uri`.
 
 The home server executes an action only if its type is on that fixed allowlist and its fields validate. Anything else is ignored safely and only the `text` is spoken.
 
-The `query` is untrusted input. It is passed as an argument to a fixed local command. It is never interpolated into a shell or AppleScript source.
+The Mac mini validates the play target strictly. It accepts only `spotify:(track|album|artist|playlist):` followed by a 22-character base62 id, or an `https://open.spotify.com/` URL for the same kinds, which it normalizes to that URI form. The validated URI is untrusted input. It is passed as an argument to a fixed local command. It is never interpolated into a shell or AppleScript source. The Mac mini does not search Spotify.
 
 If Spotify finds nothing, the radio says so briefly in Swedish: `Spotify hittade inget.`
 
 A listen-button press while Spotify is playing pauses that music and starts a new request. Barge-in, lamp states, and honest Swedish errors stay as they are.
 
-The local Spotify app may contact Spotify to play the requested music. The home server does not open a URL from the question or the reply. The Spotify search query is not sent from the home server to a separate cloud search.
+The local Spotify app may contact Spotify to play the requested URI. The home server does not open a URL from the question or the reply.

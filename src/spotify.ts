@@ -3,11 +3,15 @@ import { spawn } from "node:child_process";
 import { EN } from "./messages.ts";
 import { envForLocalModels } from "./worker-env.ts";
 
-export const SPOTIFY_QUERY_MAX = 120;
+const SPOTIFY_ID = /^[A-Za-z0-9]{22}$/;
+const SPOTIFY_URI = /^spotify:(track|album|artist|playlist):([A-Za-z0-9]{22})$/;
+
+export type SpotifyKind = "track" | "album" | "artist" | "playlist";
 
 export type SpotifyAction =
-  | { type: "spotify_play"; query: string }
-  | { type: "spotify_stop" };
+  | { type: "spotify_play"; uri: string }
+  | { type: "spotify_stop" }
+  | { type: "spotify_pause" };
 
 export type BotCallback = {
   text: string;
@@ -17,7 +21,7 @@ export type BotCallback = {
 export type SpotifyPlayResult = "playing" | "missing" | "failed";
 
 export type SpotifyControl = {
-  play(query: string): Promise<SpotifyPlayResult>;
+  play(uri: string): Promise<SpotifyPlayResult>;
   stop(): Promise<void>;
 };
 
@@ -34,7 +38,7 @@ export type SpotifySpawn = (
 
 const PLAY_SCRIPT = [
   "on run argv",
-  'tell application "Spotify" to play track ("spotify:search:" & item 1 of argv)',
+  'tell application "Spotify" to play track (item 1 of argv)',
   "end run",
 ] as const;
 
@@ -53,31 +57,27 @@ export function readSpotifyAction(payload: unknown): SpotifyAction | null {
     return null;
   }
   if (action.type === "spotify_stop") return { type: "spotify_stop" };
+  if (action.type === "spotify_pause") return { type: "spotify_pause" };
   if (action.type !== "spotify_play") return null;
-  if (!("query" in action) || typeof action.query !== "string") return null;
-  const query = safeSpotifyQuery(action.query);
-  if (query === null) return null;
-  return { type: "spotify_play", query };
+  if (!("uri" in action) || typeof action.uri !== "string") return null;
+  const uri = normalizeSpotifyUri(action.uri);
+  if (uri === null) return null;
+  return { type: "spotify_play", uri };
 }
 
-export function safeSpotifyQuery(raw: string): string | null {
-  const query = raw.trim();
-  if (query.length === 0 || query.length > SPOTIFY_QUERY_MAX) return null;
-  if (!/\p{L}/u.test(query)) return null;
-  for (const char of query) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code < 32 || code === 127) return null;
-  }
-  if (query.includes("://")) return null;
-  return query;
+export function normalizeSpotifyUri(raw: string): string | null {
+  const value = raw.trim();
+  const direct = SPOTIFY_URI.exec(value);
+  if (direct !== null) return `spotify:${direct[1]}:${direct[2]}`;
+  return uriFromOpenSpotifyUrl(value);
 }
 
-export function spotifyPlayCommand(query: string): { command: string; args: string[] } | null {
-  const safe = safeSpotifyQuery(query);
+export function spotifyPlayCommand(uri: string): { command: string; args: string[] } | null {
+  const safe = normalizeSpotifyUri(uri);
   if (safe === null) return null;
   return {
     command: "osascript",
-    args: ["-e", PLAY_SCRIPT[0], "-e", PLAY_SCRIPT[1], "-e", PLAY_SCRIPT[2], encodeURIComponent(safe)],
+    args: ["-e", PLAY_SCRIPT[0], "-e", PLAY_SCRIPT[1], "-e", PLAY_SCRIPT[2], safe],
   };
 }
 
@@ -92,8 +92,8 @@ export function spotifyStateCommand(): { command: string; args: string[] } {
 export function localSpotify(env: NodeJS.ProcessEnv, spawnImpl?: SpotifySpawn): SpotifyControl {
   const spawnCommand = spawnImpl ?? spawnSpotifyCommand;
   return {
-    play(query) {
-      return playSpotify(env, query, spawnCommand);
+    play(uri) {
+      return playSpotify(env, uri, spawnCommand);
     },
     stop() {
       return stopSpotify(env, spawnCommand);
@@ -108,10 +108,11 @@ export async function applySpotifyAction(
   if (reply.action === null || spotify === undefined) return reply.text;
   switch (reply.action.type) {
     case "spotify_stop":
+    case "spotify_pause":
       await spotify.stop();
       return reply.text;
     case "spotify_play": {
-      const result = await spotify.play(reply.action.query);
+      const result = await spotify.play(reply.action.uri);
       switch (result) {
         case "playing":
           return reply.text;
@@ -132,12 +133,36 @@ export async function applySpotifyAction(
   }
 }
 
+function uriFromOpenSpotifyUrl(value: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:") return null;
+  if (url.username !== "" || url.password !== "") return null;
+  if (url.hostname !== "open.spotify.com") return null;
+  const parts = url.pathname.split("/").filter((part) => part.length > 0);
+  const offset = parts[0]?.startsWith("intl-") === true ? 1 : 0;
+  if (parts.length !== offset + 2) return null;
+  const kind = parts[offset];
+  const id = parts[offset + 1];
+  if (kind === undefined || id === undefined) return null;
+  if (!isSpotifyKind(kind) || !SPOTIFY_ID.test(id)) return null;
+  return `spotify:${kind}:${id}`;
+}
+
+function isSpotifyKind(value: string): value is SpotifyKind {
+  return value === "track" || value === "album" || value === "artist" || value === "playlist";
+}
+
 async function playSpotify(
   env: NodeJS.ProcessEnv,
-  query: string,
+  uri: string,
   spawnImpl: SpotifySpawn,
 ): Promise<SpotifyPlayResult> {
-  const launch = spotifyPlayCommand(query);
+  const launch = spotifyPlayCommand(uri);
   if (launch === null) return "failed";
   const childEnv = envForLocalModels(env);
   try {

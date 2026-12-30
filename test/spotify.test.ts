@@ -8,14 +8,16 @@ import { EN } from "../src/messages.ts";
 import { PendingReplies } from "../src/pending-replies.ts";
 import {
   localSpotify,
+  normalizeSpotifyUri,
   readSpotifyAction,
-  safeSpotifyQuery,
   spotifyPlayCommand,
   type SpotifyControl,
   type SpotifySpawn,
 } from "../src/spotify.ts";
 
 const SECRET = "callback-secret";
+const ARTIST_URI = "spotify:artist:0LcJLqbBmaGUft1e9Mm8HV";
+const ARTIST_URL = "https://open.spotify.com/artist/0LcJLqbBmaGUft1e9Mm8HV";
 
 function tone(): Buffer {
   const pcm = Buffer.alloc(16_000 * 2 * 2);
@@ -47,8 +49,8 @@ function mockSpotify(playResult: "playing" | "missing" | "failed" = "playing"): 
     get stops() {
       return state.stops;
     },
-    async play(query: string) {
-      plays.push(query);
+    async play(uri: string) {
+      plays.push(uri);
       return playResult;
     },
     async stop() {
@@ -57,33 +59,43 @@ function mockSpotify(playResult: "playing" | "missing" | "failed" = "playing"): 
   };
 }
 
-test("only allowlisted Spotify actions with valid fields are accepted", () => {
-  assert.deepEqual(readSpotifyAction({ action: { type: "spotify_play", query: "Kent" } }), {
+test("only allowlisted Spotify actions with a strict URI are accepted", () => {
+  assert.deepEqual(readSpotifyAction({ action: { type: "spotify_play", uri: ARTIST_URI } }), {
     type: "spotify_play",
-    query: "Kent",
+    uri: ARTIST_URI,
+  });
+  assert.deepEqual(readSpotifyAction({ action: { type: "spotify_play", uri: ARTIST_URL } }), {
+    type: "spotify_play",
+    uri: ARTIST_URI,
   });
   assert.deepEqual(readSpotifyAction({ action: { type: "spotify_stop" } }), { type: "spotify_stop" });
-  assert.equal(readSpotifyAction({ action: { type: "spotify_pause" } }), null);
-  assert.equal(readSpotifyAction({ action: { type: "shell", query: "Kent" } }), null);
+  assert.deepEqual(readSpotifyAction({ action: { type: "spotify_pause" } }), { type: "spotify_pause" });
+  assert.equal(readSpotifyAction({ action: { type: "spotify_play", query: "Kent" } }), null);
   assert.equal(readSpotifyAction({ action: { type: "spotify_play" } }), null);
-  assert.equal(readSpotifyAction({ action: { type: "spotify_play", query: "   " } }), null);
+  assert.equal(readSpotifyAction({ action: { type: "shell", uri: ARTIST_URI } }), null);
   assert.equal(readSpotifyAction({ text: "Hej." }), null);
-  assert.equal(safeSpotifyQuery("https://evil.example/x"), null);
-  assert.equal(safeSpotifyQuery("Kent\nnext"), null);
+  assert.equal(normalizeSpotifyUri("spotify:search:Kent"), null);
+  assert.equal(normalizeSpotifyUri("spotify:episode:0LcJLqbBmaGUft1e9Mm8HV"), null);
+  assert.equal(normalizeSpotifyUri("https://evil.example/artist/0LcJLqbBmaGUft1e9Mm8HV"), null);
+  assert.equal(normalizeSpotifyUri("http://open.spotify.com/artist/0LcJLqbBmaGUft1e9Mm8HV"), null);
+  assert.equal(
+    normalizeSpotifyUri("https://open.spotify.com/intl-sv/artist/0LcJLqbBmaGUft1e9Mm8HV?si=abc"),
+    ARTIST_URI,
+  );
 });
 
-test("a play query is an osascript argument and never part of the script", () => {
-  const injected = 'Kent" & do shell script "id';
-  const launch = spotifyPlayCommand(injected);
+test("a play URI is an osascript argument and never part of the script", () => {
+  const injected = 'spotify:artist:0LcJLqbBmaGUft1e9Mm8HV" & do shell script "id';
+  assert.equal(spotifyPlayCommand(injected), null);
+  const launch = spotifyPlayCommand(ARTIST_URL);
   assert.ok(launch);
   assert.equal(launch.command, "osascript");
-  assert.equal(launch.args.includes(injected), false);
-  assert.equal(launch.args.at(-1), encodeURIComponent(injected));
+  assert.equal(launch.args.at(-1), ARTIST_URI);
   for (const arg of launch.args.slice(0, -1)) {
-    assert.equal(arg.includes(injected), false);
+    assert.equal(arg.includes(ARTIST_URI), false);
     assert.equal(arg.includes("do shell script"), false);
+    assert.equal(arg.includes("spotify:search:"), false);
   }
-  assert.equal(spotifyPlayCommand("https://open.spotify.com/track/1"), null);
 });
 
 test("local Spotify spawn gets an env without secrets and reports a miss", async () => {
@@ -101,11 +113,11 @@ test("local Spotify spawn gets an env without secrets and reports a miss", async
     },
     spawnImpl,
   );
-  assert.equal(await spotify.play("Kent"), "missing");
+  assert.equal(await spotify.play(ARTIST_URI), "missing");
   assert.equal(seen[0]?.command, "osascript");
   assert.equal(seen[0]?.env.RADIO_DAYS_CALLBACK_SECRET, undefined);
   assert.equal(seen[0]?.env.RADIO_DAYS_WEBHOOK_SECRET, undefined);
-  assert.equal(seen[0]?.args.at(-1), encodeURIComponent("Kent"));
+  assert.equal(seen[0]?.args.at(-1), ARTIST_URI);
 });
 
 test("a verified play callback starts Spotify and speaks the reply", async () => {
@@ -138,7 +150,7 @@ test("a verified play callback starts Spotify and speaks the reply", async () =>
           {
             request_id: "req-play",
             text: "Spelar Kent.",
-            action: { type: "spotify_play", query: "Kent" },
+            action: { type: "spotify_play", uri: ARTIST_URL },
           },
           SECRET,
         );
@@ -160,7 +172,7 @@ test("a verified play callback starts Spotify and speaks the reply", async () =>
       },
       pauseMusic: () => spotify.stop(),
     });
-    assert.deepEqual(spotify.plays, ["Kent"]);
+    assert.deepEqual(spotify.plays, [ARTIST_URI]);
     assert.deepEqual(spoken, ["Spelar Kent."]);
   } finally {
     await server.close();
@@ -197,7 +209,7 @@ test("a missing Spotify hit is spoken in Swedish", async () => {
           {
             request_id: "req-miss",
             text: "Spelar något.",
-            action: { type: "spotify_play", query: "xyzzyqq" },
+            action: { type: "spotify_play", uri: ARTIST_URI },
           },
           SECRET,
         );
@@ -230,7 +242,7 @@ test("an unknown callback action is ignored and only the text is spoken", async 
   const reply = readCallbackReply({
     request_id: "req-ignore",
     text: "Jag kan inte göra det.",
-    action: { type: "rm_rf", query: "Kent" },
+    action: { type: "spotify_play", query: "Kent" },
   });
   assert.deepEqual(reply, { requestId: "req-ignore", text: "Jag kan inte göra det.", action: null });
   const server = await startCallbackServer({
@@ -259,7 +271,7 @@ test("an unknown callback action is ignored and only the text is spoken", async 
           {
             request_id: "req-ignore",
             text: "Jag kan inte göra det.",
-            action: { type: "rm_rf", query: "Kent" },
+            action: { type: "spotify_play", query: "Kent" },
           },
           SECRET,
         );
@@ -273,7 +285,7 @@ test("an unknown callback action is ignored and only the text is spoken", async 
         yield JSON.stringify({ type: "end" });
       })(),
       send: () => undefined,
-      transcribe: async () => "radera allt",
+      transcribe: async () => "spela Kent",
       complete,
       speak: async (text) => {
         spoken.push(text);
@@ -288,7 +300,7 @@ test("an unknown callback action is ignored and only the text is spoken", async 
   }
 });
 
-test("a listen start pauses Spotify and a stop action pauses it by voice", async () => {
+test("a listen start pauses Spotify and a pause action pauses it by voice", async () => {
   const pending = new PendingReplies();
   const spoken: string[] = [];
   const spotify = mockSpotify("playing");
@@ -315,7 +327,7 @@ test("a listen start pauses Spotify and a stop action pauses it by voice", async
       fetchImpl: async () => {
         const accepted = await postCallback(
           server.url,
-          { request_id: "req-stop", text: "Stoppar.", action: { type: "spotify_stop" } },
+          { request_id: "req-stop", text: "Pausar.", action: { type: "spotify_pause" } },
           SECRET,
         );
         assert.equal(accepted.status, 200);
@@ -328,7 +340,7 @@ test("a listen start pauses Spotify and a stop action pauses it by voice", async
         yield JSON.stringify({ type: "end" });
       })(),
       send: () => undefined,
-      transcribe: async () => "stoppa musiken",
+      transcribe: async () => "pausa musiken",
       complete,
       speak: async (text) => {
         spoken.push(text);
@@ -337,7 +349,7 @@ test("a listen start pauses Spotify and a stop action pauses it by voice", async
       pauseMusic: () => spotify.stop(),
     });
     assert.equal(spotify.stops >= 2, true);
-    assert.deepEqual(spoken, ["Stoppar."]);
+    assert.deepEqual(spoken, ["Pausar."]);
   } finally {
     await server.close();
   }
