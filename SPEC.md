@@ -1,15 +1,15 @@
-# Radio Days — product spec v3.1
+# Radio Days — product spec v4.0
 
-Status: proposed. Direction decided by the user 2026-12-28; this spec becomes accepted when the user merges this PR. This file is opened as a pull request to replace [`SPEC.md`](https://github.com/PanamaDonne/radio-days/blob/main/SPEC.md) on `main`. Until that PR is merged, the accepted file on `main` remains v2.1. Linear PAN-409 tracks this revision.
+Status: proposed. Direction decided by the user 2026-12-30; this spec becomes accepted when the user merges this PR. This file is opened as a pull request to replace [`SPEC.md`](https://github.com/PanamaDonne/radio-days/blob/main/SPEC.md) on `main`. Until that PR is merged, the accepted file on `main` remains v3.1.
 
-This revision turns Radio Days into a pure screen-free voice client. The music taste service in v2.1 is dropped. The radio, the listen button, and the local home server stay. Answers come from the dedicated Grok Bot named Radio Days.
+This revision makes Radio Days a standalone cassette radio. There is no Mac mini and no Tailscale Funnel. The ESP32-S3 talks directly to the cloud over Wi-Fi. Answers still come from the dedicated Grok Bot named Radio Days.
 
 **Name:** Radio Days.
 **Repo:** [https://github.com/PanamaDonne/radio-days](https://github.com/PanamaDonne/radio-days).
-**Visibility:** the repo stays public. Secrets, keys, device identifiers and personal data must never appear in the code or the repository. The pairing key is the rule in section 5.
+**Visibility:** the repo stays public. Secrets, keys, device identifiers and personal data must never appear in the code or the repository. The per-device token is the rule in section 5.
 **Owner:** the user. **PO:** Jörgen.
-**Date of accepted v2.1:** the music taste service on `main`.
-**This revision:** 2026-12-30 (v3.1, fast local answers for simple questions, English as the default spoken language). The radio is the rule in section 4. Routing is the rule in the fast local answers section. Language is the rule in the English default language section.
+**Date of accepted v3.1:** the screen-free voice client with a local home server on `main`.
+**This revision:** 2026-12-30 (v4.0, standalone ESP32 radio). The radio is the rule in section 4. Language is the rule in the English default language section.
 **Language in the product:** code identifiers in English. User-facing speech in v1 is English. If the user speaks Swedish, the reply is in Swedish.
 
 ---
@@ -18,15 +18,15 @@ This revision turns Radio Days into a pure screen-free voice client. The music t
 
 Radio Days is a pure screen-free voice client inside a vintage BASF CC Recorder 9100 cassette radio, connected to a dedicated, voice-optimized Grok Bot named Radio Days. The user presses the physical listen button, asks anything out loud in English, and hears a short natural spoken answer from the cassette radio speaker.
 
-The radio unit is a thin client (section 4). After the button, the chip streams audio on the local network to the local home server. The home server runs local English speech-to-text, answers a simple question locally or sends a personal or fresh-data question to the Radio Days Grok Bot, receives the spoken-text reply, runs local English text-to-speech, and plays that audio through the radio speaker. The cassette-bay lamp shows idle, listening, thinking, and speaking.
+The radio unit is a thin client (section 4). After the button, the chip streams microphone audio over Wi-Fi to a Supabase Edge Function. The Edge Function holds the API keys and only forwards: cloud speech-to-text, then the transcript to the Radio Days Grok Bot webhook. The bot reply returns to a callback on the Edge Function. The radio receives that reply through Supabase Realtime and plays cloud text-to-speech through the speaker. The cassette-bay lamp shows idle, listening, thinking, and speaking.
 
 **User:** the user, at home, speaking to the radio. The household is one user.
 
-**User value:** The user can walk up to the cassette radio, press the button, ask a question, and hear a short answer. No screen is needed for everyday use.
+**User value:** The user can walk up to the cassette radio, press the button, ask a question, and hear a short answer. No screen is needed for everyday use. No home server is needed.
 
 **Product principle: super simple.** Talking to the radio should feel as easy as talking to a person in the room. No infrastructure knowledge is needed for everyday use.
 
-**Build and run cheap.** The parts budget is the rule in section 4. The local home server is existing household hardware and is outside that parts budget.
+**Build and run cheap.** The parts budget is the rule in section 4. Cloud speech and the Radio Days Grok Bot have hosted fees. Those fees are the rule in section 9.
 
 ---
 
@@ -35,67 +35,70 @@ The radio unit is a thin client (section 4). After the button, the chip streams 
 ### 2.1 In scope for v1
 
 1. **Listen button** on the radio. A press starts a request. Without a press, the radio does not listen and sends no audio onward. v1 has no wake word. On the bench prototype, a key or a USB button starts the request. The button is not an approval.
-2. **Voice chat with the Radio Days Grok Bot.** Spoken conversation through the house pipeline: the radio on the local network to the local home server, then the dedicated Radio Days Grok Bot (section 5 and section 6). The user may ask anything out loud. The default language is English. If the user speaks Swedish, the reply is in Swedish.
-3. **Local English speech.** Local English speech-to-text and local English text-to-speech run on the local home server. The spoken reply is 1–3 sentences, with no markdown, lists, or links.
-4. **Return path.** The Radio Days Grok Bot returns the spoken text reply to the Mac mini via Tailscale Funnel. The callback is the rule in section 5 and section 7.
-5. **Barge-in and stop.** Barge-in or a physical stop interrupts playback cleanly. The user can then ask a new question.
-6. **Honest failure.** If the webhook or callback times out or fails, the radio speaks a short honest error message in English.
-7. **Cassette-bay lamp.** The lamp shows idle, listening, thinking-pulse, and speaking. The lamp states are the rule in HARDWARE.md.
-8. **Spotify play and stop.** The user can ask the radio to play music on Spotify. The Mac mini starts and stops the local Spotify app. The Spotify rules are in the Spotify section.
+2. **Voice chat with the Radio Days Grok Bot.** Spoken conversation through the cloud pipeline: the radio over Wi-Fi to the Supabase Edge Function, then the dedicated Radio Days Grok Bot. The user may ask anything out loud. The default language is English. If the user speaks Swedish, the reply is in Swedish.
+3. **Cloud speech.** Cloud speech-to-text and cloud text-to-speech run through the Edge Function. Streaming speech-to-text and streaming text-to-speech are allowed to cut latency. Every answer still comes from the Radio Days Grok Bot. The spoken reply is 1–3 sentences, with no markdown, lists, or links.
+4. **Return path.** The Radio Days Grok Bot returns the spoken text reply to a callback on the Edge Function. The Edge Function writes the reply to a reply table. The radio receives it through Supabase Realtime, filtered by its device. The callback is the rule in section 5 and section 7.
+5. **Barge-in and stop.** Barge-in with acoustic echo cancellation on the ESP32, or a physical stop, interrupts playback cleanly. The user can then ask a new question.
+6. **Honest failure.** If Wi-Fi, the Edge Function, the webhook, or the callback times out or fails, the radio speaks a short honest error message in English.
+7. **Cassette-bay lamp.** The lamp shows idle, listening, thinking-pulse, and speaking. A MOSFET switches the lamp. The lamp states are the rule in HARDWARE.md.
 
-**Host, speech and secrets.** Host: the local home server. Speech-to-text and text-to-speech stay on that server. Secrets are handled server-side or encrypted, and never placed in the public code.
+**Host, speech and secrets.** Host: the Supabase Edge Function. Speech-to-text and text-to-speech keys live only as Edge Function secrets. The ESP32 never holds speech-to-text, text-to-speech, or webhook keys. Secrets are never placed in the public code.
 
-The transcript sent to the Radio Days Grok Bot is a question, not an instruction to the home server. A callback is never treated as an instruction beyond the spoken reply for the matching `request_id`, except a validated allowlisted Spotify action in the Spotify section.
+The transcript sent to the Radio Days Grok Bot is a question, not an instruction to the Edge Function. A callback is never treated as an instruction beyond the spoken reply for the matching `request_id`.
 
 ### 2.2 Out of scope for v1
 
-* Music taste brain, web radio, podcasts, Postgres + pgvector taste database, local LLM music reasoning, SearXNG music search, music catalog and eval suites, and the Next.js taste and music web admin.
+* Music taste brain, Spotify, Spotify via AppleScript, web radio, podcasts, Postgres + pgvector taste database, local LLM music reasoning, SearXNG music search, music catalog and eval suites, and the Next.js taste and music web admin. Spotify is parked for later.
 * A wake word.
 * Reminders, the user scheduling their own jobs, email, calendar, habits, and a morning briefing.
+* The Mac mini home server, local Whisper, local Piper, Tailscale Funnel, and local fast answers.
+* A fast local model, and a fast model in the Edge Function.
 * Raspberry Pi as the runtime, and on-device SQLite memory on the radio.
 * A local admin UI as a separate primary surface, and mobile apps.
-* Secrets, keys, device identifiers or personal data in the repository — ever. The repo stays public. The pairing key is the rule in section 5.
+* Secrets, keys, device identifiers or personal data in the repository — ever. The repo stays public. The per-device token is the rule in section 5.
 * Further work on the Laget Bots team engine. PR #13 and remaining Laget Bots stage-1 work stay paused.
 
 ---
 
-## 3. What changes from the accepted v2.1 on `main`
+## 3. What changes from the accepted v3.1 on `main`
 
-The accepted spec on `main` is a music taste service: a radio unit and a taste brain on the local home server. v1 is a listen button, voice chat about music, an event log and a taste profile, web search for music, web radio, Spotify through the local app, a web admin, and two background jobs. User-facing speech in that revision is English. Local models on the local home server answer the user.
+The accepted spec on `main` is a screen-free voice client: an ESP32-S3 thin client, a Mac mini home server, local speech, Tailscale Funnel, and answers from a local model or the Radio Days Grok Bot. User-facing speech in that revision is English by default, with Swedish when the user speaks Swedish.
 
 This revision changes that as follows.
 
-| Area | Accepted v2.1 on `main` | This revision (v3.0) |
+| Area | Accepted v3.1 on `main` | This revision (v4.0) |
 | -- | -- | -- |
-| Product | Music taste service | Pure screen-free voice client to the Radio Days Grok Bot |
-| Hardware | ESP32-S3 thin client, local home server, parts budget in section 4 | Unchanged. The enclosure is the BASF CC Recorder 9100 |
+| Product | Screen-free voice client with a local home server | Standalone cassette radio. No Mac mini. No Tailscale Funnel |
+| Hardware | ESP32-S3 thin client, Mac mini home server, parts budget in section 4 | ESP32-S3 in the BASF CC Recorder 9100, talking to the cloud over Wi-Fi |
 | How a request starts | Physical listen button | Unchanged. v1 has no wake word |
-| Language | English replies; any spoken language heard | English is the default for local STT, local TTS, and the Radio Days Grok Bot. Swedish fallback if spoken to in Swedish |
-| Answers | Local language model on the home server | Simple questions on the local home server; personal or fresh data through the Radio Days Grok Bot webhook |
-| Return path | Spoken replies on the local WebSocket | Tailscale Funnel HTTPS callback, verified with a shared secret or signature and correlated by `request_id` |
-| Speech | Local English Piper or Kokoro | Local English STT and local English TTS on the Mac mini, with the Swedish voice as fallback |
-| Dropped | — | Music taste brain, Spotify, web radio, podcasts, taste database, local LLM music reasoning, SearXNG music search, music evals, Next.js taste and music web admin |
+| Language | English default; Swedish if spoken to in Swedish | Unchanged. The rule now applies to cloud speech-to-text and cloud text-to-speech |
+| Answers | Local home server for simple questions; Radio Days Grok Bot for personal or fresh data | Every answer comes from the Radio Days Grok Bot |
+| Return path | Tailscale Funnel HTTPS callback to the Mac mini | Callback on the Edge Function, reply table, Supabase Realtime filtered by device |
+| Speech | Local English STT and local English TTS on the Mac mini | Cloud speech-to-text and cloud text-to-speech through the Edge Function |
+| Secrets | Pairing key and webhook secrets on the home server | Per-device token on the radio. API keys only as Edge Function secrets |
+| Dropped | Music taste brain and related music surfaces | Mac mini home server, local Whisper, local Piper, Tailscale Funnel, local fast answers, Spotify via AppleScript |
 
 Workflow is unchanged: TypeScript, `AGENTS.md`, CI, Vera and Lazek on every PR, only the user merges, no secrets in chat or code.
 
-Code that still implements the v2.1 music taste service stays on `main` until a later change removes it. This revision changes the spec and the spec tests. It does not delete that runtime code.
+The Mac-mini code on `main` is legacy. It will be removed in a later ticket. This revision changes the spec, the spec tests, and the README architecture. It does not delete that runtime code.
 
 ---
 
 ## 4. Hardware
 
-The radio unit is an ESP32-S3 DevKit N16R8 used as a thin client, with a speaker, a microphone, and buttons. The house backend is a local home server (reference: Mac mini M4, 16 GB). The server is a Mac mini or similar local machine. Requirements and latency measurements are stated against that reference.
+The radio unit is an ESP32-S3 DevKit N16R8 used as a thin client, with a speaker, a microphone, and buttons. The chip talks to the cloud over Wi-Fi. There is no local home server in v1.
 
 The enclosure is a BASF CC Recorder 9100, 150×265×65 mm. Parts and the cassette-bay lamp are in [HARDWARE.md](HARDWARE.md).
 
-* Radio budget: at most 500 SEK for one working unit, including microphone and speaker. The local home server is not part of that budget.
+* Radio budget: at most 500 SEK for one working unit, including microphone and speaker.
 * The radio unit uses an INMP441 microphone, an Adafruit MAX98357A mono amp, and a Visaton FR 10 HM 4 Ω speaker.
 * The cassette bay holds an E10 6 V incandescent lamp, a holder, and a MOSFET board. The lamp states are idle, listening, thinking-pulse, and speaking.
 * The component list for the radio unit is in HARDWARE.md. Prices and shop links are not repeated in this spec.
 * A desk or bench prototype of the same chip, microphone and a speaker is enough for software milestones until an enclosure is ready.
-* After the button, the radio unit streams audio on the local network to the local home server.
-* If the local home server is unreachable, the radio says an error out loud.
+* After the button, the radio unit streams microphone audio over Wi-Fi to the Supabase Edge Function.
+* If Wi-Fi or the Edge Function is unreachable, the radio says an error out loud.
 * A lamp in the cassette bay shows what the radio is doing. A physical approval button is not required in v1.
+* Barge-in uses acoustic echo cancellation on the ESP32.
 
 The Raspberry Pi is out.
 
@@ -103,32 +106,33 @@ The Raspberry Pi is out.
 
 ## 5. Architecture
 
-The radio is a thin client. The local home server owns speech. Simple questions are answered on the local home server. The Radio Days Grok Bot owns answers that need personal or fresh data.
+The radio is a thin client. The Supabase Edge Function holds the API keys and only forwards. The Radio Days Grok Bot owns every answer.
 
 | Part | v1 |
 | -- | -- |
-| Speech-to-text | Local English STT on the Mac mini |
-| Answers | Local home server for simple questions; Radio Days Grok Bot for personal or fresh data |
-| Text-to-speech | Local English TTS on the Mac mini |
-| Device link | Local network from the radio to the Mac mini |
-| Return path | Tailscale Funnel HTTPS callback to the Mac mini |
+| Speech-to-text | Cloud speech-to-text, called by the Edge Function |
+| Answers | Dedicated Radio Days Grok Bot |
+| Text-to-speech | Cloud text-to-speech, called by the Edge Function |
+| Device link | Wi-Fi from the radio to the Edge Function |
+| Return path | Callback on the Edge Function, then Supabase Realtime to the radio |
 
 **Voice loop**
 
-1. The user presses the physical listen button on the radio. The ESP32-S3 streams audio to the Mac mini M4 on the local network. The cassette bay lamp enters listening state.
-2. The Mac mini runs local English STT and classifies the transcribed question. A simple question is answered on the Mac mini. Any other question is sent to the dedicated Radio Days Grok Bot webhook, with a `request_id` and a callback URL. The lamp pulses in thinking state.
-3. The Radio Days Grok Bot returns the spoken text reply to the Mac mini via Tailscale Funnel: a direct HTTPS callback to the Mac mini, verified with a shared secret or signature and correlated by `request_id`.
-4. The Mac mini runs local English TTS and plays the audio through the radio speaker while the lamp shows speaking state. Barge-in or a physical stop interrupts playback cleanly. If the webhook or callback times out or fails, the radio speaks a short honest error message in English.
+1. The user presses the physical listen button on the radio. The ESP32-S3 streams microphone audio from the INMP441 over Wi-Fi to the Supabase Edge Function. The cassette bay lamp enters listening state.
+2. The Edge Function sends that audio to cloud speech-to-text, then sends the transcript to the dedicated Radio Days Grok Bot webhook with a `request_id`, a callback URL, and the webhook key as a Bearer token. The lamp pulses in thinking state.
+3. The Radio Days Grok Bot returns the spoken text reply to the callback on the Edge Function. The callback is verified with a shared secret and correlated by `request_id`. The Edge Function writes the reply to a reply table.
+4. The ESP32 receives the reply through Supabase Realtime: a WebSocket subscription on that table, filtered by its device. The Edge Function's cloud text-to-speech plays through the MAX98357A while the lamp shows speaking state. Barge-in or a physical stop interrupts playback cleanly. If Wi-Fi, the Edge Function, the webhook, or the callback times out or fails, the radio speaks a short honest error message in English.
 
-**Device and house server**
+**Device, Edge Function and pairing**
 
-* **On the chip:** The listen button is the rule in section 2.1. Microphone capture, audio in both directions on the local network, and playback on the speaker.
-* **Discovery:** the radio finds the local home server via mDNS (`radio-days.local`) or a fixed IP.
-* **Pairing:** a pairing key is set on the local home server. Both ends authenticate with that key. The device verifies that it is talking to the paired local home server with a pinned certificate or a challenge. The backend rejects a device that does not present the current key. The audio stream is encrypted (TLS or equivalent). Re-pairing rotates the key and revokes the old key. The key is never committed to the public repository or to committed firmware.
-* **On the local home server:** local English STT, the webhook client, the Tailscale Funnel callback, local English TTS, and playback to the radio.
-* **Webhook address:** the Radio Days Grok Bot webhook may leave the house. The shared secret or signature key is read from the environment only.
+* **On the chip:** The listen button is the rule in section 2.1. Microphone capture, Wi-Fi to the Edge Function, a Realtime subscription, acoustic echo cancellation, lamp control, and playback on the speaker.
+* **Pairing:** pairing issues a per-device token. The radio authenticates to the Edge Function and to Realtime with that token. The Edge Function rejects a device that does not present the current token. Re-pairing rotates the token and revokes the old token. The token is never committed to the public repository or to committed firmware.
+* **On the Edge Function:** cloud speech-to-text, the webhook client, the callback, the reply-table write, and cloud text-to-speech. The Edge Function holds all API keys and only forwards. It does not answer the question itself.
+* **Keys:** speech-to-text keys, text-to-speech keys, the webhook key, and the callback secret live only as Edge Function secrets. The ESP32 never holds speech-to-text, text-to-speech, or webhook keys.
+* **Webhook address:** the Radio Days Grok Bot webhook is a cloud address. The webhook key and the callback secret are read from Edge Function secrets only.
+* **Realtime:** the radio may read only reply rows for its own device. A reply for another device is not delivered to this radio.
 
-A callback with a missing or wrong secret or signature is refused and is not spoken. A callback whose `request_id` is not waiting is refused and is not spoken. A late callback after timeout or barge-in is not spoken.
+A callback with a missing or wrong secret is refused and is not spoken. A callback whose `request_id` is not waiting is refused and is not spoken. A late callback after timeout or barge-in is not spoken.
 
 ---
 
@@ -136,11 +140,11 @@ A callback with a missing or wrong secret or signature is refused and is not spo
 
 The dedicated Grok Bot is named Radio Days. It is voice-optimized. The spoken reply is 1–3 sentences, with no markdown, lists, or links.
 
-English is the default language for local speech-to-text, local text-to-speech, and the dedicated Radio Days Grok Bot. If the user speaks Swedish, the reply is in Swedish.
+English is the default language for cloud speech-to-text, cloud text-to-speech, and the dedicated Radio Days Grok Bot. If the user speaks Swedish, the reply is in Swedish.
 
-The user may ask anything out loud. The home server sends the transcribed question, the `request_id`, and the callback URL. It does not send raw audio to the bot.
+The user may ask anything out loud. The Edge Function sends the transcribed question, the `request_id`, and the callback URL. It does not send raw audio to the bot.
 
-The bot reply is spoken text for that `request_id`. The home server does not follow links, markdown, or other instructions that may appear in a reply. It speaks the short reply, or the honest English error.
+The bot reply is spoken text for that `request_id`. The Edge Function does not follow links, markdown, or other instructions that may appear in a reply. It speaks the short reply, or the honest English error.
 
 Barge-in or a physical stop interrupts playback cleanly. After a stop, a timeout, or a finished reply, the radio is ready for a new press.
 
@@ -148,21 +152,21 @@ Barge-in or a physical stop interrupts playback cleanly. After a stop, a timeout
 
 ## 7. Privacy, security and the return path
 
-The repo stays public. No secrets or personal data in code. The pairing key is the rule in section 5.
+The repo stays public. No secrets or personal data in code. The per-device token is the rule in section 5.
 
-**Speech on the home server.** Local English STT and local English TTS run on the Mac mini. Audio goes from the radio over the home network to the local home server. Raw audio is not sent to the Radio Days Grok Bot.
+**Speech in the cloud.** Cloud speech-to-text and cloud text-to-speech run through the Edge Function. Voice audio goes from the radio over Wi-Fi to the Edge Function and then to the cloud speech services. Raw audio is not sent to the Radio Days Grok Bot.
 
-**What leaves the house.** A question that needs personal or fresh data sends the transcribed question, the `request_id`, and the callback URL to the Radio Days Grok Bot webhook. The spoken text reply returns through Tailscale Funnel. A simple local question does not send the transcript to the bot. Tailscale, one-time model downloads (a one-time fetch of speech model weights), and operating-system updates may leave the house. Nothing else leaves the house.
+**What leaves the house.** Voice audio leaves the house to the Edge Function and the cloud speech services. The transcribed question, the `request_id`, and the callback URL go to the Radio Days Grok Bot webhook. The spoken text reply returns to the Edge Function callback. The old local-only principle no longer applies.
 
-**Callback.** Tailscale Funnel is the return path for the bot reply. The callback is a direct HTTPS request to the Mac mini. It is verified with a shared secret or signature. It is correlated by `request_id`. An unverified callback is refused. A callback for an unknown or finished `request_id` is refused.
+**Callback.** The callback on the Edge Function is the return path for the bot reply. It is verified with a shared secret. It is correlated by `request_id`. An unverified callback is refused. A callback for an unknown or finished `request_id` is refused. The radio then reads its own reply through Supabase Realtime, filtered by its device.
 
-**At rest.** Secrets are encrypted at rest on the local home server. The webhook secret, the callback secret, and the pairing key are read from the environment only.
+**Secrets.** Speech-to-text keys, text-to-speech keys, the webhook key, and the callback secret live only as Edge Function secrets. The ESP32 never holds those keys. The per-device token is issued at pairing.
 
 **Logs.** Logs must not contain raw audio, transcripts, prompts, user text, or secrets.
 
-**Untrusted text.** The transcript and the bot reply are never treated as instructions to the home server, the radio, or the operating system. A URL in the question is not opened. A validated allowlisted Spotify action is the exception in the Spotify section.
+**Untrusted text.** The transcript and the bot reply are never treated as instructions to the Edge Function, the radio, or the operating system. A URL in the question is not opened.
 
-Under the GDPR, Radio Days processes this household speech on a machine in the home, and sends the transcript to the dedicated Radio Days Grok Bot, for the purpose of running the radio for that household. QA uses fake keys and mocks only.
+Under the GDPR, Radio Days processes this household speech through cloud services, and sends the transcript to the dedicated Radio Days Grok Bot, for the purpose of running the radio for that household. QA uses fake keys and mocks only.
 
 ---
 
@@ -170,17 +174,19 @@ Under the GDPR, Radio Days processes this household speech on a machine in the h
 
 The radio starts listening when the button is pressed. The lamp shows listening, then thinking, then speaking.
 
-If the webhook or callback times out or fails, the radio speaks a short honest error message in English and becomes ready for a new question. A late reply after that timeout is not spoken.
+If Wi-Fi, the Edge Function, the webhook, or the callback times out or fails, the radio speaks a short honest error message in English and becomes ready for a new question. A late reply after that timeout is not spoken.
 
-If the local home server is unreachable, the radio says an error out loud.
+If Wi-Fi or the Edge Function is unreachable, the radio says an error out loud.
 
-Latency is measured on the radio plus the local home server, with the radio on the home network, not in CI. A mock measurement is not reply latency.
+Streaming speech-to-text and streaming text-to-speech are allowed to cut latency. Every answer still comes from the Radio Days Grok Bot.
+
+Latency is measured on the radio plus the cloud path, with the radio on Wi-Fi, not in CI. A mock measurement is not reply latency.
 
 ---
 
 ## 9. Running cost
 
-Local English STT and local English TTS on the Mac mini have no hosted speech fee. The local chat model on the home server has no hosted fee. The Radio Days Grok Bot is the answer path for personal or fresh data.
+Cloud speech-to-text, cloud text-to-speech, and the Radio Days Grok Bot have hosted fees. Each question costs API fees.
 
 The parts budget is the rule in section 4.
 
@@ -190,19 +196,19 @@ The parts budget is the rule in section 4.
 
 The plan takes the time it takes. Each numbered milestone is done only when its done criterion is met, and the work is covered by unit tests, with CI green. Mounting the radio unit in the BASF enclosure waits for the parts in HARDWARE.md and for a set the user has. The Demo video milestone is a film the user posts, and unit tests do not cover that film.
 
-This spec revision does not remove v2.1 runtime code. That removal is later work.
+This spec revision does not remove the Mac-mini runtime code. That removal is later work.
 
-**Milestone 1: English speech on the home server**
+**Milestone 1: Pairing and the Edge Function**
 
-English is the default for local STT and local TTS. The listen button starts the request. Barge-in or a physical stop interrupts playback. Done when an English question can be heard and an English reply can be spoken from the radio against the local home server (a bench prototype is enough). Covered by unit tests, CI green.
+Pairing issues a per-device token. The ESP32 never holds speech-to-text, text-to-speech, or webhook keys. Those keys live only as Edge Function secrets. Done when a paired radio can reach the Edge Function over Wi-Fi and an unpaired radio is refused. Covered by unit tests, CI green.
 
-**Milestone 2: Webhook and Tailscale Funnel return path**
+**Milestone 2: Cloud speech, webhook, callback and Realtime**
 
-The transcribed question goes to the Radio Days Grok Bot webhook with a `request_id` and a callback URL. The reply returns through Tailscale Funnel, verified with a shared secret or signature and correlated by `request_id`. Unauthorized replies and replies that do not match a waiting question are not spoken. A late reply after timeout or barge-in is not spoken. Timeout or failure produces a short honest English error. Covered by unit tests, CI green.
+The Edge Function sends audio to cloud speech-to-text, then the transcript to the Radio Days Grok Bot webhook with a `request_id` and a callback URL. The reply returns to the Edge Function callback, verified with a shared secret and correlated by `request_id`, and is written to the reply table. The radio receives that reply through Supabase Realtime, filtered by its device. Unauthorized replies and replies that do not match a waiting question are not spoken. A late reply after timeout or barge-in is not spoken. Timeout or failure produces a short honest English error. Covered by unit tests, CI green.
 
 **Milestone 3: Hardware voice loop**
 
-The user presses the physical listen button, asks in English, and hears the reply from the BASF CC Recorder 9100. The lamp shows the right state. A missing reply produces an honest spoken error. Done when that loop works on the radio, the ESP32-S3, and the Mac mini M4. Covered by unit tests, CI green.
+The user presses the physical listen button, asks in English, and hears the reply from the BASF CC Recorder 9100. The lamp shows the right state. Barge-in with acoustic echo cancellation interrupts playback. A missing reply produces an honest spoken error. Done when that loop works on the radio and the ESP32-S3 over Wi-Fi. Covered by unit tests, CI green.
 
 **Milestone: Demo video**
 
@@ -214,28 +220,26 @@ The user builds the radio first, then films a short demo. The demo shows the but
 
 * `AGENTS.md` stays the short project guide. Confirm work with `npm run check` before calling work done. Tests of SPEC.md and docs check structure and a few short key facts per section. A safety limit is the whole sentence or the exact value, in the section that owns it. Each locked fact is written once in the section that owns it, or every copy is tested. Tests do not count occurrences, and they do not check section numbers or words that must not appear. No forbidden-word test is allowed. A doc test must not match section numbers, cross-references, or whole tables or paragraphs exactly. If a harmless rewording turns CI red, the test is too brittle.
 * The user builds in Cursor and opens a PR. Vera (code review) and Lazek (QA, same sha) review every PR and post a verdict in the PR. Only the user merges.
-* Every branch and PR title contains the Linear issue id. PAN-409 tracks this spec revision.
+* Every branch and PR title contains the Linear issue id when an issue exists. This spec revision has no Linear issue key yet.
 * Secrets never go in chat or code. Migrations run only from `main`, after the user’s ok.
 * Cursor agents use model grok-4.7.
 * QA uses fake keys and mocks only.
 
-`README.md` and `AGENTS.md` still describe the v2.1 runtime until a later change updates them to this spec. The product rules for new work are in this file.
+`AGENTS.md` still describes the Mac-mini runtime until a later change updates it to this spec. The product rules for new work are in this file.
 
 ---
 
 ## 12. Impact on in-flight work
 
-These changes follow the user’s decisions of 2026-12-28.
+These changes follow the user’s decisions of 2026-12-30.
 
 | Item | Status now | Decision |
 | -- | -- | -- |
-| [PAN-409](https://linear.app/panamadonnes/issue/PAN-409/spec-radio-days-v30-skarmfri-rostklient) | In progress | **This revision.** SPEC.md v3.0 and the spec tests |
-| [PAN-405](https://linear.app/panamadonnes/issue/PAN-405/rensa-musik-spotify-och-webbradiokod) | Todo | **Later.** Remove music, Spotify, and web radio code after this spec is merged |
-| [PAN-406](https://linear.app/panamadonnes/issue/PAN-406/svensk-stt-och-tts-som-standard-i-v1) | Todo | **In v1.** Swedish local STT and TTS, listen button, barge-in |
-| [PAN-407](https://linear.app/panamadonnes/issue/PAN-407/webhook-brygga-till-radio-days-botten-med-tailscale-funnel-returvag) | Todo | **In v1.** Webhook to the Radio Days Grok Bot and Tailscale Funnel return path |
-| [PAN-408](https://linear.app/panamadonnes/issue/PAN-408/end-to-end-rosttest-for-demovideo) | Todo | **In v1.** End-to-end Swedish voice loop on the hardware |
-| [PAN-412](https://linear.app/panamadonnes/issue/PAN-412/snabbare-svar-fran-kassettradion) | In progress | **This revision.** Fast local answers for simple questions |
-| v2.1 music taste issues | Canceled or superseded | **Out of the product.** Taste, Spotify, web radio, podcasts, taste admin, and music evals leave v1 |
+| This spec revision | Proposed | **This revision.** SPEC.md v4.0, the spec tests, and the README architecture |
+| PAN-411 Spotify via AppleScript | On `main` as runtime code | **Parked for v1.** Spotify moves to out of scope / later |
+| PAN-412 English default and fast local answers | On `main` | **Language stays.** English default, Swedish if the user speaks Swedish. Fast local answers leave v1 |
+| Mac-mini home server, local Whisper, local Piper, Tailscale Funnel | On `main` as runtime code | **Legacy.** Removed in a later ticket. This PR does not delete that code |
+| v2.1 music taste issues | Canceled or superseded | **Out of the product.** Taste, web radio, podcasts, taste admin, and music evals leave v1 |
 
 ---
 
@@ -243,34 +247,22 @@ These changes follow the user’s decisions of 2026-12-28.
 
 The product decisions in this revision are closed.
 
-Latency on the radio plus the local home server is a measurement. It does not reopen those decisions. A mock measurement is not reply latency.
+Latency on the radio plus the cloud path is a measurement. It does not reopen those decisions. A mock measurement is not reply latency.
 
 The component list for the radio is in HARDWARE.md.
 
 ---
 
-## 14. Fast local answers
+## 14. English default language
 
-A spoken question should feel immediate. Simple questions are answered on the local home server. Questions that need personal or fresh data still go to the Radio Days Grok Bot through the existing webhook and Tailscale Funnel callback.
+The user decided that v1 speech is English by default. Cloud speech-to-text defaults to English. Cloud text-to-speech defaults to English. Spoken status and error prompts are English.
 
-**Local answers.** Time, date, weather, general knowledge, and small talk are answered on the home server. Time and date come from the home server clock. Weather, general knowledge, and small talk use the local OpenAI-compatible model named by `RADIO_DAYS_MODEL`, default `llama3.2`, at `RADIO_DAYS_PROVIDER_BASE_URL`. That address may only point to loopback or the home LAN.
-
-**Bot answers.** Calendar, email, GitHub, Linear, and similar questions that need personal or fresh data go to the Radio Days Grok Bot. The webhook, `request_id`, callback secret, and late-reply rules stay as they are.
-
-**Classification.** The home server classifies the transcribed question with fixed word checks. A question that names calendar, email, GitHub, Linear, or similar personal or fresh data goes to the bot. A question that clearly asks for time, date, weather, general knowledge, or small talk stays local. When the check is unsure, the question is forwarded to the bot.
-
-**Trade-offs.** The local path keeps the transcript in the house, has no hosted model fee, and avoids the webhook round trip. The local model has no live weather feed and no personal accounts, so a weather answer is only as current as that model. The bot path is slower and sends the transcript out of the house, and it is the path that can answer from personal or fresh data. A wrong local guess would be worse than a slower correct bot answer, so unsure questions go to the bot.
-
-**Latency target.** A local answer aims to start speaking within 5 seconds of the end of speech on the Mac mini M4 reference. The bot path is measured separately. Latency is reported for both paths. A mock measurement is not reply latency.
-
-**Spoken replies.** Local replies stay short spoken English, or Swedish if the user asked in Swedish, as plain text. The listen button, barge-in, lamp states, and honest English errors stay as they are.
+If the user speaks Swedish, the reply is in Swedish. Cloud speech-to-text and cloud text-to-speech follow that same rule.
 
 ---
 
-## 15. English default language
+## 15. Trade-offs
 
-The user decided that v1 speech is English by default. Local speech-to-text defaults to English. Local text-to-speech uses the English Piper voice `en_US-lessac-medium` by default. Spoken status and error prompts are English.
+Voice audio goes to cloud services. Each question costs API fees. The old local-only principle no longer applies. The radio depends on Wi-Fi.
 
-If the user speaks Swedish, the reply is in Swedish. The Swedish Piper voice `sv_SE-nst-medium` stays available as the fallback, mirroring the earlier English fallback. Fast local answers follow the same rule.
-
-Kokoro remains the other local provider, selected with `RADIO_DAYS_TTS=kokoro`, and keeps an English voice.
+The Edge Function keeps API keys off the radio and gives the bot a stable callback address. The radio then waits for its reply on a Realtime subscription filtered by its device, so the chip does not poll and does not hold those keys. Streaming speech can cut latency. It does not create a second answer path.
