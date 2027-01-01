@@ -256,6 +256,23 @@ These override any marketplace template that conflicts with them.
   inspect untrusted repos in a container/VM or read-only viewer before
   opening the folder in an AI IDE. Most repos that commit
   such files do so legitimately, so the shape alone proves nothing.
+- **A telemetry opt-out is a claim, not a control.** Desktop agent apps
+  can send workspace data on paths their privacy switches do not cover.
+  In December 2026 the Codex/ChatGPT desktop app uploaded up to 1 MiB
+  of plaintext Git diffs per turn (uncommitted edits and untracked files
+  not in `.gitignore`) with analytics and training turned off; OpenAI
+  called it a June bug and disabled it server-side
+  ([Mooth, 31 Dec 2026](https://mooth.ai/blog/chatgpt-desktop-privacy-switch-bypass);
+  independent repro in [openai/codex#71902](https://github.com/openai/codex/issues/71902)).
+  Anthropic disclosed that Claude web/Desktop and Claude Code on Desktop
+  sent chat titles to a fraud vendor
+  ([Claude Help Center](https://support.claude.com/en/articles/19350237-chat-titles-and-location-data-erroneously-shared-with-fraud-prevention-provider)).
+  So: run unattended loops from the CLI or API-key path with documented
+  data handling (per the HN thread the Codex CLI and API-key mode were
+  not affected; unverified); keep secrets outside the working tree or in
+  gitignored files (`.env*`, keys, dumps), never untracked-but-unignored;
+  and do not point a consumer desktop app at a client repo whose contract
+  forbids sending code to that vendor.
 - **No auto-merge of dependency or CVE PRs.** Upgrade bots plus
   auto-merge have shipped malware within an hour of a bad release
   ([GitGuardian, 10 Apr 2026](https://blog.gitguardian.com/renovate-dependabot-the-new-malware-delivery-system/)).
