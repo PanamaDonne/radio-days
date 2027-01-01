@@ -321,3 +321,15 @@ After roughly two weeks we count real findings per pass and cost per real findin
 | 2026-12-30 | #100 | d885299 | Realtime "own answers only" and radio pairing have no enforced authorization mechanism (`SPEC.md:129,133,203`) | vera | — | — | |
 | 2026-12-30 | #100 | d885299 | Answer audio path (who runs TTS, how audio reaches the radio) and STT/TTS failure behaviour undefined (`SPEC.md:124,128,130,177`) | vera | — | — | |
 | 2026-12-30 | #100 | d885299 | SPEC.md conflicts with #99 (3 blocks) and #99's Spotify repo test would contradict v4.0 | vera | — | — | |
+| 2026-12-30 | #102 | 35f99cf | Ask and audio accept unauthenticated requests and replies are not scoped to a radio (`handler.ts:148-152`, `20261230160000_radio_replies.sql:1-8`) | vera | — | — | |
+| 2026-12-30 | #102 | 35f99cf | No rate or cost limits; TTS text can be nearly 64 KiB (`handler.ts:154-200`, `:475-498`) | vera | — | — | |
+| 2026-12-30 | #102 | 35f99cf | Non-atomic reply state changes allow duplicate TTS and overwrite expired or ready replies (`handler.ts:116-132`, `:195-197`, `:227-254`) | vera | — | — | |
+| 2026-12-30 | #102 | 35f99cf | New table has no explicit grant to service_role (`20261230160000_radio_replies.sql:10-12`) | vera | — | — | |
+| 2026-12-30 | #102 | 35f99cf | Request body is fully buffered before the size limit is checked (`handler.ts:517-521`) | vera | — | — | |
+| 2026-12-30 | #102 | 35f99cf | Arbitrary audio content types are forwarded to ElevenLabs (`handler.ts:160-174`, `:454-457`) | vera | — | — | |
+| 2026-12-30 | #102 | 35f99cf | TTS response read is unbounded and a read error leaves the reply waiting (`handler.ts:403-405`) | vera | — | — | |
+| 2026-12-30 | #102 | 35f99cf | Reply audio is retained indefinitely and served without no-store (`handler.ts:277-282`) | vera | — | — | |
+| 2026-12-30 | #102 | 35f99cf | Little-endian PCM is labelled audio/L16 (`handler.ts:11`, `:281`) | vera | — | — | |
+| 2026-12-30 | #102 | 35f99cf | Database URL, timeouts and fallback secret variable are not fully handled (`index.ts:13-32`) | vera | — | — | |
+| 2026-12-30 | #102 | 35f99cf | Realtime delivery and server-side barge-in cancellation are missing (`SPEC.md:124`, `:129`) | vera | — | — | |
+| 2026-12-30 | #102 | 35f99cf | Tests do not fail when the audio size limit or HTTPS check is removed (`test/edge-radio.test.ts`) | vera | — | — | |
